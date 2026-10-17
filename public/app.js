@@ -92,10 +92,10 @@ function availableHints() {
 }
 function renderStockOverview() {
   const items = state.bootstrap?.items || [];
-  $('#stock-overview-table').innerHTML = items.length ? `<table><thead><tr><th>Stock item</th><th>Category</th><th>Available raw</th><th>Reserved</th><th>Freezer</th><th>Status</th></tr></thead><tbody>${items.map((item) => {
+  $('#stock-overview-table').innerHTML = items.length ? `<table><thead><tr><th>Stock item</th><th>Category</th><th>Available raw</th><th>Reserved</th><th>Status</th></tr></thead><tbody>${items.map((item) => {
     const available = Number(item.onHand || 0) - Number(item.reserved || 0);
     const low = available <= Number(item.reorderPoint || 0);
-    return `<tr class="${low ? 'stock-low' : ''}"><td><strong>${escapeHTML(item.name)}</strong></td><td>${escapeHTML(item.category || '—')}</td><td>${kg(available)}</td><td>${kg(item.reserved)}</td><td>${kg(item.freezer)}</td><td><span class="stock-status ${low ? 'stock-status-low' : 'stock-status-ok'}">${low ? 'Reorder soon' : 'Available'}</span></td></tr>`;
+    return `<tr class="${low ? 'stock-low' : ''}"><td><strong>${escapeHTML(item.name)}</strong></td><td>${escapeHTML(item.category || '—')}</td><td>${kg(available)}</td><td>${kg(item.reserved)}</td><td><span class="stock-status ${low ? 'stock-status-low' : 'stock-status-ok'}">${low ? 'Reorder soon' : 'Available'}</span></td></tr>`;
   }).join('')}</tbody></table>` : '<p class="muted">No stock items found.</p>';
 }
 function updateSummary(task) {
