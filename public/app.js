@@ -437,13 +437,6 @@ async function loadOverview() {
   const data = await api('/api/dashboard');
   renderStockOverview();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
-  const { alerts } = await api('/api/alerts');
-  $('#alerts').innerHTML = alerts.filter((alert) => alert.status === 'OPEN').map((alert) => `<article class="alert"><h3>${escapeHTML(alert.type)}</h3><p>${escapeHTML(alert.message)}</p><button class="secondary" data-alert="${alert.id}">Acknowledge</button></article>`).join('') || '<p class="muted">All clear. No open alerts for this station.</p>';
-  $$('[data-alert]').forEach((button) => button.addEventListener('click', async () => {
-    if (state.busy) return;
-    button.disabled = true;
-    try { button.dataset.key ||= id(); await postAction(`/api/alerts/${button.dataset.alert}/acknowledge`, button.dataset.key); await loadOverview(); feedback('Alert acknowledged.'); } catch (error) { feedback(error.message, true); } finally { button.disabled = false; }
-  }));
 }
 function useStation(user, initial = false) {
   state.user = user;
@@ -522,7 +515,6 @@ $('#clear-activity-filter').addEventListener('click', () => {
   $('#activity-filter').reset();
   renderActivity();
 });
-$('#refresh-alerts').addEventListener('click', () => loadOverview().catch((error) => feedback(error.message, true)));
 $('#review-approvals').addEventListener('click', () => setTask('approvals'));
 $('#refresh-approvals').addEventListener('click', () => {
   if (!state.busy) loadApprovals().catch((error) => feedback(error.message, true));
