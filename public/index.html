@@ -28,6 +28,7 @@
       <button data-task="override" hidden>Overide</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
+      <button data-task="approvals" hidden>Approvals</button>
       <button data-task="payments" hidden>Payments</button>
     </nav>
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
@@ -47,6 +48,11 @@
             </select>
           </label>
         </div>
+      </section>
+      <section class="view" data-panel="approvals">
+        <div class="section-heading"><p class="muted">Review pending approvals and reserve approved stock requests. Acknowledging an alert does not approve an entry.</p><button id="refresh-approvals" class="secondary">Refresh approvals</button></div>
+        <p id="approvals-status" role="status" class="muted"></p>
+        <div id="approvals-list" class="stack"></div>
       </section>
       <section class="view" data-panel="payments">
         <form id="payment-form" class="card entry-form">
@@ -141,6 +147,7 @@
         <div id="activity" class="stack"></div>
       </section>
       <section class="view" data-panel="overview">
+        <div id="approval-shortcut" class="card" hidden><div class="section-heading"><div><h3>Approvals</h3><p class="muted">Review stock requests, purchase requests, and pending payments.</p></div><button id="review-approvals" class="primary">Review approvals</button></div></div>
         <div id="metrics" class="metrics"></div>
         <article class="card table-card stock-overview">
           <div class="section-heading"><h3>Stock on hand</h3><span class="muted">Live inventory overview</span></div>

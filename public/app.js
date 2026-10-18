@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', override: 'Overide', payments: 'Payments' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', override: 'Overide', payments: 'Payments', approvals: 'Approvals' };
 const tasks = { KITCHEN: ['request', 'batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'request', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -136,6 +136,7 @@ async function setTask(task, focus = true) {
     if (task === 'request') await loadRequests();
     if (task === 'overview') await loadOverview();
     if (task === 'payments') await loadPayments();
+    if (task === 'approvals') await loadApprovals();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -280,6 +281,68 @@ async function loadRequests() {
     finally { button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
   }));
 }
+let approvalLoad = 0;
+async function loadApprovals() {
+  if (!oversightRoles.includes(state.user.role)) return;
+  const userId = state.user.id;
+  const load = ++approvalLoad;
+  const list = $('#approvals-list');
+  const status = $('#approvals-status');
+  list.replaceChildren();
+  status.textContent = 'Loading approvals…';
+  let results;
+  try {
+    results = await Promise.all([api('/api/requests'), api('/api/purchases'), api('/api/payments')]);
+  } catch (error) {
+    if (load === approvalLoad && state.user.id === userId) status.textContent = 'Could not load approvals. Use Refresh approvals to try again.';
+    throw error;
+  }
+  if (load !== approvalLoad || state.user.id !== userId) return;
+  const [{ requests }, { purchases }, { payments }] = results;
+  const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const entries = [
+    ...requests.filter((entry) => ['DRAFT', 'APPROVED'].includes(entry.status)).map((entry) => ({
+      ...entry, kind: 'requests', label: 'Stock request', action: entry.status === 'DRAFT' ? 'approve' : 'reserve',
+      button: entry.status === 'DRAFT' ? 'Approve request' : 'Reserve stock',
+      detail: `${entry.requested_by_name} · ${entry.service} · ${kg(entry.kilos)}`
+    })),
+    ...purchases.filter((entry) => entry.status === 'PENDING_APPROVAL').map((entry) => ({
+      ...entry, kind: 'purchases', label: 'Purchase request', action: 'approve', button: 'Approve purchase',
+      detail: `${entry.prepared_by_name} · ${entry.supplier_name || 'No supplier specified'} · Estimate ${money(entry.total_estimate)} · Authorized with 5% allowance: ${money(entry.authorization_limit)}`
+    })),
+    ...payments.filter((entry) => entry.status === 'PENDING_APPROVAL').map((entry) => ({
+      ...entry, kind: 'payments', label: 'Payment', action: 'approve', button: 'Approve payment',
+      detail: `${entry.prepared_by_name} · ${entry.purchase_reference} · ${money(entry.amount)} · ${entry.method}`
+    }))
+  ];
+  status.textContent = entries.length ? `${entries.length} item${entries.length === 1 ? '' : 's'} to review.` : 'All clear. No pending approvals or stock reservations.';
+  list.innerHTML = entries.map((entry, index) => {
+    const ownEntry = entry.kind !== 'requests' && entry.prepared_by === userId;
+    return `<article class="receipt"><h3>${escapeHTML(entry.label)} · ${escapeHTML(entry.reference)}</h3><p>${escapeHTML(entry.detail)}</p><p class="small">${entry.action === 'reserve' ? 'Approved · awaiting stock reservation' : 'Awaiting approval'}</p>${ownEntry ? '<p class="muted">Another manager or owner must approve this entry because you prepared it.</p>' : ''}<div class="actions"><button class="primary" data-approval-index="${index}" ${ownEntry ? 'disabled' : ''}>${entry.button}</button></div></article>`;
+  }).join('');
+  $$('[data-approval-index]', list).forEach((button) => button.addEventListener('click', async () => {
+    if (state.busy || state.user.id !== userId) return;
+    const entry = entries[Number(button.dataset.approvalIndex)];
+    state.busy = true;
+    button.disabled = true;
+    $('#station-select').disabled = true;
+    $('#refresh-approvals').disabled = true;
+    try {
+      if (!await confirmAction(`${entry.reference} · ${entry.detail}. ${entry.button}?`, entry.button)) return;
+      await postAction(`/api/${entry.kind}/${entry.id}/${entry.action}`, button.dataset.key ||= id());
+      feedback(`${entry.reference}: ${entry.action === 'reserve' ? 'stock reserved' : 'approved'}.`);
+      try { await loadApprovals(); }
+      catch { feedback(`${entry.reference} saved. Refresh approvals to update the list.`); }
+    } catch (error) {
+      feedback(error.message, true);
+    } finally {
+      state.busy = false;
+      button.disabled = false;
+      $('#station-select').disabled = false;
+      $('#refresh-approvals').disabled = false;
+    }
+  }));
+}
 async function loadPayments() {
   const [{ payments }, { purchases }] = await Promise.all([api('/api/payments'), api('/api/purchases')]);
   const approvedPurchases = purchases.filter((purchase) => purchase.status === 'APPROVED');
@@ -387,7 +450,8 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override'] : [])];
+  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals'] : [])];
+  $('#approval-shortcut').hidden = !hasOversightTab;
   document.querySelector('.tabs').classList.toggle('owner-nav', ['OWNER', 'MANAGER'].includes(user.role));
   $$('nav.tabs > [data-task]').forEach((button) => {
     button.hidden = button.dataset.task === 'override' ? !hasOversightTab : hasOversightTab && oversightTasks.includes(button.dataset.task) ? true : !allowed.includes(button.dataset.task);
@@ -459,6 +523,10 @@ $('#clear-activity-filter').addEventListener('click', () => {
   renderActivity();
 });
 $('#refresh-alerts').addEventListener('click', () => loadOverview().catch((error) => feedback(error.message, true)));
+$('#review-approvals').addEventListener('click', () => setTask('approvals'));
+$('#refresh-approvals').addEventListener('click', () => {
+  if (!state.busy) loadApprovals().catch((error) => feedback(error.message, true));
+});
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');
   button.disabled = true;
