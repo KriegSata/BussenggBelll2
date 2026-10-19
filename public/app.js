@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', override: 'Overide', payments: 'Payments', approvals: 'Approvals' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups' };
 const tasks = { KITCHEN: ['request', 'batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'request', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -137,6 +137,8 @@ async function setTask(task, focus = true) {
     if (task === 'overview') await loadOverview();
     if (task === 'payments') await loadPayments();
     if (task === 'approvals') await loadApprovals();
+    if (task === 'reports') await loadReports();
+    if (task === 'backup') await loadBackups();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -438,12 +440,107 @@ async function loadOverview() {
   renderStockOverview();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
 }
+function reportTable(rows, columns, emptyText = 'No data for this period.') {
+  if (!rows.length) return `<p class="muted">${emptyText}</p>`;
+  return `<table><thead><tr>${columns.map(([label]) => `<th>${escapeHTML(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map(([, key, format]) => `<td>${escapeHTML(format ? format(row[key], row) : row[key] ?? '—')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function barChart(rows, labelKey, valueKey, formatter = (value) => kg(value)) {
+  if (!rows.length) return '<p class="muted">No data for this period.</p>';
+  const max = Math.max(1, ...rows.map((row) => Number(row[valueKey]) || 0));
+  return `<div class="bar-chart">${rows.map((row) => {
+    const value = Number(row[valueKey]) || 0;
+    const width = Math.max(value > 0 ? 2 : 0, Math.round(value / max * 100));
+    return `<div class="bar-row"><span class="bar-label">${escapeHTML(row[labelKey])}</span><span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span><span class="bar-value">${escapeHTML(formatter(value))}</span></div>`;
+  }).join('')}</div>`;
+}
+let reportLoad = 0;
+async function loadReports() {
+  const load = ++reportLoad;
+  const userId = state.user.id;
+  $('#reports-results').hidden = true;
+  $('#print-reports').disabled = true;
+  const period = $('#reports-period')?.value || 'monthly';
+  const status = $('#reports-status');
+  if (status) status.textContent = 'Loading reports…';
+  const query = `?period=${encodeURIComponent(period)}`;
+  let results;
+  try { results = await Promise.all([
+    api(`/api/reports/waste${query}`), api(`/api/reports/inventory-turnover${query}`),
+    api('/api/reports/supplier-performance'), api(`/api/reports/cost-tracking${query}`),
+    api(`/api/reports/fulfillment-times${query}`), api(`/api/reports/service-cost${query}`),
+    api('/api/reports/forecast?days=30')
+  ]); } catch (error) {
+    if (load === reportLoad && state.user.id === userId) status.textContent = 'Could not load reports. Refresh reports to try again.';
+    throw error;
+  }
+  if (load !== reportLoad || state.user.id !== userId) return;
+  const [waste, turnover, supplier, costs, fulfillment, serviceCost, forecast] = results;
+  const metrics = $('#reports-metrics');
+  if (metrics) metrics.innerHTML = [
+    ['Discarded waste', kg(waste.totalWaste)], ['Estimated purchases', Number(costs.summary.totalEstimated || 0).toFixed(2)],
+    ['Payments released', Number(costs.summary.totalPaid || 0).toFixed(2)], ['Suppliers tracked', supplier.suppliers.length]
+  ].map(([label, value]) => `<div class="metric"><strong>${escapeHTML(value)}</strong><span>${escapeHTML(label)}</span></div>`).join('');
+  const total = $('#waste-total'); if (total) total.textContent = `${kg(waste.totalWaste)} discarded`;
+  const wasteRows = waste.wasteByDish.map((row) => ({ ...row, average: row.occurrences ? Number(row.total_kilos) / Number(row.occurrences) : 0 }));
+  const wasteChart = $('#waste-chart'); if (wasteChart) wasteChart.innerHTML = barChart(wasteRows.slice(0, 10), 'name', 'total_kilos');
+  const wasteTable = $('#waste-table'); if (wasteTable) wasteTable.innerHTML = reportTable(wasteRows, [['Dish', 'name'], ['Total discarded', 'total_kilos', kg], ['Events', 'occurrences'], ['Average / event', 'average', kg], ['Reasons', 'reasons']]);
+  const trend = $('#waste-trend-chart'); if (trend) trend.innerHTML = barChart([...waste.wasteByTime].reverse(), 'date', 'total_kilos');
+  const turnoverTable = $('#turnover-table'); if (turnoverTable) turnoverTable.innerHTML = reportTable(turnover.turnover, [['Item', 'name'], ['Category', 'category'], ['Received', 'received', kg], ['Consumed', 'consumed', kg], ['On hand', 'on_hand', kg], ['Turnover ratio', 'turnover_ratio']]);
+  const supplierTable = $('#supplier-table'); if (supplierTable) supplierTable.innerHTML = reportTable(supplier.suppliers, [['Supplier', 'supplier_name'], ['Deliveries', 'delivery_count'], ['Accepted', 'total_accepted', kg], ['Rejected', 'total_rejected', kg], ['Quality score', 'quality_score', (value) => `${value}%`], ['Last delivery', 'last_delivery', (value) => value ? new Date(value).toLocaleDateString() : '—']]);
+  const costSummary = $('#cost-summary'); if (costSummary) costSummary.textContent = `Estimated ${Number(costs.summary.totalEstimated || 0).toFixed(2)} · Paid ${Number(costs.summary.totalPaid || 0).toFixed(2)}`;
+  const costTable = $('#cost-table'); if (costTable) costTable.innerHTML = reportTable(costs.variance, [['Purchase', 'reference'], ['Estimate', 'total_estimate', (value) => Number(value).toFixed(2)], ['Paid', 'paid', (value) => Number(value).toFixed(2)], ['Variance', 'variance', (value) => Number(value).toFixed(2)]]);
+  const avg = fulfillment.averages || {};
+  const avgText = (value) => value == null ? '—' : `${Number(value).toFixed(1)} min`;
+  const averageEl = $('#fulfillment-averages'); if (averageEl) averageEl.textContent = `Avg approval ${avgText(avg.avg_approval_minutes)} · fulfillment ${avgText(avg.avg_fulfillment_minutes)} · total ${avgText(avg.avg_total_minutes)}`;
+  const fulfillmentTable = $('#fulfillment-table'); if (fulfillmentTable) fulfillmentTable.innerHTML = reportTable(fulfillment.requests, [['Request', 'reference'], ['Service', 'service'], ['Status', 'status'], ['Requested by', 'requested_by_name'], ['Approval', 'approval_minutes', avgText], ['Fulfillment', 'fulfillment_minutes', avgText], ['Total', 'total_minutes', avgText]]);
+  const serviceCostTable = $('#service-cost-table'); if (serviceCostTable) serviceCostTable.innerHTML = reportTable(serviceCost.services, [['Service', 'service'], ['Batches', 'batches'], ['Raw input', 'raw_kilos', kg], ['Cooked output', 'cooked_kilos', kg], ['Yield', 'average_yield'], ['Estimated cost', 'estimated_food_cost', (value) => Number(value || 0).toFixed(2)]]);
+  const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
+  if (status) status.textContent = 'Reports updated.';
+  $('#reports-context').textContent = `Tong Seafood Buffet · ${ { daily: 'Today', weekly: 'Last 7 days', monthly: 'Last 30 days' }[period]} including today · Asia/Manila. Supplier performance covers 90 days; forecasts use 30 days.`;
+  $('#reports-results').hidden = false;
+  $('#print-reports').disabled = false;
+}
+let backupLoad = 0;
+async function loadBackups() {
+  const load = ++backupLoad;
+  const userId = state.user.id;
+  const container = $('#backups');
+  if (container) container.innerHTML = '<p class="muted">Loading backups…</p>';
+  let result;
+  try { result = await api('/api/backups'); }
+  catch (error) {
+    if (load === backupLoad && state.user.id === userId) container.innerHTML = '<p class="muted">Could not load backups. Refresh backups to try again.</p>';
+    throw error;
+  }
+  if (load !== backupLoad || state.user.id !== userId) return;
+  const { backups } = result;
+  if (container) container.innerHTML = backups.length ? `<table><thead><tr><th>Backup</th><th>Created</th><th>Size</th><th>Actions</th></tr></thead><tbody>${backups.map((backup) => `<tr><td>${escapeHTML(backup.name)}</td><td>${escapeHTML(new Date(backup.created).toLocaleString())}</td><td>${(backup.size / 1024 / 1024).toFixed(2)} MB</td><td><button class="secondary" data-download-backup="${escapeHTML(backup.name)}">Download</button>${state.user.role === 'OWNER' ? ` <button class="secondary" data-restore-backup="${escapeHTML(backup.name)}">Restore</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No backups yet. Create one above.</p>';
+  $$('[data-download-backup]').forEach((button) => button.addEventListener('click', async () => {
+    try {
+      const response = await fetch('/api/backups/download?name=' + encodeURIComponent(button.dataset.downloadBackup), { headers: { 'x-user-id': state.user.id } });
+      if (!response.ok) throw new Error('Could not download backup.');
+      const blob = await response.blob(); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = button.dataset.downloadBackup; link.click(); URL.revokeObjectURL(link.href);
+    } catch (error) { feedback(error.message, true); }
+  }));
+  $$('[data-restore-backup]').forEach((button) => button.addEventListener('click', async () => {
+    if (state.busy || state.user.id !== userId) return;
+    state.busy = true;
+    $('#station-select').disabled = true;
+    button.disabled = true;
+    try {
+      if (!await confirmAction(`Restore ${button.dataset.restoreBackup} on the next server start? Records added since this snapshot will be replaced. A safety backup of the current records will be saved first.`, 'Stage restore')) return;
+      const result = await api('/api/backups/restore', { method: 'POST', body: JSON.stringify({ name: button.dataset.restoreBackup }) }); feedback(result.note);
+    }
+    catch (error) { feedback(error.message, true); }
+    finally { button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
+  }));
+}
 function useStation(user, initial = false) {
   state.user = user;
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals'] : [])];
+  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   document.querySelector('.tabs').classList.toggle('owner-nav', ['OWNER', 'MANAGER'].includes(user.role));
   $$('nav.tabs > [data-task]').forEach((button) => {
@@ -514,6 +611,48 @@ $('#activity-filter').addEventListener('submit', (event) => {
 $('#clear-activity-filter').addEventListener('click', () => {
   $('#activity-filter').reset();
   renderActivity();
+});
+$('#reports-filter')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  loadReports().catch((error) => feedback(error.message, true));
+});
+$('#download-report').addEventListener('click', () => {
+  const exportType = $('#reports-export')?.value;
+  if (exportType) {
+    $('#download-report').disabled = true;
+      fetch(`/api/reports/export?type=${encodeURIComponent(exportType)}&period=${encodeURIComponent($('#reports-period').value)}`, { headers: { 'x-user-id': state.user.id } })
+      .then(async (response) => {
+        if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'Export failed.');
+        const blob = await response.blob();
+        const filename = response.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || `${exportType}-report.csv`;
+        const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; link.click(); URL.revokeObjectURL(link.href);
+      })
+      .catch((error) => feedback(error.message, true))
+      .finally(() => { $('#download-report').disabled = false; });
+    return;
+  }
+  $('#reports-status').textContent = 'Choose an export type before downloading.';
+  $('#reports-export').focus();
+});
+$('#refresh-reports')?.addEventListener('click', () => loadReports().catch((error) => feedback(error.message, true)));
+$('#print-reports')?.addEventListener('click', () => window.print());
+$('#refresh-backups')?.addEventListener('click', () => { if (!state.busy) loadBackups().catch((error) => feedback(error.message, true)); });
+$('#backup-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (state.busy) return;
+  state.busy = true;
+  $('#station-select').disabled = true;
+  const form = event.currentTarget;
+  const button = $('button[type="submit"]', form);
+  if (button) button.disabled = true;
+  formError(form, '');
+  try {
+    const result = await api('/api/backups', { method: 'POST', body: JSON.stringify({ label: $('#backup-label')?.value.trim() || 'manual' }) });
+    $('#backup-label').value = '';
+    feedback(`Backup created: ${result.backup.name}`);
+    await loadBackups();
+  } catch (error) { formError(form, error.message); }
+  finally { if (button) button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
 });
 $('#review-approvals').addEventListener('click', () => setTask('approvals'));
 $('#refresh-approvals').addEventListener('click', () => {

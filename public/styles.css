@@ -702,6 +702,44 @@ dialog p {
     transition:background-color .12s
   }
 }
+.bar-chart {
+  display:grid;
+  gap:12px;
+  margin-bottom:24px
+}
+.bar-row {
+  display:grid;
+  grid-template-columns:minmax(90px,1fr) minmax(60px,2fr) auto;
+  align-items:center;
+  gap:12px;
+  font-size:.85rem
+}
+.bar-label {
+  overflow-wrap:anywhere
+}
+.bar-track {
+  height:12px;
+  background:var(--soft);
+  border-radius:6px;
+  overflow:hidden
+}
+.bar-fill {
+  display:block;
+  height:100%;
+  background:var(--teal);
+  border-radius:6px
+}
+.bar-value {
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap
+}
+#reports-metrics {
+  grid-template-columns:repeat(2,minmax(0,1fr))
+}
+#backups td:first-child {
+  overflow-wrap:anywhere;
+  min-width:160px
+}
 @media print {
   .topbar,.tabs,.workspace-heading,.feedback,.section-heading button,.activity-filter,.actions,.skip-link,dialog {
     display:none!important
@@ -709,7 +747,7 @@ dialog p {
   .view {
     display:none!important
   }
-  .view[data-panel=activity] {
+  .view.active {
     display:block!important
   }
   .app-shell {
@@ -721,5 +759,21 @@ dialog p {
   }
   body {
     background:white
+  }
+  .table-card {
+    overflow:visible
+  }
+  table {
+    font-size:9pt
+  }
+  th,td {
+    padding:6px;
+    overflow-wrap:anywhere
+  }
+  tr,.bar-row {
+    break-inside:avoid
+  }
+  .card {
+    box-shadow:none
   }
 }

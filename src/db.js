@@ -4,6 +4,7 @@ const { DatabaseSync } = require("node:sqlite");
 
 const dataDir = process.env.TONG_DATA_DIR || path.join(__dirname, "..", "data");
 fs.mkdirSync(dataDir, { recursive: true });
+require('../scripts/backup').applyPendingRestore();
 
 const db = new DatabaseSync(path.join(dataDir, "tong.db"));
 db.exec("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");

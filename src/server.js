@@ -3,11 +3,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { db, now } = require("./db");
+const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/backup");
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
 const staticRoot = fs.existsSync(path.join(root, "dist")) ? path.join(root, "dist") : path.join(root, "public");
 const PAYMENT_ALLOWANCE_RATE = 0.05;
+
+function reportDays(url) {
+  const period = url.searchParams.get('period') || 'monthly';
+  const days = { daily: 1, weekly: 7, monthly: 30 }[period];
+  if (!Number.isInteger(days)) throw new Error('A valid reporting period is required.');
+  return days;
+}
+
+// Reporting days follow the restaurant's Manila timezone, including today.
+function reportDate(column, days) {
+  return `date(${column}, '+8 hours') BETWEEN date('now', '+8 hours', '-${days - 1} days') AND date('now', '+8 hours')`;
+}
 
 const roleNames = {
   OWNER: "Owner / SuperAdmin",
@@ -678,6 +691,276 @@ async function route(req, res) {
       db.prepare("UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_by = ?, acknowledged_at = ? WHERE id = ?").run(user.id, now(), Number(match[1]));
       audit(user, "ALERT_ACKNOWLEDGED", "alert", match[1]);
       return json(res, 200, { ok: true });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/waste") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const period = url.searchParams.get("period") || "monthly";
+      const dateFilter = reportDate('si.created_at', reportDays(url));
+      const wasteByDish = db.prepare(`
+      SELECT s.name, si.stock_item_id, SUM(si.kilos) AS total_kilos, COUNT(*) AS occurrences,
+          GROUP_CONCAT(DISTINCT si.reason) AS reasons
+        FROM service_logs si
+        JOIN stock_items s ON s.id = si.stock_item_id
+        WHERE si.kind = 'LEFTOVER' AND si.decision = 'DISCARD' AND ${dateFilter}
+          AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || si.id)
+        GROUP BY si.stock_item_id ORDER BY total_kilos DESC
+      `).all();
+      const wasteByTime = db.prepare(`
+        SELECT date(si.created_at, '+8 hours') AS date, SUM(kilos) AS total_kilos, COUNT(*) AS count
+        FROM service_logs si
+        WHERE kind = 'LEFTOVER' AND decision = 'DISCARD' AND ${dateFilter}
+          AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || si.id)
+        GROUP BY date ORDER BY date DESC
+      `).all();
+      const totalWaste = wasteByDish.reduce((sum, row) => sum + row.total_kilos, 0);
+      return json(res, 200, { period, totalWaste, wasteByDish, wasteByTime });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/inventory-turnover") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const period = url.searchParams.get("period") || "monthly";
+      const days = reportDays(url);
+      const turnover = db.prepare(`
+        WITH usage AS (
+          SELECT s.id, s.name, s.category, s.on_hand, s.reserved, s.freezer,
+            COALESCE((SELECT SUM(di.accepted_kilos) FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id
+              WHERE di.stock_item_id = s.id AND ${reportDate('d.created_at', days)}
+              AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)), 0) AS received,
+            COALESCE((SELECT SUM(b.raw_kilos) FROM batches b WHERE b.stock_item_id = s.id AND ${reportDate('b.created_at', days)}
+              AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0) AS consumed
+          FROM stock_items s
+        )
+        SELECT *, CASE WHEN on_hand > 0 THEN ROUND(consumed / on_hand, 2) ELSE NULL END AS turnover_ratio
+        FROM usage ORDER BY turnover_ratio DESC
+      `).all();
+      return json(res, 200, { period, days, turnover });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/supplier-performance") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const suppliers = db.prepare(`
+        SELECT d.supplier_name, COUNT(d.id) AS delivery_count,
+          COALESCE(SUM((SELECT SUM(accepted_kilos) FROM delivery_items WHERE delivery_id = d.id)), 0) AS total_accepted,
+          COALESCE(SUM((SELECT SUM(rejected_kilos) FROM delivery_items WHERE delivery_id = d.id)), 0) AS total_rejected,
+          ROUND(AVG(CASE WHEN (SELECT SUM(rejected_kilos) FROM delivery_items WHERE delivery_id = d.id) > 0 THEN 0 ELSE 100 END), 1) AS quality_score,
+          MAX(COALESCE(d.received_at, d.created_at)) AS last_delivery
+        FROM deliveries d
+        WHERE d.status = 'RECEIVED' AND ${reportDate('COALESCE(d.received_at, d.created_at)', 90)}
+          AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)
+        GROUP BY d.supplier_name ORDER BY delivery_count DESC
+      `).all();
+      return json(res, 200, { suppliers });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/cost-tracking") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const period = url.searchParams.get("period") || "monthly";
+      const days = reportDays(url);
+      const purchases = db.prepare(`
+     SELECT date(approved_at, '+8 hours') AS date, COUNT(*) AS count,
+    SUM(total_estimate) AS estimated, 'PURCHASE' AS type
+        FROM purchase_requests
+        WHERE status = 'APPROVED' AND ${reportDate('approved_at', days)}
+     GROUP BY date
+      `).all();
+      const payments = db.prepare(`
+        SELECT date(p.released_at, '+8 hours') AS date, COUNT(*) AS count,
+          SUM(p.amount) AS total, p.method
+        FROM payments p
+        WHERE p.status = 'RELEASED' AND ${reportDate('p.released_at', days)}
+        GROUP BY date, p.method
+      `).all();
+      const variance = db.prepare(`
+        SELECT pr.reference, pr.total_estimate,
+          COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) AS paid,
+          ROUND(COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate, 2) AS variance
+        FROM purchase_requests pr
+        WHERE pr.status = 'APPROVED' AND ${reportDate('pr.approved_at', days)}
+          AND EXISTS (SELECT 1 FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED')
+        ORDER BY ABS(variance) DESC
+      `).all();
+     const summary = { totalEstimated: purchases.reduce((s, r) => s + (r.estimated || 0), 0), totalPaid: payments.reduce((s, r) => s + r.total, 0) };
+      return json(res, 200, { period, days, purchases, payments, variance, summary });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/fulfillment-times") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const days = reportDays(url);
+      const requests = db.prepare(`
+        SELECT r.reference, r.service, r.status,
+          r.created_at, r.approved_at, r.received_at,
+          u1.name AS requested_by_name, u2.name AS approved_by_name,
+          ROUND((julianday(r.approved_at) - julianday(r.created_at)) * 24 * 60, 1) AS approval_minutes,
+          ROUND((julianday(r.received_at) - julianday(r.approved_at)) * 24 * 60, 1) AS fulfillment_minutes,
+          ROUND((julianday(r.received_at) - julianday(r.created_at)) * 24 * 60, 1) AS total_minutes
+        FROM requests r
+        JOIN users u1 ON u1.id = r.requested_by
+        LEFT JOIN users u2 ON u2.id = r.approved_by
+        WHERE r.status IN ('APPROVED', 'PENDING_FULFILLMENT', 'RECEIVED') AND ${reportDate('r.created_at', days)}
+        ORDER BY r.created_at DESC
+      `).all();
+      const avgTimes = db.prepare(`
+        SELECT AVG((julianday(approved_at) - julianday(created_at)) * 24 * 60) AS avg_approval_minutes,
+          AVG((julianday(received_at) - julianday(approved_at)) * 24 * 60) AS avg_fulfillment_minutes,
+          AVG((julianday(received_at) - julianday(created_at)) * 24 * 60) AS avg_total_minutes
+        FROM requests WHERE status = 'RECEIVED' AND ${reportDate('created_at', days)}
+      `).get();
+      return json(res, 200, { requests, averages: avgTimes });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/forecast") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
+      if (!Number.isInteger(days)) throw new Error('A valid whole number of forecast days is required.');
+      const forecast = db.prepare(`
+        WITH weekly_usage AS (
+          SELECT stock_item_id,
+            CAST((julianday('now') - julianday(created_at)) / 7 AS INTEGER) AS weeks_ago,
+            SUM(kilos) AS kilos
+          FROM service_logs
+          WHERE kind IN ('REFILL', 'DISPLAY')
+            AND ${reportDate('created_at', days)}
+            AND NOT EXISTS (
+              SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id
+              WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || service_logs.id
+            )
+          GROUP BY stock_item_id, weeks_ago
+        ), usage AS (
+          SELECT stock_item_id, SUM(kilos) AS total_kilos,
+            COUNT(DISTINCT weeks_ago) AS observed_weeks,
+            SUM(kilos) * 7.0 / ? AS avg_weekly_kilos
+          FROM weekly_usage GROUP BY stock_item_id
+        )
+        SELECT s.id AS stock_item_id, s.name, s.category,
+          ROUND(COALESCE(u.total_kilos, 0), 1) AS consumed_kilos,
+          COALESCE(u.observed_weeks, 0) AS observed_weeks,
+          ROUND(COALESCE(u.avg_weekly_kilos, 0), 1) AS avg_weekly_kilos,
+          ROUND(COALESCE(u.avg_weekly_kilos, 0) * 2, 1) AS forecast_next_2_weeks,
+          ROUND(MAX(0, COALESCE(u.avg_weekly_kilos, 0) * 2 - (s.on_hand - s.reserved) - s.freezer), 1) AS suggested_reorder_kilos
+        FROM stock_items s LEFT JOIN usage u ON u.stock_item_id = s.id
+        ORDER BY forecast_next_2_weeks DESC, s.name
+      `).all(days);
+      return json(res, 200, { periodDays: days, forecast });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/service-cost") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const days = reportDays(url);
+      const services = db.prepare(`
+        SELECT b.service, COUNT(*) AS batches,
+          ROUND(SUM(b.raw_kilos * s.usual_price), 2) AS estimated_food_cost,
+          ROUND(SUM(b.raw_kilos), 1) AS raw_kilos,
+          ROUND(SUM(b.cooked_kilos), 1) AS cooked_kilos,
+          ROUND(SUM(b.cooked_kilos) / SUM(b.raw_kilos), 3) AS average_yield
+        FROM batches b JOIN stock_items s ON s.id = b.stock_item_id
+        WHERE ${reportDate('b.created_at', days)}
+          AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)
+        GROUP BY b.service ORDER BY estimated_food_cost DESC
+      `).all();
+      return json(res, 200, { periodDays: days, services });
+    }
+    if (req.method === "GET" && pathname === "/api/backups") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER"]);
+      if (!user) return;
+      const backups = listBackups().map((b) => ({ name: b.name, size: b.size, created: b.created }));
+      return json(res, 200, { backups });
+    }
+    if (req.method === "GET" && pathname === "/api/backups/download") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER"]);
+      if (!user) return;
+      const name = url.searchParams.get("name") || "";
+      const backup = listBackups().find((entry) => entry.name === name);
+      if (!backup) return json(res, 404, { error: "Backup not found." });
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename=\"${backup.name}\"`, "content-length": backup.size });
+      return fs.createReadStream(backup.path).pipe(res);
+    }
+    if (req.method === "POST" && pathname === "/api/backups") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER"]);
+      if (!user) return;
+      const body = await parseJson(req);
+      const label = String(body.label || "manual").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32) || "manual";
+      const backup = createBackup(label);
+      audit(user, "BACKUP_CREATED", "backup", backup.name);
+      return json(res, 201, { ok: true, backup: { name: backup.name, size: backup.size, created: backup.created } });
+    }
+    if (req.method === "POST" && pathname === "/api/backups/restore") {
+      const user = requireUser(req, res, ["OWNER"]);
+      if (!user) return;
+      const body = await parseJson(req);
+      const name = String(body.name || "");
+      if (!name || name.includes("/") || name.includes("\\") || !name.endsWith(".db")) {
+        return json(res, 400, { error: "A valid backup filename is required." });
+      }
+      const available = listBackups().some((b) => b.name === name);
+      if (!available) return json(res, 404, { error: "Backup not found." });
+      stageRestoreBackup(name);
+      audit(user, "BACKUP_RESTORE_SCHEDULED", "backup", name);
+      return json(res, 200, { ok: true, restored: name, note: "Restore is staged safely. Restart the server to apply it; a safety backup will be created first." });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/export") {
+      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const type = url.searchParams.get("type");
+      const days = reportDays(url);
+      let data, filename;
+      if (type === "waste") {
+        data = db.prepare(`
+          SELECT s.name AS dish, si.kilos, si.service, si.reason, si.created_at, u.name AS recorded_by
+          FROM service_logs si
+          JOIN stock_items s ON s.id = si.stock_item_id
+          JOIN users u ON u.id = si.actor_id
+          WHERE si.kind = 'LEFTOVER' AND si.decision = 'DISCARD'
+            AND ${reportDate('si.created_at', days)}
+            AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || si.id)
+          ORDER BY si.created_at DESC
+        `).all();
+        filename = `waste-report-${new Date().toISOString().slice(0, 10)}.csv`;
+      } else if (type === "inventory") {
+        data = db.prepare(`SELECT name, category, on_hand AS onHand, reserved, freezer, reorder_point AS reorderPoint, usual_price AS usualPrice FROM stock_items ORDER BY name`).all();
+        filename = `inventory-${new Date().toISOString().slice(0, 10)}.csv`;
+      } else if (type === "purchases") {
+        data = db.prepare(`
+          SELECT pr.reference, pr.status, pr.total_estimate, pr.created_at, pr.approved_at,
+            s.name AS supplier, u1.name AS prepared_by, u2.name AS approved_by
+          FROM purchase_requests pr
+          LEFT JOIN suppliers s ON s.id = pr.supplier_id
+          JOIN users u1 ON u1.id = pr.prepared_by
+          LEFT JOIN users u2 ON u2.id = pr.approved_by
+          WHERE ${reportDate('pr.created_at', days)}
+          ORDER BY pr.created_at DESC
+        `).all();
+        filename = `purchases-${new Date().toISOString().slice(0, 10)}.csv`;
+      } else if (type === "payments") {
+        data = db.prepare(`
+          SELECT p.reference, p.amount, p.method, p.status, p.created_at, p.approved_at, p.released_at,
+            pr.reference AS purchase_reference, u1.name AS prepared_by, u2.name AS approved_by, u3.name AS released_by
+          FROM payments p
+          JOIN purchase_requests pr ON pr.id = p.purchase_request_id
+          JOIN users u1 ON u1.id = p.prepared_by
+          LEFT JOIN users u2 ON u2.id = p.approved_by
+          LEFT JOIN users u3 ON u3.id = p.released_by
+          WHERE ${reportDate('p.created_at', days)}
+          ORDER BY p.created_at DESC
+        `).all();
+        filename = `payments-${new Date().toISOString().slice(0, 10)}.csv`;
+      } else {
+        return json(res, 400, { error: "Invalid export type. Use: waste, inventory, purchases, or payments." });
+      }
+      const columns = {
+        waste: ['dish', 'kilos', 'service', 'reason', 'created_at', 'recorded_by'],
+        inventory: ['name', 'category', 'onHand', 'reserved', 'freezer', 'reorderPoint', 'usualPrice'],
+        purchases: ['reference', 'status', 'total_estimate', 'created_at', 'approved_at', 'supplier', 'prepared_by', 'approved_by'],
+        payments: ['reference', 'amount', 'method', 'status', 'created_at', 'approved_at', 'released_at', 'purchase_reference', 'prepared_by', 'approved_by', 'released_by']
+      };
+      const headers = columns[type];
+      const csv = [headers.join(","), ...data.map((row) => headers.map((h) => {
+        let val = String(row[h] ?? '');
+        if (typeof row[h] === 'string' && /^[\s]*[=+@-]/.test(val)) val = "'" + val;
+        return /[,"\r\n]/.test(val) ? `"${val.replaceAll('"', '""')}"` : val;
+      }).join(","))].join("\r\n");
+      res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${filename}"` });
+      return res.end(csv);
     }
     return json(res, 404, { error: "API route not found." });
   } catch (error) {

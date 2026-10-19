@@ -1,0 +1,76 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+const code = source.slice(source.indexOf('function reportTable('), source.indexOf('function useStation('));
+
+function harness(role = 'OWNER') {
+  const nodes = new Map();
+  const calls = [];
+  const node = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, { value: 'weekly', hidden: false, disabled: false, textContent: '', innerHTML: '' });
+    return nodes.get(selector);
+  };
+  const data = {
+    waste: { totalWaste: 2, wasteByDish: [{ name: '<dish>', total_kilos: 2, occurrences: 1 }], wasteByTime: [] },
+    'inventory-turnover': { turnover: [] }, 'supplier-performance': { suppliers: [] },
+    'cost-tracking': { summary: {}, variance: [] }, 'fulfillment-times': { averages: {}, requests: [] },
+    'service-cost': { services: [] }, forecast: { forecast: [] }
+  };
+  const context = vm.createContext({
+    state: { user: { id: role.toLowerCase() + '-1', role } },
+    $: node, $$: () => [],
+    api: async url => { calls.push(url); return data[url.split('/').pop().split('?')[0]]; },
+    escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    kg: value => `${value} kg`
+  });
+  vm.runInContext(code, context);
+  return { node, calls, context };
+}
+
+test('reports render for accountants with period applied to each period-dependent API', async () => {
+  const ui = harness('ACCOUNTANT');
+  await ui.context.loadReports();
+  assert.equal(ui.node('#reports-results').hidden, false);
+  assert.equal(ui.node('#print-reports').disabled, false);
+  assert.ok(ui.node('#waste-table').innerHTML.includes('&lt;dish&gt;'));
+  assert.ok(ui.calls.includes('/api/reports/fulfillment-times?period=weekly'));
+  assert.ok(ui.calls.includes('/api/reports/service-cost?period=weekly'));
+  assert.match(ui.node('#reports-context').textContent, /Last 7 days/);
+});
+
+test('failed report refresh hides stale totals and disables printing', async () => {
+  const ui = harness();
+  await ui.context.loadReports();
+  ui.context.api = async () => { throw new Error('offline'); };
+  await assert.rejects(ui.context.loadReports(), /offline/);
+  assert.equal(ui.node('#reports-results').hidden, true);
+  assert.equal(ui.node('#print-reports').disabled, true);
+  assert.match(ui.node('#reports-status').textContent, /Refresh reports/);
+});
+
+test('a previous station report response cannot replace the current station view', async () => {
+  const ui = harness();
+  const originalApi = ui.context.api;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  ui.context.api = async url => { await gate; return originalApi(url); };
+  const loading = ui.context.loadReports();
+  ui.context.state.user = { id: 'kitchen-1', role: 'KITCHEN' };
+  release();
+  await loading;
+  assert.equal(ui.node('#reports-results').hidden, true);
+});
+
+test('backup list offers download to managers and restore only to owners', async () => {
+  for (const role of ['OWNER', 'MANAGER']) {
+    const ui = harness(role);
+    ui.context.api = async () => ({ backups: [{ name: 'test.db', created: '2026-10-18T00:00:00Z', size: 1024 }] });
+    await ui.context.loadBackups();
+    const markup = ui.node('#backups').innerHTML;
+    assert.ok(markup.includes('data-download-backup'));
+    assert.equal(markup.includes('data-restore-backup'), role === 'OWNER');
+  }
+});

@@ -248,3 +248,144 @@ test("duplicate food rows roll back the delivery and any newly created stock", a
   assert.equal(result.response.status, 400);
   assert.deepEqual((await request('/api/inventory')).body.items, before);
 });
+
+test("waste report summarizes discarded leftovers by dish", async () => {
+  const headers = { 'x-user-id': 'waiter-1' };
+  await request('/api/service-logs', { method: 'POST', headers, body: JSON.stringify({ kind: 'LEFTOVER', stockItemId: 1, kilos: 4, decision: 'DISCARD', reason: 'spoiled' }) });
+  const report = await request('/api/reports/waste?period=daily', { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(report.response.status, 200);
+  assert.ok(report.body.totalWaste >= 4);
+  const shrimp = report.body.wasteByDish.find((row) => row.name === 'Shrimp');
+  assert.ok(shrimp, 'expected Shrimp in waste report');
+  assert.ok(shrimp.total_kilos >= 4);
+});
+
+test("inventory turnover report returns per-item ratios", async () => {
+  const report = await request('/api/reports/inventory-turnover?period=monthly', { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(report.response.status, 200);
+  assert.equal(report.body.days, 30);
+  assert.ok(Array.isArray(report.body.turnover));
+  assert.ok(report.body.turnover.length > 0);
+  assert.ok('turnover_ratio' in report.body.turnover[0]);
+});
+
+test("supplier performance report aggregates deliveries", async () => {
+  await request('/api/deliveries', { method: 'POST', headers: { 'x-user-id': 'accountant-1' }, body: JSON.stringify({ supplierName: 'Report Supplier', items: [{ stockItemId: 5, kilos: 2 }] }) });
+  const report = await request('/api/reports/supplier-performance', { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(report.response.status, 200);
+  const supplier = report.body.suppliers.find((row) => row.supplier_name === 'Report Supplier');
+  assert.ok(supplier, 'expected Report Supplier in performance report');
+  assert.ok(supplier.delivery_count >= 1);
+});
+
+test("cost tracking report returns purchases, payments and variance", async () => {
+  const report = await request('/api/reports/cost-tracking?period=monthly', { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(report.response.status, 200);
+  assert.ok(Array.isArray(report.body.purchases));
+  assert.ok(Array.isArray(report.body.payments));
+  assert.ok(Array.isArray(report.body.variance));
+  assert.ok(report.body.summary && 'totalEstimated' in report.body.summary);
+});
+
+test("fulfillment times report exposes averages and per-request timings", async () => {
+  const report = await request('/api/reports/fulfillment-times', { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(report.response.status, 200);
+  assert.ok(Array.isArray(report.body.requests));
+  assert.ok(report.body.averages);
+});
+
+test("reports are restricted to oversight roles", async () => {
+  const denied = await request('/api/reports/waste', { headers: { 'x-user-id': 'waiter-1' } });
+  assert.equal(denied.response.status, 403);
+});
+
+test("CSV export returns inventory data with a download header", async () => {
+  const response = await fetch(`${baseUrl}/api/reports/export?type=inventory`, { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /text\/csv/);
+  assert.match(response.headers.get('content-disposition'), /attachment/);
+  const text = await response.text();
+  assert.match(text, /name,category/);
+  assert.match(text, /Shrimp/);
+});
+
+test("CSV export rejects unknown types", async () => {
+  const report = await request('/api/reports/export?type=bogus', { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(report.response.status, 400);
+});
+
+test("backup can be created, listed, downloaded, and staged for restore", async () => {
+  const created = await request('/api/backups', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ label: 'test' }) });
+  assert.equal(created.response.status, 201);
+  assert.match(created.body.backup.name, /^tong-backup-test-/);
+  const list = await request('/api/backups', { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(list.response.status, 200);
+  assert.ok(list.body.backups.some((b) => b.name === created.body.backup.name));
+  const downloaded = await fetch(`${baseUrl}/api/backups/download?name=${encodeURIComponent(created.body.backup.name)}`, { headers: { 'x-user-id': 'manager-1' } });
+  assert.equal(downloaded.status, 200);
+  assert.equal((await downloaded.arrayBuffer()).byteLength, created.body.backup.size);
+  assert.equal((await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'manager-1' }, body: JSON.stringify({ name: created.body.backup.name }) })).response.status, 403);
+  const restored = await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ name: created.body.backup.name }) });
+  assert.equal(restored.response.status, 200);
+});
+
+test('all reports work for accountants and reject invalid periods', async () => {
+  for (const report of ['waste', 'inventory-turnover', 'supplier-performance', 'cost-tracking', 'fulfillment-times', 'forecast', 'service-cost']) {
+    assert.equal((await request(`/api/reports/${report}?period=daily`, { headers: { 'x-user-id': 'accountant-1' } })).response.status, 200, report);
+    assert.equal((await request(`/api/reports/${report}`, { headers: { 'x-user-id': 'waiter-1' } })).response.status, 403, report);
+  }
+  assert.equal((await request('/api/reports/waste?period=invalid')).response.status, 400);
+  assert.equal((await request('/api/reports/inventory-turnover?period=daily')).body.days, 1);
+});
+
+test('waste totals and trend exclude reversals and honor Manila calendar days', async () => {
+  const created = await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'LEFTOVER', stockItemId: 5, kilos: 3, decision: 'DISCARD', reason: 'report test' }) });
+  const before = (await request('/api/reports/waste?period=daily')).body;
+  await request(`/api/custody/${created.body.receipt.id}/undo`, { method: 'POST' });
+  const after = (await request('/api/reports/waste?period=daily')).body;
+  assert.equal(after.totalWaste, before.totalWaste - 3);
+  assert.equal(after.wasteByTime.reduce((sum, row) => sum + row.total_kilos, 0), after.totalWaste);
+  const entry = await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'LEFTOVER', stockItemId: 5, kilos: 7, decision: 'DISCARD', reason: 'boundary' }) });
+  const logId = Number(entry.body.receipt.source_reference.replace('SERVICE-', ''));
+  db.prepare("UPDATE service_logs SET created_at = datetime('now', '+8 hours', 'start of day', '-8 hours', '-1 second') WHERE id = ?").run(logId);
+  assert.equal((await request('/api/reports/waste?period=daily')).body.totalWaste, after.totalWaste);
+  assert.ok((await request('/api/reports/waste?period=weekly')).body.totalWaste >= after.totalWaste + 7);
+});
+
+test('turnover and service cost count cooking and exclude undone batches', async () => {
+  const before = (await request('/api/reports/inventory-turnover?period=daily')).body.turnover.find((row) => row.id === 5);
+  const batch = await request('/api/batches', { method: 'POST', body: JSON.stringify({ stockItemId: 5, rawKilos: 1, cookedKilos: 0.8, service: 'REPORT_TEST' }) });
+  assert.equal(batch.response.status, 201);
+  const during = (await request('/api/reports/inventory-turnover?period=daily')).body.turnover.find((row) => row.id === 5);
+  assert.equal(during.consumed, before.consumed + 1);
+  assert.ok((await request('/api/reports/service-cost?period=daily')).body.services.some((row) => row.service === 'REPORT_TEST'));
+  assert.equal((await request(`/api/custody/${batch.body.receipt.id}/undo`, { method: 'POST' })).response.status, 200);
+  assert.equal((await request('/api/reports/inventory-turnover?period=daily')).body.turnover.find((row) => row.id === 5).consumed, before.consumed);
+  assert.ok(!(await request('/api/reports/service-cost?period=daily')).body.services.some((row) => row.service === 'REPORT_TEST'));
+});
+
+test('forecast includes zero-activity days and excludes freezer transfers', async () => {
+  const get = async () => (await request('/api/reports/forecast?days=14')).body.forecast.find((row) => row.stock_item_id === 5);
+  const before = await get();
+  await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'REFILL', stockItemId: 5, kilos: 14 }) });
+  await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'FREEZER_OUT', stockItemId: 5, kilos: 14 }) });
+  const after = await get();
+  assert.equal(after.consumed_kilos - before.consumed_kilos, 14);
+  assert.equal(after.avg_weekly_kilos - before.avg_weekly_kilos, 7);
+  assert.equal(after.forecast_next_2_weeks - before.forecast_next_2_weeks, 14);
+});
+
+test('CSV exports quote multiline text and neutralize spreadsheet formulas', async () => {
+  await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'LEFTOVER', stockItemId: 5, kilos: 1, decision: 'DISCARD', reason: '=SUM(1,2)\n"note"' }) });
+  const response = await fetch(`${baseUrl}/api/reports/export?type=waste&period=daily`, { headers: { 'x-user-id': 'owner-1' } });
+  assert.equal(response.status, 200);
+  assert.ok((await response.text()).includes('"\'=SUM(1,2)\n""note"""'));
+});
+
+test("backup routes are restricted and reject path traversal", async () => {
+  assert.equal((await request('/api/backups', { headers: { 'x-user-id': 'waiter-1' } })).response.status, 403);
+  const bad = await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ name: '../evil.db' }) });
+  assert.equal(bad.response.status, 400);
+  const missing = await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ name: 'does-not-exist.db' }) });
+  assert.equal(missing.response.status, 404);
+});

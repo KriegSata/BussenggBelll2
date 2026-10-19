@@ -50,6 +50,61 @@ integrity, validation, and request status conflicts. Tests use a temporary
 database and leave `data/tong.db` untouched. `TONG_DATA_DIR` can also point a local
 server at a separate data directory for demonstrations.
 
+## Reports and exports
+
+Owner, Manager, and Accountant stations have a **Reports** tab using the existing
+workspace layout. Choose a period and select **Apply period**. Daily means today,
+weekly means the last 7 calendar days, and monthly means the last 30 calendar days,
+including today in Asia/Manila.
+
+Reports include waste by dish and date, raw stock used in cooking, supplier delivery
+quality, purchase estimates and released payments, request fulfillment times,
+estimated food cost by service, and a two-week demand forecast. Undone deliveries,
+batches, and service events are excluded. Inventory turnover is raw kilos used
+divided by current stock on hand, not an accounting turnover ratio; no ratio is
+shown when stock is zero. Supplier quality is the percentage of deliveries with
+no rejected kilos over the last 90 days.
+
+Purchase totals use approval dates and payment totals use release dates. Variance
+compares approved purchases in the selected period against their lifetime released
+payments. Fulfillment averages cover completed requests created in the period.
+Food cost uses current usual prices and is an estimate. Forecasts average display
+and refill logs over all 30 days, including days with no entries; freezer transfers
+are excluded. Record each serving once to avoid overstating demand. Forecasts use
+logged kilos as a planning estimate without converting cooked kilos to raw stock.
+
+Use **Print reports** to print the displayed report. Choose an export type and
+select **Download CSV** for waste, inventory, purchases, or payments. Inventory
+exports current stock; the other exports include records created during the
+selected period. Empty exports still contain column headers.
+
+## Backups and recovery
+
+Owner and Manager stations have a **Backups** tab to create and download database
+snapshots. Only Owner can stage a restore. Restores replace records with the
+selected snapshot on the next server start, after validation and a safety backup
+of the current database. Stop other server processes using the same database
+before restarting. A staged restore cannot be replaced by another pending restore.
+
+Backups include committed SQLite WAL data and are stored in `data/backups`, or
+`backups` under `TONG_DATA_DIR`. Keep downloaded copies on another device for
+protection against loss of this computer.
+
+```powershell
+npm run backup
+npm run backup:list
+node scripts/backup.js restore <backup-filename>
+```
+
+The CLI restore also stages the snapshot for the next server restart. It validates
+database integrity, record references, and core application tables before staging.
+
+Run `npm run backup:schedule` as a separate long-running process for an immediate
+backup followed by daily backups. Configure `BACKUP_INTERVAL_HOURS` and `BACKUP_KEEP`
+before starting it (defaults: 24 hours and 30 scheduled snapshots). Retention applies
+only to scheduled snapshots; manual and pre-restore safety snapshots are preserved.
+This process must stay running for scheduled backups to occur.
+
 ## Included workflows
 
 - Kitchen requests in kilos and Manager approval.
@@ -58,7 +113,7 @@ server at a separate data directory for demonstrations.
 - Accepted-only receiving and payment/three-way-match status tracking.
 - Cooking, freezer, display, leftover, and catering event logs.
 - Immutable one-tap custody acknowledgement receipts.
-- Audit trail, alert acknowledgement, dashboard summaries, and a printable
+- Audit trail, dashboard summaries, reports, backups, and a printable
   custody history.
 
 ## Optional Telegram alerts
@@ -72,8 +127,8 @@ $env:TELEGRAM_CHAT_ID = "replace-with-chat-id"
 npm start
 ```
 
-Without these variables, alerts remain visible in the application and are
-still recorded in SQLite. Never commit the token to the repository.
+Without these variables, alerts are recorded in SQLite. Approvals are handled
+through the dedicated Approvals tab. Never commit the token to the repository.
 
 ## Key API routes
 
@@ -84,6 +139,11 @@ still recorded in SQLite. Never commit the token to the repository.
 - `POST /api/custody`, `/api/custody/:id/correct`, `/api/custody/:id/undo`
 - `POST /api/payments`, `/api/payments/:id/approve`, `/api/payments/:id/release`
 - `POST /api/batches`, `/api/service-logs`, and `/api/bookings`
+- `GET /api/reports/waste`, `/api/reports/inventory-turnover`, `/api/reports/supplier-performance`
+- `GET /api/reports/cost-tracking`, `/api/reports/fulfillment-times`, `/api/reports/service-cost`, `/api/reports/forecast`
+- `GET /api/reports/export?type=waste&period=monthly`
+- `GET /api/backups`, `/api/backups/download?name=<filename>`
+- `POST /api/backups`, `/api/backups/restore`
 
 Send an `Idempotency-Key` header on POST requests to persist the response together
 with the transaction. Repeating the same key and payload returns the saved
