@@ -5,13 +5,16 @@ const os = require("node:os");
 const path = require("node:path");
 const testDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "tong-tests-"));
 process.env.TONG_DATA_DIR = testDataDir;
-const { server } = require("../src/server");
-const { db } = require("../src/db");
+let server, db, cleanupDatabase;
 
 let baseUrl;
 let address;
 
 test.before(async () => {
+  cleanupDatabase = await require("./helpers/postgres").createTestDatabase();
+  ({ server } = require("../src/server"));
+  ({ db } = require("../src/db"));
+  await require("../src/db").ready;
   await new Promise((resolve) => server.listen(0, resolve));
   address = server.address();
   baseUrl = `http://127.0.0.1:${address.port}`;
@@ -19,7 +22,8 @@ test.before(async () => {
 
 test.after(async () => {
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  db.close();
+  await db.close();
+  await cleanupDatabase();
   assert.ok(path.resolve(testDataDir).startsWith(path.resolve(os.tmpdir()) + path.sep));
   fs.rmSync(testDataDir, { recursive: true, force: true });
 });
@@ -347,7 +351,7 @@ test('waste totals and trend exclude reversals and honor Manila calendar days', 
   assert.equal(after.wasteByTime.reduce((sum, row) => sum + row.total_kilos, 0), after.totalWaste);
   const entry = await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'LEFTOVER', stockItemId: 5, kilos: 7, decision: 'DISCARD', reason: 'boundary' }) });
   const logId = Number(entry.body.receipt.source_reference.replace('SERVICE-', ''));
-  db.prepare("UPDATE service_logs SET created_at = datetime('now', '+8 hours', 'start of day', '-8 hours', '-1 second') WHERE id = ?").run(logId);
+  await db.prepare("UPDATE service_logs SET created_at = (date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila') - INTERVAL '1 second' WHERE id = ?").run(logId);
   assert.equal((await request('/api/reports/waste?period=daily')).body.totalWaste, after.totalWaste);
   assert.ok((await request('/api/reports/waste?period=weekly')).body.totalWaste >= after.totalWaste + 7);
 });
@@ -386,6 +390,6 @@ test("backup routes are restricted and reject path traversal", async () => {
   assert.equal((await request('/api/backups', { headers: { 'x-user-id': 'waiter-1' } })).response.status, 403);
   const bad = await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ name: '../evil.db' }) });
   assert.equal(bad.response.status, 400);
-  const missing = await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ name: 'does-not-exist.db' }) });
+  const missing = await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ name: 'does-not-exist.dump' }) });
   assert.equal(missing.response.status, 404);
 });

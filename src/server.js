@@ -2,7 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { db, now } = require("./db");
+const { db, now, ready } = require("./db");
 const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/backup");
 
 const PORT = Number(process.env.PORT || 3000);
@@ -19,7 +19,7 @@ function reportDays(url) {
 
 // Reporting days follow the restaurant's Manila timezone, including today.
 function reportDate(column, days) {
-  return `date(${column}, '+8 hours') BETWEEN date('now', '+8 hours', '-${days - 1} days') AND date('now', '+8 hours')`;
+  return `(${column} AT TIME ZONE 'Asia/Manila')::date BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date - INTERVAL '${days - 1} days' AND (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date`;
 }
 
 const roleNames = {
@@ -30,13 +30,13 @@ const roleNames = {
   WAITER: "Waiter"
 };
 
-function json(res, status, body) {
+async function json(res, status, body) {
   if (res.submission && status < 300) {
-    db.prepare("INSERT INTO saved_submissions (key, fingerprint, status, response) VALUES (?, ?, ?, ?)")
+    await db.prepare("INSERT INTO saved_submissions (key, fingerprint, status, response) VALUES (?, ?, ?, ?)")
       .run(res.submission.key, res.submission.fingerprint, status, JSON.stringify(body));
-    db.exec("COMMIT");
+    await db.exec("COMMIT");
   } else if (res.submission) {
-    db.exec("ROLLBACK");
+    await db.exec("ROLLBACK");
   }
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(JSON.stringify(body));
@@ -67,26 +67,26 @@ function parseJson(req) {
   });
 }
 
-function getUser(req) {
+async function getUser(req) {
   const id = req.headers["x-user-id"] || "owner-1";
-  return db.prepare("SELECT id, name, role, station FROM users WHERE id = ?").get(id);
+  return await db.prepare("SELECT id, name, role, station FROM users WHERE id = ?").get(id);
 }
 
-function requireUser(req, res, allowedRoles = []) {
-  const user = getUser(req);
+async function requireUser(req, res, allowedRoles = []) {
+  const user = await getUser(req);
   if (!user) {
-    json(res, 401, { error: "Sign-in required." });
+    await json(res, 401, { error: "Sign-in required." });
     return null;
   }
   if (allowedRoles.length && !allowedRoles.includes(user.role)) {
-    json(res, 403, { error: `This action is not available to ${roleNames[user.role]}.` });
+    await json(res, 403, { error: `This action is not available to ${roleNames[user.role]}.` });
     return null;
   }
   return user;
 }
 
-function audit(user, action, entityType, entityId, details = {}) {
-  db.prepare(`
+async function audit(user, action, entityType, entityId, details = {}) {
+  await db.prepare(`
     INSERT INTO audit_log (actor_id, action, entity_type, entity_id, details_json, created_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(user.id, action, entityType, String(entityId), JSON.stringify(details), now());
@@ -110,11 +110,11 @@ function safeItems(items) {
   });
 }
 
-function createCustodyReceipt(user, input) {
+async function createCustodyReceipt(user, input) {
   const items = input.items || [];
   const kilos = Number(input.kilos || items.reduce((sum, item) => sum + Number(item.kilos || 0), 0));
   const receiptNumber = nextReference("ACK");
-  const result = db.prepare(`
+  const result = await db.prepare(`
     INSERT INTO custody_receipts
       (receipt_number, source_type, source_reference, action, actor_id, actor_role,
        station, device_id, items_json, kilos, condition, photo_path, correction_of, created_at)
@@ -135,26 +135,26 @@ function createCustodyReceipt(user, input) {
     input.correctionOf ? Number(input.correctionOf) : null,
     now()
   );
-  audit(user, "CUSTODY_ACKNOWLEDGED", "custody_receipt", result.lastInsertRowid, {
+  await audit(user, "CUSTODY_ACKNOWLEDGED", "custody_receipt", result.lastInsertRowid, {
     receiptNumber,
     sourceReference: input.sourceReference,
     action: input.action,
     kilos
   });
-  return db.prepare("SELECT * FROM custody_receipts WHERE id = ?").get(result.lastInsertRowid);
+  return await db.prepare("SELECT * FROM custody_receipts WHERE id = ?").get(result.lastInsertRowid);
 }
 
-function createAlert(type, message, role, sourceReference, user) {
-  const existing = db.prepare(`
+async function createAlert(type, message, role, sourceReference, user) {
+  const existing = await db.prepare(`
     SELECT id FROM alerts
-    WHERE type = ? AND source_reference IS ? AND status = 'OPEN'
+    WHERE type = ? AND source_reference IS NOT DISTINCT FROM ? AND status = 'OPEN'
   `).get(type, sourceReference || null);
   if (existing) return existing.id;
-  const result = db.prepare(`
+  const result = await db.prepare(`
     INSERT INTO alerts (type, message, target_role, source_reference, created_at)
     VALUES (?, ?, ?, ?, ?)
   `).run(type, message, role, sourceReference || null, now());
-  audit(user || { id: "owner-1" }, "ALERT_CREATED", "alert", result.lastInsertRowid, { type, message });
+  await audit(user || { id: "owner-1" }, "ALERT_CREATED", "alert", result.lastInsertRowid, { type, message });
   notifyTelegram(type, message);
   return result.lastInsertRowid;
 }
@@ -170,33 +170,33 @@ function notifyTelegram(type, message) {
   }).catch((error) => console.error("Telegram notification failed:", error.message));
 }
 
-function listBootstrap() {
+async function listBootstrap() {
   return {
-    users: db.prepare("SELECT id, name, role, station FROM users ORDER BY CASE role WHEN 'OWNER' THEN 1 WHEN 'MANAGER' THEN 2 WHEN 'ACCOUNTANT' THEN 3 WHEN 'KITCHEN' THEN 4 ELSE 5 END").all(),
-    settings: Object.fromEntries(db.prepare("SELECT key, value FROM settings").all().map((row) => [row.key, row.value])),
-    suppliers: db.prepare("SELECT id, name, source_type AS sourceType FROM suppliers WHERE active = 1 ORDER BY name").all(),
-    items: db.prepare("SELECT id, name, category, on_hand AS onHand, reserved, freezer, reorder_point AS reorderPoint, usual_price AS usualPrice FROM stock_items ORDER BY name").all()
+    users: await db.prepare("SELECT id, name, role, station FROM users ORDER BY CASE role WHEN 'OWNER' THEN 1 WHEN 'MANAGER' THEN 2 WHEN 'ACCOUNTANT' THEN 3 WHEN 'KITCHEN' THEN 4 ELSE 5 END").all(),
+    settings: Object.fromEntries((await db.prepare("SELECT key, value FROM settings").all()).map((row) => [row.key, row.value])),
+    suppliers: await db.prepare(`SELECT id, name, source_type AS "sourceType" FROM suppliers WHERE active = 1 ORDER BY name`).all(),
+    items: await db.prepare(`SELECT id, name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items ORDER BY name`).all()
   };
 }
 
-function dashboard() {
-  const totals = db.prepare(`
+async function dashboard() {
+  const totals = await db.prepare(`
     SELECT
-      COALESCE(SUM(on_hand), 0) AS onHand,
+      COALESCE(SUM(on_hand), 0) AS "onHand",
       COALESCE(SUM(reserved), 0) AS reserved,
       COALESCE(SUM(freezer), 0) AS freezer
     FROM stock_items
   `).get();
-  const cooked = db.prepare("SELECT COALESCE(SUM(cooked_kilos), 0) AS kilos FROM batches b WHERE date(created_at) = date('now') AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)").get().kilos;
-  const waste = db.prepare("SELECT COALESCE(SUM(kilos), 0) AS kilos FROM service_logs s WHERE kind = 'LEFTOVER' AND decision = 'DISCARD' AND date(created_at) = date('now') AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id)").get().kilos;
+  const cooked = (await db.prepare("SELECT COALESCE(SUM(cooked_kilos), 0) AS kilos FROM batches b WHERE (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)").get()).kilos;
+  const waste = (await db.prepare("SELECT COALESCE(SUM(kilos), 0) AS kilos FROM service_logs s WHERE kind = 'LEFTOVER' AND decision = 'DISCARD' AND (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id)").get()).kilos;
   return {
     ...totals,
     cooked,
     waste,
-    openAlerts: db.prepare("SELECT COUNT(*) AS count FROM alerts WHERE status = 'OPEN'").get().count,
-    pendingRequests: db.prepare("SELECT COUNT(*) AS count FROM requests WHERE status IN ('DRAFT', 'PENDING_FULFILLMENT')").get().count,
-    pendingApprovals: db.prepare("SELECT COUNT(*) AS count FROM purchase_requests WHERE status = 'PENDING_APPROVAL'").get().count,
-    recentCustody: db.prepare(`
+    openAlerts: (await db.prepare("SELECT COUNT(*) AS count FROM alerts WHERE status = 'OPEN'").get()).count,
+    pendingRequests: (await db.prepare("SELECT COUNT(*) AS count FROM requests WHERE status IN ('DRAFT', 'PENDING_FULFILLMENT')").get()).count,
+    pendingApprovals: (await db.prepare("SELECT COUNT(*) AS count FROM purchase_requests WHERE status = 'PENDING_APPROVAL'").get()).count,
+    recentCustody: await db.prepare(`
       SELECT c.*, u.name AS actor_name
       FROM custody_receipts c JOIN users u ON u.id = c.actor_id
       ORDER BY c.id DESC LIMIT 8
@@ -205,9 +205,10 @@ function dashboard() {
 }
 
 async function route(req, res) {
+  await ready;
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   const pathname = url.pathname;
-  if (pathname === "/api/health") return json(res, 200, { ok: true, service: "tong-seafood-buffet" });
+  if (pathname === "/api/health") return await json(res, 200, { ok: true, service: "tong-seafood-buffet" });
   if (!pathname.startsWith("/api/")) return serveStatic(req, res, pathname);
 
   try {
@@ -215,76 +216,76 @@ async function route(req, res) {
       req.parsedBody = await parseJson(req);
       const key = req.headers["idempotency-key"];
       if (key) {
-        if (key.length > 100) return json(res, 400, { error: "Invalid submission key." });
-        const fingerprint = JSON.stringify([getUser(req)?.id, pathname, req.parsedBody]);
-        const previous = db.prepare("SELECT * FROM saved_submissions WHERE key = ?").get(key);
+        if (key.length > 100) return await json(res, 400, { error: "Invalid submission key." });
+        const fingerprint = JSON.stringify([(await getUser(req))?.id, pathname, req.parsedBody]);
+        const previous = await db.prepare("SELECT * FROM saved_submissions WHERE key = ?").get(key);
         if (previous) {
-          if (previous.fingerprint !== fingerprint) return json(res, 409, { error: "Submission key already used for another entry." });
-          return json(res, previous.status, JSON.parse(previous.response));
+          if (previous.fingerprint !== fingerprint) return await json(res, 409, { error: "Submission key already used for another entry." });
+          return await json(res, previous.status, JSON.parse(previous.response));
         }
-        db.exec("BEGIN IMMEDIATE");
+        await db.exec("BEGIN");
         res.submission = { key, fingerprint };
       }
     }
     const undo = pathname.match(/^\/api\/custody\/(\d+)\/undo$/);
     if (req.method === "POST" && undo) {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      const original = db.prepare("SELECT * FROM custody_receipts WHERE id = ?").get(Number(undo[1]));
-      if (!original) return json(res, 404, { error: "Receipt not found." });
-      if (!db.prepare("SELECT 1 FROM reversible_entries WHERE receipt_id = ?").get(original.id)) return json(res, 409, { error: "This receipt has no reversible transaction. Add a correction note instead." });
-      if (original.actor_id !== user.id && !["OWNER", "MANAGER"].includes(user.role)) return json(res, 403, { error: "Switch to the station that recorded this entry." });
-      if (!["DELIVERY", "BATCH", "SERVICE_LOG"].includes(original.source_type) || original.correction_of || original.action === "CORRECTION") return json(res, 409, { error: "This receipt cannot be undone. Record a correction note instead." });
-      if (db.prepare("SELECT 1 FROM reversals WHERE receipt_id = ?").get(original.id)) return json(res, 409, { error: "This entry has already been undone." });
+      const original = await db.prepare("SELECT * FROM custody_receipts WHERE id = ?").get(Number(undo[1]));
+      if (!original) return await json(res, 404, { error: "Receipt not found." });
+      if (!await db.prepare("SELECT 1 FROM reversible_entries WHERE receipt_id = ?").get(original.id)) return await json(res, 409, { error: "This receipt has no reversible transaction. Add a correction note instead." });
+      if (original.actor_id !== user.id && !["OWNER", "MANAGER"].includes(user.role)) return await json(res, 403, { error: "Switch to the station that recorded this entry." });
+      if (!["DELIVERY", "BATCH", "SERVICE_LOG"].includes(original.source_type) || original.correction_of || original.action === "CORRECTION") return await json(res, 409, { error: "This receipt cannot be undone. Record a correction note instead." });
+      if (await db.prepare("SELECT 1 FROM reversals WHERE receipt_id = ?").get(original.id)) return await json(res, 409, { error: "This entry has already been undone." });
       // Conservatively refuse inventory reversal after any later handoff or stock reservation.
       if (original.source_type !== "SERVICE_LOG" && (
-        db.prepare("SELECT 1 FROM custody_receipts WHERE id > ? LIMIT 1").get(original.id) ||
-        db.prepare("SELECT 1 FROM audit_log WHERE action = 'REQUEST_RESERVED' AND created_at >= ? LIMIT 1").get(original.created_at)
-      )) return json(res, 409, { error: "Later activity may depend on this stock. Record a correction note and ask inventory staff to reconcile it." });
-      db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN IMMEDIATE");
+        await db.prepare("SELECT 1 FROM custody_receipts WHERE id > ? LIMIT 1").get(original.id) ||
+        await db.prepare("SELECT 1 FROM audit_log WHERE action = 'REQUEST_RESERVED' AND created_at >= ? LIMIT 1").get(original.created_at)
+      )) return await json(res, 409, { error: "Later activity may depend on this stock. Record a correction note and ask inventory staff to reconcile it." });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
         const items = JSON.parse(original.items_json);
         if (original.source_type === "DELIVERY") {
           for (const item of items) {
-            const stock = db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
+            const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
             if (stock.on_hand - stock.reserved < item.acceptedKilos) throw new Error("Available stock is insufficient for reversal.");
-            db.prepare("UPDATE stock_items SET on_hand = on_hand - ? WHERE id = ?").run(item.acceptedKilos, item.stockItemId);
-            db.prepare("INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at) VALUES (?, 'RECEIPT_REVERSED', ?, ?, ?, ?)").run(item.stockItemId, -item.acceptedKilos, original.source_reference, user.id, now());
+            await db.prepare("UPDATE stock_items SET on_hand = on_hand - ? WHERE id = ?").run(item.acceptedKilos, item.stockItemId);
+            await db.prepare("INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at) VALUES (?, 'RECEIPT_REVERSED', ?, ?, ?, ?)").run(item.stockItemId, -item.acceptedKilos, original.source_reference, user.id, now());
           }
-          db.prepare("UPDATE deliveries SET status = 'REVERSED' WHERE reference = ?").run(original.source_reference);
-          db.prepare("UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_by = ?, acknowledged_at = ? WHERE source_reference = ? AND status = 'OPEN'").run(user.id, now(), original.source_reference);
+          await db.prepare("UPDATE deliveries SET status = 'REVERSED' WHERE reference = ?").run(original.source_reference);
+          await db.prepare("UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_by = ?, acknowledged_at = ? WHERE source_reference = ? AND status = 'OPEN'").run(user.id, now(), original.source_reference);
         }
         if (original.source_type === "BATCH") {
           for (const item of items) {
-            const stock = db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
+            const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
             if (stock.freezer < item.freezerKilos) throw new Error("Freezer stock is insufficient for reversal.");
-            db.prepare("UPDATE stock_items SET on_hand = on_hand + ?, freezer = freezer - ? WHERE id = ?").run(item.rawKilos, item.freezerKilos, item.stockItemId);
+            await db.prepare("UPDATE stock_items SET on_hand = on_hand + ?, freezer = freezer - ? WHERE id = ?").run(item.rawKilos, item.freezerKilos, item.stockItemId);
           }
         }
-        db.prepare("INSERT INTO reversals (receipt_id, created_at) VALUES (?, ?)").run(original.id, now());
-        const receipt = createCustodyReceipt(user, { sourceType: original.source_type, sourceReference: original.source_reference, action: "REVERSED", correctionOf: original.id, kilos: original.kilos, items, deviceId: req.parsedBody.deviceId, condition: "Entry undone; original receipt retained" });
-        audit(user, "ENTRY_REVERSED", "custody_receipt", original.id);
-        db.exec(res.submission ? "RELEASE operation" : "COMMIT");
-        return json(res, 200, { receipt });
-      } catch (error) { db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK"); return json(res, 409, { error: error.message }); }
+        await db.prepare("INSERT INTO reversals (receipt_id, created_at) VALUES (?, ?)").run(original.id, now());
+        const receipt = await createCustodyReceipt(user, { sourceType: original.source_type, sourceReference: original.source_reference, action: "REVERSED", correctionOf: original.id, kilos: original.kilos, items, deviceId: req.parsedBody.deviceId, condition: "Entry undone; original receipt retained" });
+        await audit(user, "ENTRY_REVERSED", "custody_receipt", original.id);
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 200, { receipt });
+      } catch (error) { await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK"); return await json(res, 409, { error: error.message }); }
     }
     if (req.method === "GET" && pathname === "/api/bootstrap") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      return json(res, 200, { ...listBootstrap(), currentUser: user });
+      return await json(res, 200, { ...await listBootstrap(), currentUser: user });
     }
     if (req.method === "GET" && pathname === "/api/dashboard") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      return json(res, 200, dashboard());
+      return await json(res, 200, await dashboard());
     }
     if (req.method === "GET" && pathname === "/api/inventory") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      return json(res, 200, { items: listBootstrap().items });
+      return await json(res, 200, { items: (await listBootstrap()).items });
     }
     if (req.method === "GET" && pathname === "/api/custody") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
       const clauses = [];
       const params = [];
@@ -297,8 +298,8 @@ async function route(req, res) {
         params.push(url.searchParams.get("actorId"));
       }
       const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-      return json(res, 200, {
-        receipts: db.prepare(`
+      return await json(res, 200, {
+        receipts: await db.prepare(`
           SELECT c.*, u.name AS actor_name, u.role AS actor_role_name,
             EXISTS (SELECT 1 FROM reversible_entries e WHERE e.receipt_id = c.id) AS reversible,
             EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id) AS reversed
@@ -308,41 +309,41 @@ async function route(req, res) {
       });
     }
     if (req.method === "GET" && pathname === "/api/alerts") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      return json(res, 200, { alerts: db.prepare(`
+      return await json(res, 200, { alerts: await db.prepare(`
         SELECT a.*, u.name AS acknowledged_name
         FROM alerts a LEFT JOIN users u ON u.id = a.acknowledged_by
         WHERE a.target_role IN (?, 'OWNER') ORDER BY a.id DESC LIMIT 100
       `).all(user.role) });
     }
     if (req.method === "POST" && pathname === "/api/requests") {
-      const user = requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       const items = safeItems(body.items);
       const reference = nextReference("RF");
       const createdAt = now();
-      db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN IMMEDIATE");
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
-        const result = db.prepare(`
+        const result = await db.prepare(`
           INSERT INTO requests (reference, service, requested_by, status, notes, created_at)
           VALUES (?, ?, ?, 'DRAFT', ?, ?)
         `).run(reference, body.service || "LUNCH", user.id, body.notes || null, createdAt);
-        const addItem = db.prepare("INSERT INTO request_items (request_id, stock_item_id, kilos) VALUES (?, ?, ?)");
-        for (const item of items) addItem.run(result.lastInsertRowid, item.stockItemId, item.kilos);
-        audit(user, "REQUEST_CREATED", "request", result.lastInsertRowid, { reference });
-        db.exec(res.submission ? "RELEASE operation" : "COMMIT");
-        return json(res, 201, { request: db.prepare("SELECT * FROM requests WHERE id = ?").get(result.lastInsertRowid) });
+        const addItem = await db.prepare("INSERT INTO request_items (request_id, stock_item_id, kilos) VALUES (?, ?, ?)");
+        for (const item of items) await addItem.run(result.lastInsertRowid, item.stockItemId, item.kilos);
+        await audit(user, "REQUEST_CREATED", "request", result.lastInsertRowid, { reference });
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(result.lastInsertRowid) });
       } catch (error) {
-        db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
         throw error;
       }
     }
     if (req.method === "GET" && pathname === "/api/requests") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      return json(res, 200, { requests: db.prepare(`
+      return await json(res, 200, { requests: await db.prepare(`
         SELECT r.*, u.name AS requested_by_name,
           (SELECT COALESCE(SUM(kilos), 0) FROM request_items ri WHERE ri.request_id = r.id) AS kilos
         FROM requests r JOIN users u ON u.id = r.requested_by
@@ -350,40 +351,40 @@ async function route(req, res) {
       `).all() });
     }
     if (req.method === "POST" && pathname === "/api/purchases") {
-      const user = requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       const items = safeItems(body.items);
       const reference = nextReference("PR");
       const totalEstimate = items.reduce((sum, item) => sum + item.kilos * Number(item.estimatedPrice || 0), 0);
-      db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN IMMEDIATE");
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
-        const purchase = db.prepare(`
+        const purchase = await db.prepare(`
           INSERT INTO purchase_requests
             (reference, request_id, supplier_id, status, total_estimate, prepared_by, created_at)
           VALUES (?, ?, ?, 'PENDING_APPROVAL', ?, ?, ?)
         `).run(reference, body.requestId ? Number(body.requestId) : null, body.supplierId ? Number(body.supplierId) : null, totalEstimate, user.id, now());
-        const addItem = db.prepare(`
+        const addItem = await db.prepare(`
           INSERT INTO purchase_items (purchase_request_id, stock_item_id, kilos, estimated_price)
           VALUES (?, ?, ?, ?)
         `);
-        for (const item of items) addItem.run(purchase.lastInsertRowid, item.stockItemId, item.kilos, Number(item.estimatedPrice || 0));
-        audit(user, "PURCHASE_REQUEST_CREATED", "purchase_request", purchase.lastInsertRowid, { reference, totalEstimate });
-        createAlert("PENDING APPROVAL", `Purchase ${reference} is waiting for Manager approval.`, "MANAGER", reference, user);
-        db.exec(res.submission ? "RELEASE operation" : "COMMIT");
-        return json(res, 201, { purchase: db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchase.lastInsertRowid) });
+        for (const item of items) await addItem.run(purchase.lastInsertRowid, item.stockItemId, item.kilos, Number(item.estimatedPrice || 0));
+        await audit(user, "PURCHASE_REQUEST_CREATED", "purchase_request", purchase.lastInsertRowid, { reference, totalEstimate });
+        await createAlert("PENDING APPROVAL", `Purchase ${reference} is waiting for Manager approval.`, "MANAGER", reference, user);
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { purchase: await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchase.lastInsertRowid) });
       } catch (error) {
-        db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
         throw error;
       }
     }
     if (req.method === "GET" && pathname === "/api/purchases") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      return json(res, 200, { purchases: db.prepare(`
+      return await json(res, 200, { purchases: await db.prepare(`
         SELECT p.*, u.name AS prepared_by_name, a.name AS approved_by_name, s.name AS supplier_name,
-          ROUND(p.total_estimate * (1 + ?), 2) AS authorization_limit,
-          ROUND(COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0), 2) AS payment_total
+          ROUND((p.total_estimate * (1 + ?))::numeric, 2) AS authorization_limit,
+          ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total
         FROM purchase_requests p
         JOIN users u ON u.id = p.prepared_by
         LEFT JOIN users a ON a.id = p.approved_by
@@ -392,13 +393,13 @@ async function route(req, res) {
       `).all(PAYMENT_ALLOWANCE_RATE) });
     }
     if (req.method === "GET" && pathname === "/api/payments") {
-      const user = requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
       if (!user) return;
-      return json(res, 200, { payments: db.prepare(`
+      return await json(res, 200, { payments: await db.prepare(`
         SELECT p.*, pr.reference AS purchase_reference, u.name AS prepared_by_name,
           a.name AS approved_by_name, r.name AS released_by_name,
-          pr.total_estimate, ROUND(pr.total_estimate * (1 + ?), 2) AS authorization_limit,
-          ROUND((SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id), 2) AS payment_total
+          pr.total_estimate, ROUND((pr.total_estimate * (1 + ?))::numeric, 2) AS authorization_limit,
+          ROUND(((SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id))::numeric, 2) AS payment_total
         FROM payments p
         JOIN purchase_requests pr ON pr.id = p.purchase_request_id
         JOIN users u ON u.id = p.prepared_by
@@ -409,77 +410,77 @@ async function route(req, res) {
     }
     const purchaseAction = pathname.match(/^\/api\/purchases\/(\d+)\/(approve|hold)$/);
     if (req.method === "POST" && purchaseAction) {
-      const user = requireUser(req, res, ["MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
       const purchaseId = Number(purchaseAction[1]);
-      const purchase = db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId);
-      if (!purchase) return json(res, 404, { error: "Purchase request not found." });
-      if (purchase.prepared_by === user.id) return json(res, 403, { error: "Maker-checker rule: the preparer cannot approve this purchase." });
+      const purchase = await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId);
+      if (!purchase) return await json(res, 404, { error: "Purchase request not found." });
+      if (purchase.prepared_by === user.id) return await json(res, 403, { error: "Maker-checker rule: the preparer cannot approve this purchase." });
       const status = purchaseAction[2] === "approve" ? "APPROVED" : "HELD";
-      db.prepare("UPDATE purchase_requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(status, user.id, status === "APPROVED" ? now() : null, purchaseId);
-      audit(user, `PURCHASE_${purchaseAction[2].toUpperCase()}`, "purchase_request", purchaseId, { reference: purchase.reference });
-      if (status === "APPROVED") createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchase.reference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
-      return json(res, 200, { purchase: db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId) });
+      await db.prepare("UPDATE purchase_requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(status, user.id, status === "APPROVED" ? now() : null, purchaseId);
+      await audit(user, `PURCHASE_${purchaseAction[2].toUpperCase()}`, "purchase_request", purchaseId, { reference: purchase.reference });
+      if (status === "APPROVED") await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchase.reference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
+      return await json(res, 200, { purchase: await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId) });
     }
     if (req.method === "POST" && pathname === "/api/payments") {
-      const user = requireUser(req, res, ["ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["ACCOUNTANT"]);
       if (!user) return;
       const body = req.parsedBody;
-      const purchase = db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(Number(body.purchaseRequestId));
+      const purchase = await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(Number(body.purchaseRequestId));
       const amount = Number(body.amount);
-      if (!purchase || !Number.isFinite(amount) || amount < 0 || !["CASH", "BANK", "GCASH"].includes(body.method)) return json(res, 400, { error: "Valid purchase, amount, and payment method are required." });
-      if (purchase.status !== "APPROVED") return json(res, 409, { error: "The purchase must be approved before a payment can be recorded." });
-      const paidTotal = db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ?").get(purchase.id).total;
+      if (!purchase || !Number.isFinite(amount) || amount < 0 || !["CASH", "BANK", "GCASH"].includes(body.method)) return await json(res, 400, { error: "Valid purchase, amount, and payment method are required." });
+      if (purchase.status !== "APPROVED") return await json(res, 409, { error: "The purchase must be approved before a payment can be recorded." });
+      const paidTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ?").get(purchase.id)).total;
       const authorizationLimit = Number((purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
-      if (paidTotal + amount > authorizationLimit + 0.005) return json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
+      if (paidTotal + amount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
       const reference = nextReference("PAY");
-      const result = db.prepare(`
+      const result = await db.prepare(`
         INSERT INTO payments (reference, purchase_request_id, amount, method, status, prepared_by, proof_photo, created_at)
         VALUES (?, ?, ?, ?, 'APPROVED', ?, ?, ?)
       `).run(reference, purchase.id, amount, body.method, user.id, body.proofPhoto || null, now());
-      audit(user, "PAYMENT_PREPARED", "payment", result.lastInsertRowid, { reference, amount, method: body.method });
-      return json(res, 201, { payment: db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid) });
+      await audit(user, "PAYMENT_PREPARED", "payment", result.lastInsertRowid, { reference, amount, method: body.method });
+      return await json(res, 201, { payment: await db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid) });
     }
     const paymentAction = pathname.match(/^\/api\/payments\/(\d+)\/(approve|release)$/);
     if (req.method === "POST" && paymentAction) {
-      const user = requireUser(req, res, ["MANAGER", "OWNER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["MANAGER", "OWNER", "ACCOUNTANT"]);
       if (!user) return;
       const paymentId = Number(paymentAction[1]);
-      const payment = db.prepare("SELECT * FROM payments WHERE id = ?").get(paymentId);
-      if (!payment) return json(res, 404, { error: "Payment not found." });
+      const payment = await db.prepare("SELECT * FROM payments WHERE id = ?").get(paymentId);
+      if (!payment) return await json(res, 404, { error: "Payment not found." });
       if (paymentAction[2] === "approve") {
-        if (!["MANAGER", "OWNER"].includes(user.role)) return json(res, 403, { error: "Only Manager or Owner can approve payments." });
-        if (payment.prepared_by === user.id) return json(res, 403, { error: "Maker-checker rule: the preparer cannot approve this payment." });
-        db.prepare("UPDATE payments SET status = 'APPROVED', approved_by = ?, approved_at = ? WHERE id = ?").run(user.id, now(), paymentId);
-        audit(user, "PAYMENT_APPROVED", "payment", paymentId, { reference: payment.reference });
+        if (!["MANAGER", "OWNER"].includes(user.role)) return await json(res, 403, { error: "Only Manager or Owner can approve payments." });
+        if (payment.prepared_by === user.id) return await json(res, 403, { error: "Maker-checker rule: the preparer cannot approve this payment." });
+        await db.prepare("UPDATE payments SET status = 'APPROVED', approved_by = ?, approved_at = ? WHERE id = ?").run(user.id, now(), paymentId);
+        await audit(user, "PAYMENT_APPROVED", "payment", paymentId, { reference: payment.reference });
       } else {
-        if (user.role !== "ACCOUNTANT") return json(res, 403, { error: "Only the Accountant can release an approved payment." });
-        if (payment.status !== "APPROVED") return json(res, 409, { error: "Payment must be approved before release." });
-        db.prepare("UPDATE payments SET status = 'RELEASED', released_by = ?, released_at = ? WHERE id = ?").run(user.id, now(), paymentId);
-        audit(user, "PAYMENT_RELEASED", "payment", paymentId, { reference: payment.reference });
-        createCustodyReceipt(user, { sourceType: "PAYMENT", sourceReference: payment.reference, action: "PAYMENT_RELEASED", kilos: 0, condition: payment.method });
+        if (user.role !== "ACCOUNTANT") return await json(res, 403, { error: "Only the Accountant can release an approved payment." });
+        if (payment.status !== "APPROVED") return await json(res, 409, { error: "Payment must be approved before release." });
+        await db.prepare("UPDATE payments SET status = 'RELEASED', released_by = ?, released_at = ? WHERE id = ?").run(user.id, now(), paymentId);
+        await audit(user, "PAYMENT_RELEASED", "payment", paymentId, { reference: payment.reference });
+        await createCustodyReceipt(user, { sourceType: "PAYMENT", sourceReference: payment.reference, action: "PAYMENT_RELEASED", kilos: 0, condition: payment.method });
       }
-      return json(res, 200, { payment: db.prepare("SELECT * FROM payments WHERE id = ?").get(paymentId) });
+      return await json(res, 200, { payment: await db.prepare("SELECT * FROM payments WHERE id = ?").get(paymentId) });
     }
     if (req.method === "POST" && pathname === "/api/bookings") {
-      const user = requireUser(req, res, ["MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       const headcount = Number(body.headcount);
       const discount = Number(body.discount || 0);
-      if (!body.customerName || !body.serviceDate || !Number.isInteger(headcount) || headcount <= 0 || discount < 0) return json(res, 400, { error: "Customer, service date, headcount, and valid discount are required." });
+      if (!body.customerName || !body.serviceDate || !Number.isInteger(headcount) || headcount <= 0 || discount < 0) return await json(res, 400, { error: "Customer, service date, headcount, and valid discount are required." });
       const reference = nextReference("BOOK");
-      const result = db.prepare(`
+      const result = await db.prepare(`
         INSERT INTO bookings (reference, customer_name, headcount, service_date, discount, created_by, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
       `).run(reference, body.customerName, headcount, body.serviceDate, discount, user.id, now());
-      audit(user, "BOOKING_CREATED", "booking", result.lastInsertRowid, { reference, headcount, discount });
-      return json(res, 201, { booking: db.prepare("SELECT * FROM bookings WHERE id = ?").get(result.lastInsertRowid) });
+      await audit(user, "BOOKING_CREATED", "booking", result.lastInsertRowid, { reference, headcount, discount });
+      return await json(res, 201, { booking: await db.prepare("SELECT * FROM bookings WHERE id = ?").get(result.lastInsertRowid) });
     }
     if (req.method === "GET" && pathname === "/api/bookings") {
-      const user = requireUser(req, res);
+      const user = await requireUser(req, res);
       if (!user) return;
-      return json(res, 200, { bookings: db.prepare(`
+      return await json(res, 200, { bookings: await db.prepare(`
         SELECT b.*, u.name AS created_by_name
         FROM bookings b JOIN users u ON u.id = b.created_by
         ORDER BY b.service_date, b.id DESC LIMIT 100
@@ -487,54 +488,54 @@ async function route(req, res) {
     }
     const requestApproval = pathname.match(/^\/api\/requests\/(\d+)\/(approve|return|cancel|reserve|received)$/);
     if (req.method === "POST" && requestApproval) {
-      const user = requireUser(req, res, ["MANAGER", "OWNER", "ACCOUNTANT", "KITCHEN"]);
+      const user = await requireUser(req, res, ["MANAGER", "OWNER", "ACCOUNTANT", "KITCHEN"]);
       if (!user) return;
       const requestId = Number(requestApproval[1]);
       const action = requestApproval[2];
-      const request = db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId);
-      if (!request) return json(res, 404, { error: "Request not found." });
+      const request = await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId);
+      if (!request) return await json(res, 404, { error: "Request not found." });
       if (action === "received") {
-        if (request.requested_by !== user.id) return json(res, 403, { error: "Only the person who requested this product can mark it received." });
-        if (request.status !== "PENDING_FULFILLMENT") return json(res, 409, { error: "Only fulfilled requests can be marked received." });
-        db.prepare("UPDATE requests SET status = 'RECEIVED', received_by = ?, received_at = ? WHERE id = ?").run(user.id, now(), requestId);
-        audit(user, "REQUEST_RECEIVED", "request", requestId, { reference: request.reference });
-        return json(res, 200, { request: db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
+        if (request.requested_by !== user.id) return await json(res, 403, { error: "Only the person who requested this product can mark it received." });
+        if (request.status !== "PENDING_FULFILLMENT") return await json(res, 409, { error: "Only fulfilled requests can be marked received." });
+        await db.prepare("UPDATE requests SET status = 'RECEIVED', received_by = ?, received_at = ? WHERE id = ?").run(user.id, now(), requestId);
+        await audit(user, "REQUEST_RECEIVED", "request", requestId, { reference: request.reference });
+        return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
       }
-      if (user.role === "KITCHEN" && (action !== "cancel" || request.requested_by !== user.id)) return json(res, 403, { error: "Kitchen can only cancel its own draft requests." });
-      if (["cancel", "return", "approve"].includes(action) && request.status !== "DRAFT") return json(res, 409, { error: "This request has progressed. Refresh to see its current status." });
-      if (action === "reserve" && request.status !== "APPROVED") return json(res, 409, { error: "Only approved requests can be reserved once." });
-      if (action === "approve" && !["MANAGER", "OWNER"].includes(user.role)) return json(res, 403, { error: "Only Manager or Owner can approve requests." });
+      if (user.role === "KITCHEN" && (action !== "cancel" || request.requested_by !== user.id)) return await json(res, 403, { error: "Kitchen can only cancel its own draft requests." });
+      if (["cancel", "return", "approve"].includes(action) && request.status !== "DRAFT") return await json(res, 409, { error: "This request has progressed. Refresh to see its current status." });
+      if (action === "reserve" && request.status !== "APPROVED") return await json(res, 409, { error: "Only approved requests can be reserved once." });
+      if (action === "approve" && !["MANAGER", "OWNER"].includes(user.role)) return await json(res, 403, { error: "Only Manager or Owner can approve requests." });
       if (action === "reserve") {
-        if (!["ACCOUNTANT", "MANAGER", "OWNER"].includes(user.role)) return json(res, 403, { error: "Only inventory staff can reserve stock." });
-        const items = db.prepare("SELECT * FROM request_items WHERE request_id = ?").all(requestId);
-        db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN IMMEDIATE");
+        if (!["ACCOUNTANT", "MANAGER", "OWNER"].includes(user.role)) return await json(res, 403, { error: "Only inventory staff can reserve stock." });
+        const items = await db.prepare("SELECT * FROM request_items WHERE request_id = ?").all(requestId);
+        await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
         try {
           for (const item of items) {
-            const stock = db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stock_item_id);
+            const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stock_item_id);
             const available = stock.on_hand - stock.reserved;
             const reserved = Math.min(available, item.kilos);
-            if (reserved > 0) db.prepare("UPDATE stock_items SET reserved = reserved + ? WHERE id = ?").run(reserved, stock.id);
-            if (reserved < item.kilos) createAlert("LOW / OUT OF STOCK", `${stock.name}: ${item.kilos - reserved} kg shortage for ${request.reference}`, "MANAGER", request.reference, user);
+            if (reserved > 0) await db.prepare("UPDATE stock_items SET reserved = reserved + ? WHERE id = ?").run(reserved, stock.id);
+            if (reserved < item.kilos) await createAlert("LOW / OUT OF STOCK", `${stock.name}: ${item.kilos - reserved} kg shortage for ${request.reference}`, "MANAGER", request.reference, user);
           }
-          db.prepare("UPDATE requests SET status = 'PENDING_FULFILLMENT' WHERE id = ?").run(requestId);
-          audit(user, "REQUEST_RESERVED", "request", requestId, { reference: request.reference });
-          db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+          await db.prepare("UPDATE requests SET status = 'PENDING_FULFILLMENT' WHERE id = ?").run(requestId);
+          await audit(user, "REQUEST_RESERVED", "request", requestId, { reference: request.reference });
+          await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
         } catch (error) {
-          db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+          await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
           throw error;
         }
-        return json(res, 200, { request: db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
+        return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
       }
       const nextStatus = action === "approve" ? "APPROVED" : action === "return" ? "RETURNED" : "CANCELLED";
-      db.prepare("UPDATE requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(nextStatus, action === "approve" ? user.id : null, action === "approve" ? now() : null, requestId);
-      audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
-      return json(res, 200, { request: db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
+      await db.prepare("UPDATE requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(nextStatus, action === "approve" ? user.id : null, action === "approve" ? now() : null, requestId);
+      await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
+      return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
     }
     if (req.method === "POST" && pathname === "/api/deliveries") {
-      const user = requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
-      if (!Array.isArray(body.items) || !body.items.length) return json(res, 400, { error: "At least one food item is required." });
+      if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one food item is required." });
       const entries = body.items.map((entry) => ({
         stockItemId: Number(entry.stockItemId),
         name: typeof entry.name === "string" ? entry.name.trim().replace(/\s+/g, " ") : "",
@@ -542,45 +543,46 @@ async function route(req, res) {
         acceptedKilos: Number(entry.acceptedKilos ?? entry.kilos),
         rejectedKilos: Number(entry.rejectedKilos ?? 0)
       }));
-      if (!entries.every((item) => (Number.isInteger(item.stockItemId) && item.stockItemId > 0 || item.name.length > 0 && item.name.length <= 100) && [item.kilos, item.acceptedKilos, item.rejectedKilos].every(Number.isFinite) && item.kilos > 0 && item.acceptedKilos >= 0 && item.rejectedKilos >= 0 && item.acceptedKilos + item.rejectedKilos <= item.kilos)) return json(res, 400, { error: "A valid food and positive ordered kilos are required; accepted and rejected totals cannot exceed ordered kilos." });
+      if (!entries.every((item) => (Number.isInteger(item.stockItemId) && item.stockItemId > 0 || item.name.length > 0 && item.name.length <= 100) && [item.kilos, item.acceptedKilos, item.rejectedKilos].every(Number.isFinite) && item.kilos > 0 && item.acceptedKilos >= 0 && item.rejectedKilos >= 0 && item.acceptedKilos + item.rejectedKilos <= item.kilos)) return await json(res, 400, { error: "A valid food and positive ordered kilos are required; accepted and rejected totals cannot exceed ordered kilos." });
       const reference = nextReference("DR");
-      db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN IMMEDIATE");
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
         const seen = new Set();
-        const items = entries.map((entry) => {
+        const items = [];
+        for (const entry of entries) {
           let stock = entry.stockItemId > 0
-            ? db.prepare("SELECT id, name FROM stock_items WHERE id = ?").get(entry.stockItemId)
-            : db.prepare("SELECT id, name FROM stock_items WHERE name = ? COLLATE NOCASE").get(entry.name);
+            ? await db.prepare("SELECT id, name FROM stock_items WHERE id = ?").get(entry.stockItemId)
+            : await db.prepare("SELECT id, name FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
           if (!stock && entry.stockItemId > 0) throw new Error("A valid stock item is required. Refresh the food list.");
           if (!stock) {
-            const added = db.prepare("INSERT INTO stock_items (name, category) VALUES (?, 'Other')").run(entry.name);
+            const added = await db.prepare("INSERT INTO stock_items (name, category) VALUES (?, 'Other')").run(entry.name);
             stock = { id: Number(added.lastInsertRowid), name: entry.name };
-            audit(user, "FOOD_ADDED", "stock_item", stock.id, { name: stock.name });
+            await audit(user, "FOOD_ADDED", "stock_item", stock.id, { name: stock.name });
           }
           if (seen.has(stock.id)) throw new Error("A valid delivery must list each food once. Combine duplicate rows.");
           seen.add(stock.id);
-          return { ...entry, stockItemId: stock.id, name: stock.name };
-        });
-        const delivery = db.prepare(`
+          items.push({ ...entry, stockItemId: stock.id, name: stock.name });
+        }
+        const delivery = await db.prepare(`
           INSERT INTO deliveries (reference, supplier_name, status, eta, receipt_photo, notes, received_by, created_at)
           VALUES (?, ?, 'RECEIVED', ?, ?, ?, ?, ?)
         `).run(reference, body.supplierName || "Unspecified supplier", body.eta || null, body.photoPath || null, body.notes || null, user.id, now());
-        const addItem = db.prepare(`
+        const addItem = await db.prepare(`
           INSERT INTO delivery_items (delivery_id, stock_item_id, ordered_kilos, accepted_kilos, rejected_kilos, condition)
           VALUES (?, ?, ?, ?, ?, ?)
         `);
         for (const item of items) {
           const condition = item.rejectedKilos > 0 ? "PARTIAL / REJECTED" : "ACCEPTED";
-          addItem.run(delivery.lastInsertRowid, item.stockItemId, item.kilos, item.acceptedKilos, item.rejectedKilos, condition);
+          await addItem.run(delivery.lastInsertRowid, item.stockItemId, item.kilos, item.acceptedKilos, item.rejectedKilos, condition);
           if (item.acceptedKilos > 0) {
-            db.prepare("UPDATE stock_items SET on_hand = on_hand + ? WHERE id = ?").run(item.acceptedKilos, item.stockItemId);
-            db.prepare(`
+            await db.prepare("UPDATE stock_items SET on_hand = on_hand + ? WHERE id = ?").run(item.acceptedKilos, item.stockItemId);
+            await db.prepare(`
               INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at)
               VALUES (?, 'RECEIPT_ACCEPTED', ?, ?, ?, ?)
             `).run(item.stockItemId, item.acceptedKilos, reference, user.id, now());
           }
         }
-        const receipt = createCustodyReceipt(user, {
+        const receipt = await createCustodyReceipt(user, {
           sourceType: "DELIVERY",
           deviceId: body.deviceId,
           sourceReference: reference,
@@ -590,31 +592,31 @@ async function route(req, res) {
           condition: items.some((item) => item.rejectedKilos > 0) ? "PARTIAL / REJECTED" : "ACCEPTED",
           photoPath: body.photoPath || null
         });
-        if (items.some((item) => item.rejectedKilos > 0)) createAlert("PARTIAL / REJECTED", `Delivery ${reference} has rejected or missing kilos.`, "MANAGER", reference, user);
-        db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
-        audit(user, "DELIVERY_RECEIVED", "delivery", delivery.lastInsertRowid, { reference });
-        db.exec(res.submission ? "RELEASE operation" : "COMMIT");
-        return json(res, 201, { delivery: db.prepare("SELECT * FROM deliveries WHERE id = ?").get(delivery.lastInsertRowid), receipt });
+        if (items.some((item) => item.rejectedKilos > 0)) await createAlert("PARTIAL / REJECTED", `Delivery ${reference} has rejected or missing kilos.`, "MANAGER", reference, user);
+        await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
+        await audit(user, "DELIVERY_RECEIVED", "delivery", delivery.lastInsertRowid, { reference });
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { delivery: await db.prepare("SELECT * FROM deliveries WHERE id = ?").get(delivery.lastInsertRowid), receipt });
       } catch (error) {
-        db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
         throw error;
       }
     }
     if (req.method === "POST" && pathname === "/api/custody") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT", "KITCHEN", "WAITER"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT", "KITCHEN", "WAITER"]);
       if (!user) return;
       const body = req.parsedBody;
-      if (!body.sourceReference || !body.action) return json(res, 400, { error: "sourceReference and action are required." });
-      return json(res, 201, { receipt: createCustodyReceipt(user, body) });
+      if (!body.sourceReference || !body.action) return await json(res, 400, { error: "sourceReference and action are required." });
+      return await json(res, 201, { receipt: await createCustodyReceipt(user, body) });
     }
     const custodyCorrection = pathname.match(/^\/api\/custody\/(\d+)\/correct$/);
     if (req.method === "POST" && custodyCorrection) {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT", "KITCHEN", "WAITER"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT", "KITCHEN", "WAITER"]);
       if (!user) return;
-      const original = db.prepare("SELECT * FROM custody_receipts WHERE id = ?").get(Number(custodyCorrection[1]));
-      if (!original) return json(res, 404, { error: "Receipt not found." });
+      const original = await db.prepare("SELECT * FROM custody_receipts WHERE id = ?").get(Number(custodyCorrection[1]));
+      if (!original) return await json(res, 404, { error: "Receipt not found." });
       const body = req.parsedBody;
-      return json(res, 201, { receipt: createCustodyReceipt(user, {
+      return await json(res, 201, { receipt: await createCustodyReceipt(user, {
         ...body,
         sourceType: original.source_type,
         sourceReference: original.source_reference,
@@ -623,25 +625,25 @@ async function route(req, res) {
       }) });
     }
     if (req.method === "POST" && pathname === "/api/batches") {
-      const user = requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       const rawKilos = Number(body.rawKilos);
       const cookedKilos = Number(body.cookedKilos);
       const stockItemId = Number(body.stockItemId);
       const freezerKilos = Number(body.freezerKilos || 0);
-      if (!stockItemId || ![rawKilos, cookedKilos, freezerKilos].every(Number.isFinite) || rawKilos <= 0 || cookedKilos < 0 || freezerKilos < 0 || freezerKilos > cookedKilos) return json(res, 400, { error: "Valid raw, cooked and freezer kilos are required. Freezer kilos cannot exceed cooked kilos." });
-      const stock = db.prepare("SELECT * FROM stock_items WHERE id = ?").get(stockItemId);
-      if (!stock || stock.on_hand - stock.reserved < rawKilos) return json(res, 409, { error: "Available stock changed or is insufficient. Refresh availability and adjust raw kilos." });
+      if (!stockItemId || ![rawKilos, cookedKilos, freezerKilos].every(Number.isFinite) || rawKilos <= 0 || cookedKilos < 0 || freezerKilos < 0 || freezerKilos > cookedKilos) return await json(res, 400, { error: "Valid raw, cooked and freezer kilos are required. Freezer kilos cannot exceed cooked kilos." });
+      const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(stockItemId);
+      if (!stock || stock.on_hand - stock.reserved < rawKilos) return await json(res, 409, { error: "Available stock changed or is insufficient. Refresh availability and adjust raw kilos." });
       const reference = nextReference("BATCH");
-      db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN IMMEDIATE");
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
-        const result = db.prepare(`
+        const result = await db.prepare(`
           INSERT INTO batches (reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `).run(reference, stockItemId, rawKilos, cookedKilos, Number(body.freezerKilos || 0), body.service || "LUNCH", user.id, now());
-        db.prepare("UPDATE stock_items SET on_hand = MAX(0, on_hand - ?), freezer = freezer + ? WHERE id = ?").run(rawKilos, Number(body.freezerKilos || 0), stockItemId);
-        const receipt = createCustodyReceipt(user, {
+        await db.prepare("UPDATE stock_items SET on_hand = GREATEST(0, on_hand - ?), freezer = freezer + ? WHERE id = ?").run(rawKilos, Number(body.freezerKilos || 0), stockItemId);
+        const receipt = await createCustodyReceipt(user, {
           sourceType: "BATCH",
           deviceId: body.deviceId,
           sourceReference: reference,
@@ -650,28 +652,28 @@ async function route(req, res) {
           kilos: rawKilos,
           condition: "COOKING_STARTED"
         });
-        audit(user, "BATCH_CREATED", "batch", result.lastInsertRowid, { reference });
-        db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
-        db.exec(res.submission ? "RELEASE operation" : "COMMIT");
-        return json(res, 201, { batch: db.prepare("SELECT * FROM batches WHERE id = ?").get(result.lastInsertRowid), receipt });
+        await audit(user, "BATCH_CREATED", "batch", result.lastInsertRowid, { reference });
+        await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { batch: await db.prepare("SELECT * FROM batches WHERE id = ?").get(result.lastInsertRowid), receipt });
       } catch (error) {
-        db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
         throw error;
       }
     }
     if (req.method === "POST" && pathname === "/api/service-logs") {
-      const user = requireUser(req, res, ["KITCHEN", "WAITER", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["KITCHEN", "WAITER", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       const kilos = Number(body.kilos || 0);
-      if (!Number.isFinite(kilos) || kilos <= 0 || !["DISPLAY", "REFILL", "FREEZER_OUT", "LEFTOVER"].includes(body.kind) || !db.prepare("SELECT 1 FROM stock_items WHERE id = ?").get(Number(body.stockItemId)) || !["", "REUSE", "REFREEZE", "DISCARD"].includes(body.decision || "")) return json(res, 400, { error: "A valid event, dish, decision and positive kilos are required." });
-      if (body.decision && body.kind !== "LEFTOVER") return json(res, 400, { error: "Decisions apply only to leftover counts." });
-      if (body.decision === "DISCARD" && !String(body.reason || "").trim()) return json(res, 400, { error: "A discard reason is required." });
-      const result = db.prepare(`
+      if (!Number.isFinite(kilos) || kilos <= 0 || !["DISPLAY", "REFILL", "FREEZER_OUT", "LEFTOVER"].includes(body.kind) || !await db.prepare("SELECT 1 FROM stock_items WHERE id = ?").get(Number(body.stockItemId)) || !["", "REUSE", "REFREEZE", "DISCARD"].includes(body.decision || "")) return await json(res, 400, { error: "A valid event, dish, decision and positive kilos are required." });
+      if (body.decision && body.kind !== "LEFTOVER") return await json(res, 400, { error: "Decisions apply only to leftover counts." });
+      if (body.decision === "DISCARD" && !String(body.reason || "").trim()) return await json(res, 400, { error: "A discard reason is required." });
+      const result = await db.prepare(`
         INSERT INTO service_logs (kind, stock_item_id, kilos, service, decision, reason, actor_id, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(body.kind || "DISPLAY", body.stockItemId ? Number(body.stockItemId) : null, kilos, body.service || null, body.decision || null, body.reason || null, user.id, now());
-      const receipt = createCustodyReceipt(user, {
+      const receipt = await createCustodyReceipt(user, {
         sourceType: "SERVICE_LOG",
         deviceId: body.deviceId,
         sourceReference: `SERVICE-${result.lastInsertRowid}`,
@@ -680,48 +682,48 @@ async function route(req, res) {
         kilos,
         condition: body.decision || "RECORDED"
       });
-      db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
-      return json(res, 201, { log: { id: result.lastInsertRowid }, receipt });
+      await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
+      return await json(res, 201, { log: { id: result.lastInsertRowid }, receipt });
     }
     if (req.method === "POST" && pathname.startsWith("/api/alerts/")) {
       const match = pathname.match(/^\/api\/alerts\/(\d+)\/acknowledge$/);
-      if (!match) return json(res, 404, { error: "Alert route not found." });
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT", "KITCHEN", "WAITER"]);
+      if (!match) return await json(res, 404, { error: "Alert route not found." });
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT", "KITCHEN", "WAITER"]);
       if (!user) return;
-      db.prepare("UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_by = ?, acknowledged_at = ? WHERE id = ?").run(user.id, now(), Number(match[1]));
-      audit(user, "ALERT_ACKNOWLEDGED", "alert", match[1]);
-      return json(res, 200, { ok: true });
+      await db.prepare("UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_by = ?, acknowledged_at = ? WHERE id = ?").run(user.id, now(), Number(match[1]));
+      await audit(user, "ALERT_ACKNOWLEDGED", "alert", match[1]);
+      return await json(res, 200, { ok: true });
     }
     if (req.method === "GET" && pathname === "/api/reports/waste") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const period = url.searchParams.get("period") || "monthly";
       const dateFilter = reportDate('si.created_at', reportDays(url));
-      const wasteByDish = db.prepare(`
+      const wasteByDish = await db.prepare(`
       SELECT s.name, si.stock_item_id, SUM(si.kilos) AS total_kilos, COUNT(*) AS occurrences,
-          GROUP_CONCAT(DISTINCT si.reason) AS reasons
+          STRING_AGG(DISTINCT si.reason, ',') AS reasons
         FROM service_logs si
         JOIN stock_items s ON s.id = si.stock_item_id
         WHERE si.kind = 'LEFTOVER' AND si.decision = 'DISCARD' AND ${dateFilter}
           AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || si.id)
-        GROUP BY si.stock_item_id ORDER BY total_kilos DESC
+        GROUP BY si.stock_item_id, s.id ORDER BY total_kilos DESC
       `).all();
-      const wasteByTime = db.prepare(`
-        SELECT date(si.created_at, '+8 hours') AS date, SUM(kilos) AS total_kilos, COUNT(*) AS count
+      const wasteByTime = await db.prepare(`
+        SELECT (si.created_at AT TIME ZONE 'Asia/Manila')::date AS date, SUM(kilos) AS total_kilos, COUNT(*) AS count
         FROM service_logs si
         WHERE kind = 'LEFTOVER' AND decision = 'DISCARD' AND ${dateFilter}
           AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || si.id)
         GROUP BY date ORDER BY date DESC
       `).all();
       const totalWaste = wasteByDish.reduce((sum, row) => sum + row.total_kilos, 0);
-      return json(res, 200, { period, totalWaste, wasteByDish, wasteByTime });
+      return await json(res, 200, { period, totalWaste, wasteByDish, wasteByTime });
     }
     if (req.method === "GET" && pathname === "/api/reports/inventory-turnover") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const period = url.searchParams.get("period") || "monthly";
       const days = reportDays(url);
-      const turnover = db.prepare(`
+      const turnover = await db.prepare(`
         WITH usage AS (
           SELECT s.id, s.name, s.category, s.on_hand, s.reserved, s.freezer,
             COALESCE((SELECT SUM(di.accepted_kilos) FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id
@@ -731,92 +733,92 @@ async function route(req, res) {
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0) AS consumed
           FROM stock_items s
         )
-        SELECT *, CASE WHEN on_hand > 0 THEN ROUND(consumed / on_hand, 2) ELSE NULL END AS turnover_ratio
+        SELECT *, CASE WHEN on_hand > 0 THEN ROUND((consumed / on_hand)::numeric, 2) ELSE NULL END AS turnover_ratio
         FROM usage ORDER BY turnover_ratio DESC
       `).all();
-      return json(res, 200, { period, days, turnover });
+      return await json(res, 200, { period, days, turnover });
     }
     if (req.method === "GET" && pathname === "/api/reports/supplier-performance") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
-      const suppliers = db.prepare(`
+      const suppliers = await db.prepare(`
         SELECT d.supplier_name, COUNT(d.id) AS delivery_count,
           COALESCE(SUM((SELECT SUM(accepted_kilos) FROM delivery_items WHERE delivery_id = d.id)), 0) AS total_accepted,
           COALESCE(SUM((SELECT SUM(rejected_kilos) FROM delivery_items WHERE delivery_id = d.id)), 0) AS total_rejected,
-          ROUND(AVG(CASE WHEN (SELECT SUM(rejected_kilos) FROM delivery_items WHERE delivery_id = d.id) > 0 THEN 0 ELSE 100 END), 1) AS quality_score,
+          ROUND((AVG(CASE WHEN (SELECT SUM(rejected_kilos) FROM delivery_items WHERE delivery_id = d.id) > 0 THEN 0 ELSE 100 END))::numeric, 1) AS quality_score,
           MAX(COALESCE(d.received_at, d.created_at)) AS last_delivery
         FROM deliveries d
         WHERE d.status = 'RECEIVED' AND ${reportDate('COALESCE(d.received_at, d.created_at)', 90)}
           AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)
         GROUP BY d.supplier_name ORDER BY delivery_count DESC
       `).all();
-      return json(res, 200, { suppliers });
+      return await json(res, 200, { suppliers });
     }
     if (req.method === "GET" && pathname === "/api/reports/cost-tracking") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const period = url.searchParams.get("period") || "monthly";
       const days = reportDays(url);
-      const purchases = db.prepare(`
-     SELECT date(approved_at, '+8 hours') AS date, COUNT(*) AS count,
+      const purchases = await db.prepare(`
+     SELECT (approved_at AT TIME ZONE 'Asia/Manila')::date AS date, COUNT(*) AS count,
     SUM(total_estimate) AS estimated, 'PURCHASE' AS type
         FROM purchase_requests
         WHERE status = 'APPROVED' AND ${reportDate('approved_at', days)}
      GROUP BY date
       `).all();
-      const payments = db.prepare(`
-        SELECT date(p.released_at, '+8 hours') AS date, COUNT(*) AS count,
+      const payments = await db.prepare(`
+        SELECT (p.released_at AT TIME ZONE 'Asia/Manila')::date AS date, COUNT(*) AS count,
           SUM(p.amount) AS total, p.method
         FROM payments p
         WHERE p.status = 'RELEASED' AND ${reportDate('p.released_at', days)}
         GROUP BY date, p.method
       `).all();
-      const variance = db.prepare(`
+      const variance = await db.prepare(`
         SELECT pr.reference, pr.total_estimate,
           COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) AS paid,
-          ROUND(COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate, 2) AS variance
+          ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate)::numeric, 2) AS variance
         FROM purchase_requests pr
         WHERE pr.status = 'APPROVED' AND ${reportDate('pr.approved_at', days)}
           AND EXISTS (SELECT 1 FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED')
-        ORDER BY ABS(variance) DESC
+        ORDER BY ABS(COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate) DESC
       `).all();
      const summary = { totalEstimated: purchases.reduce((s, r) => s + (r.estimated || 0), 0), totalPaid: payments.reduce((s, r) => s + r.total, 0) };
-      return json(res, 200, { period, days, purchases, payments, variance, summary });
+      return await json(res, 200, { period, days, purchases, payments, variance, summary });
     }
     if (req.method === "GET" && pathname === "/api/reports/fulfillment-times") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const days = reportDays(url);
-      const requests = db.prepare(`
+      const requests = await db.prepare(`
         SELECT r.reference, r.service, r.status,
           r.created_at, r.approved_at, r.received_at,
           u1.name AS requested_by_name, u2.name AS approved_by_name,
-          ROUND((julianday(r.approved_at) - julianday(r.created_at)) * 24 * 60, 1) AS approval_minutes,
-          ROUND((julianday(r.received_at) - julianday(r.approved_at)) * 24 * 60, 1) AS fulfillment_minutes,
-          ROUND((julianday(r.received_at) - julianday(r.created_at)) * 24 * 60, 1) AS total_minutes
+          ROUND(((EXTRACT(EPOCH FROM (r.approved_at - r.created_at)) / 60))::numeric, 1) AS approval_minutes,
+          ROUND(((EXTRACT(EPOCH FROM (r.received_at - r.approved_at)) / 60))::numeric, 1) AS fulfillment_minutes,
+          ROUND(((EXTRACT(EPOCH FROM (r.received_at - r.created_at)) / 60))::numeric, 1) AS total_minutes
         FROM requests r
         JOIN users u1 ON u1.id = r.requested_by
         LEFT JOIN users u2 ON u2.id = r.approved_by
         WHERE r.status IN ('APPROVED', 'PENDING_FULFILLMENT', 'RECEIVED') AND ${reportDate('r.created_at', days)}
         ORDER BY r.created_at DESC
       `).all();
-      const avgTimes = db.prepare(`
-        SELECT AVG((julianday(approved_at) - julianday(created_at)) * 24 * 60) AS avg_approval_minutes,
-          AVG((julianday(received_at) - julianday(approved_at)) * 24 * 60) AS avg_fulfillment_minutes,
-          AVG((julianday(received_at) - julianday(created_at)) * 24 * 60) AS avg_total_minutes
+      const avgTimes = await db.prepare(`
+        SELECT AVG((EXTRACT(EPOCH FROM (approved_at - created_at)) / 60)) AS avg_approval_minutes,
+          AVG((EXTRACT(EPOCH FROM (received_at - approved_at)) / 60)) AS avg_fulfillment_minutes,
+          AVG((EXTRACT(EPOCH FROM (received_at - created_at)) / 60)) AS avg_total_minutes
         FROM requests WHERE status = 'RECEIVED' AND ${reportDate('created_at', days)}
       `).get();
-      return json(res, 200, { requests, averages: avgTimes });
+      return await json(res, 200, { requests, averages: avgTimes });
     }
     if (req.method === "GET" && pathname === "/api/reports/forecast") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
       if (!Number.isInteger(days)) throw new Error('A valid whole number of forecast days is required.');
-      const forecast = db.prepare(`
+      const forecast = await db.prepare(`
         WITH weekly_usage AS (
           SELECT stock_item_id,
-            CAST((julianday('now') - julianday(created_at)) / 7 AS INTEGER) AS weeks_ago,
+            FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - created_at)) / 604800)::integer AS weeks_ago,
             SUM(kilos) AS kilos
           FROM service_logs
           WHERE kind IN ('REFILL', 'DISPLAY')
@@ -833,79 +835,79 @@ async function route(req, res) {
           FROM weekly_usage GROUP BY stock_item_id
         )
         SELECT s.id AS stock_item_id, s.name, s.category,
-          ROUND(COALESCE(u.total_kilos, 0), 1) AS consumed_kilos,
+          ROUND((COALESCE(u.total_kilos, 0))::numeric, 1) AS consumed_kilos,
           COALESCE(u.observed_weeks, 0) AS observed_weeks,
-          ROUND(COALESCE(u.avg_weekly_kilos, 0), 1) AS avg_weekly_kilos,
-          ROUND(COALESCE(u.avg_weekly_kilos, 0) * 2, 1) AS forecast_next_2_weeks,
-          ROUND(MAX(0, COALESCE(u.avg_weekly_kilos, 0) * 2 - (s.on_hand - s.reserved) - s.freezer), 1) AS suggested_reorder_kilos
+          ROUND((COALESCE(u.avg_weekly_kilos, 0))::numeric, 1) AS avg_weekly_kilos,
+          ROUND((COALESCE(u.avg_weekly_kilos, 0) * 2)::numeric, 1) AS forecast_next_2_weeks,
+          ROUND((GREATEST(0, COALESCE(u.avg_weekly_kilos, 0) * 2 - (s.on_hand - s.reserved) - s.freezer))::numeric, 1) AS suggested_reorder_kilos
         FROM stock_items s LEFT JOIN usage u ON u.stock_item_id = s.id
         ORDER BY forecast_next_2_weeks DESC, s.name
       `).all(days);
-      return json(res, 200, { periodDays: days, forecast });
+      return await json(res, 200, { periodDays: days, forecast });
     }
     if (req.method === "GET" && pathname === "/api/reports/service-cost") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const days = reportDays(url);
-      const services = db.prepare(`
+      const services = await db.prepare(`
         SELECT b.service, COUNT(*) AS batches,
-          ROUND(SUM(b.raw_kilos * s.usual_price), 2) AS estimated_food_cost,
-          ROUND(SUM(b.raw_kilos), 1) AS raw_kilos,
-          ROUND(SUM(b.cooked_kilos), 1) AS cooked_kilos,
-          ROUND(SUM(b.cooked_kilos) / SUM(b.raw_kilos), 3) AS average_yield
+          ROUND((SUM(b.raw_kilos * s.usual_price))::numeric, 2) AS estimated_food_cost,
+          ROUND((SUM(b.raw_kilos))::numeric, 1) AS raw_kilos,
+          ROUND((SUM(b.cooked_kilos))::numeric, 1) AS cooked_kilos,
+          ROUND((SUM(b.cooked_kilos) / SUM(b.raw_kilos))::numeric, 3) AS average_yield
         FROM batches b JOIN stock_items s ON s.id = b.stock_item_id
         WHERE ${reportDate('b.created_at', days)}
           AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)
         GROUP BY b.service ORDER BY estimated_food_cost DESC
       `).all();
-      return json(res, 200, { periodDays: days, services });
+      return await json(res, 200, { periodDays: days, services });
     }
     if (req.method === "GET" && pathname === "/api/backups") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER"]);
       if (!user) return;
       const backups = listBackups().map((b) => ({ name: b.name, size: b.size, created: b.created }));
-      return json(res, 200, { backups });
+      return await json(res, 200, { backups });
     }
     if (req.method === "GET" && pathname === "/api/backups/download") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER"]);
       if (!user) return;
       const name = url.searchParams.get("name") || "";
       const backup = listBackups().find((entry) => entry.name === name);
-      if (!backup) return json(res, 404, { error: "Backup not found." });
+      if (!backup) return await json(res, 404, { error: "Backup not found." });
       res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename=\"${backup.name}\"`, "content-length": backup.size });
       return fs.createReadStream(backup.path).pipe(res);
     }
     if (req.method === "POST" && pathname === "/api/backups") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER"]);
       if (!user) return;
       const body = await parseJson(req);
       const label = String(body.label || "manual").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32) || "manual";
       const backup = createBackup(label);
-      audit(user, "BACKUP_CREATED", "backup", backup.name);
-      return json(res, 201, { ok: true, backup: { name: backup.name, size: backup.size, created: backup.created } });
+      await audit(user, "BACKUP_CREATED", "backup", backup.name);
+      return await json(res, 201, { ok: true, backup: { name: backup.name, size: backup.size, created: backup.created } });
     }
     if (req.method === "POST" && pathname === "/api/backups/restore") {
-      const user = requireUser(req, res, ["OWNER"]);
+      const user = await requireUser(req, res, ["OWNER"]);
       if (!user) return;
       const body = await parseJson(req);
       const name = String(body.name || "");
-      if (!name || name.includes("/") || name.includes("\\") || !name.endsWith(".db")) {
-        return json(res, 400, { error: "A valid backup filename is required." });
+      if (!name || name.includes("/") || name.includes("\\") || !name.endsWith(".dump")) {
+        return await json(res, 400, { error: "A valid backup filename is required." });
       }
       const available = listBackups().some((b) => b.name === name);
-      if (!available) return json(res, 404, { error: "Backup not found." });
+      if (!available) return await json(res, 404, { error: "Backup not found." });
       stageRestoreBackup(name);
-      audit(user, "BACKUP_RESTORE_SCHEDULED", "backup", name);
-      return json(res, 200, { ok: true, restored: name, note: "Restore is staged safely. Restart the server to apply it; a safety backup will be created first." });
+      await audit(user, "BACKUP_RESTORE_SCHEDULED", "backup", name);
+      return await json(res, 200, { ok: true, restored: name, note: "Restore is staged safely. Restart the server to apply it; a safety backup will be created first." });
     }
     if (req.method === "GET" && pathname === "/api/reports/export") {
-      const user = requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const type = url.searchParams.get("type");
       const days = reportDays(url);
       let data, filename;
       if (type === "waste") {
-        data = db.prepare(`
+        data = await db.prepare(`
           SELECT s.name AS dish, si.kilos, si.service, si.reason, si.created_at, u.name AS recorded_by
           FROM service_logs si
           JOIN stock_items s ON s.id = si.stock_item_id
@@ -917,10 +919,10 @@ async function route(req, res) {
         `).all();
         filename = `waste-report-${new Date().toISOString().slice(0, 10)}.csv`;
       } else if (type === "inventory") {
-        data = db.prepare(`SELECT name, category, on_hand AS onHand, reserved, freezer, reorder_point AS reorderPoint, usual_price AS usualPrice FROM stock_items ORDER BY name`).all();
+        data = await db.prepare(`SELECT name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items ORDER BY name`).all();
         filename = `inventory-${new Date().toISOString().slice(0, 10)}.csv`;
       } else if (type === "purchases") {
-        data = db.prepare(`
+        data = await db.prepare(`
           SELECT pr.reference, pr.status, pr.total_estimate, pr.created_at, pr.approved_at,
             s.name AS supplier, u1.name AS prepared_by, u2.name AS approved_by
           FROM purchase_requests pr
@@ -932,7 +934,7 @@ async function route(req, res) {
         `).all();
         filename = `purchases-${new Date().toISOString().slice(0, 10)}.csv`;
       } else if (type === "payments") {
-        data = db.prepare(`
+        data = await db.prepare(`
           SELECT p.reference, p.amount, p.method, p.status, p.created_at, p.approved_at, p.released_at,
             pr.reference AS purchase_reference, u1.name AS prepared_by, u2.name AS approved_by, u3.name AS released_by
           FROM payments p
@@ -945,7 +947,7 @@ async function route(req, res) {
         `).all();
         filename = `payments-${new Date().toISOString().slice(0, 10)}.csv`;
       } else {
-        return json(res, 400, { error: "Invalid export type. Use: waste, inventory, purchases, or payments." });
+        return await json(res, 400, { error: "Invalid export type. Use: waste, inventory, purchases, or payments." });
       }
       const columns = {
         waste: ['dish', 'kilos', 'service', 'reason', 'created_at', 'recorded_by'],
@@ -962,10 +964,10 @@ async function route(req, res) {
       res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${filename}"` });
       return res.end(csv);
     }
-    return json(res, 404, { error: "API route not found." });
+    return await json(res, 404, { error: "API route not found." });
   } catch (error) {
     console.error(error);
-    return json(res, error.message.includes("required") || error.message.includes("valid") ? 400 : 500, { error: error.message });
+    return await json(res, error.message.includes("required") || error.message.includes("valid") ? 400 : 500, { error: error.message });
   }
 }
 
@@ -981,15 +983,20 @@ function serveStatic(req, res, pathname) {
   });
 }
 
-const server = http.createServer((req, res) => {
-  route(req, res).catch((error) => {
+const server = http.createServer(async (req, res) => {
+  await ready.catch(() => {});
+  db.withSession(req.method === "POST", () => route(req, res)).catch(async (error) => {
     console.error(error);
-    json(res, 500, { error: "Unexpected server error." });
+    await json(res, 500, { error: "Unexpected server error." });
   });
 });
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`Tong Seafood Buffet running at http://localhost:${PORT}`));
+  ready.then(() => server.listen(PORT, () => console.log(`Tong Seafood Buffet running at http://localhost:${PORT}`))).catch(async (error) => {
+    console.error(error.message);
+    await db.close();
+    process.exitCode = 1;
+  });
 }
 
 module.exports = { server, dashboard, createCustodyReceipt };

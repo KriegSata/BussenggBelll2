@@ -1,19 +1,21 @@
 # Tong Seafood Buffet Operations
 
 A fast, installable PWA for the Owner, Manager, Accountant, Kitchen, and
-Waiter stations. The first release uses Node.js and the built-in SQLite driver
-so it can run locally with no dependency installation.
+Waiter stations. The server uses PostgreSQL through the `pg` npm package.
 
 ## Run locally
 
 ```powershell
+npm install
 npm run build
+$env:DATABASE_URL = "postgres://user:password@localhost:5432/tong"
 npm start
 ```
 
 Open <http://localhost:3000>. No login is required. The workspace starts at the
 Kitchen station and remembers the selected station, task, and service on this
-device. The application stores its database in `data/tong.db`.
+device. The application stores its data in PostgreSQL. `DATABASE_URL` is required; use
+`PGSSL=disable` for a local non-TLS PostgreSQL instance.
 
 ## Station workspace
 
@@ -45,10 +47,12 @@ not authentication. Entries identify the selected station and device, not a
 verified staff member. Existing seeded names in historical API records are demo
 labels. All stations are freely selectable in this kiosk model.
 
-Run `npm test` for isolated API tests, including duplicate submissions, reversal
-integrity, validation, and request status conflicts. Tests use a temporary
-database and leave `data/tong.db` untouched. `TONG_DATA_DIR` can also point a local
-server at a separate data directory for demonstrations.
+Run `npm test` for the API, migration, and backup recovery tests. Set `DATABASE_URL`
+to a PostgreSQL server using an account with `CREATE DATABASE` permission, and put
+`pg_dump` and `pg_restore` on `PATH`. Each integration test file creates and removes
+its own disposable database; the supplied database is not modified. Migration
+tests use temporary SQLite fixtures. `TONG_DATA_DIR` selects the legacy SQLite
+source and backup directory.
 
 ## Reports and exports
 
@@ -86,9 +90,10 @@ selected snapshot on the next server start, after validation and a safety backup
 of the current database. Stop other server processes using the same database
 before restarting. A staged restore cannot be replaced by another pending restore.
 
-Backups include committed SQLite WAL data and are stored in `data/backups`, or
-`backups` under `TONG_DATA_DIR`. Keep downloaded copies on another device for
-protection against loss of this computer.
+Backups are PostgreSQL custom-format dumps created with `pg_dump` and stored in
+`data/backups`, or `backups` under `TONG_DATA_DIR`. `pg_dump` and `pg_restore`
+must be installed and available on `PATH`. Keep downloaded copies on another
+device for protection against loss of this computer.
 
 ```powershell
 npm run backup
@@ -96,8 +101,9 @@ npm run backup:list
 node scripts/backup.js restore <backup-filename>
 ```
 
-The CLI restore also stages the snapshot for the next server restart. It validates
-database integrity, record references, and core application tables before staging.
+The CLI restore stages a custom-format dump for the next server restart.
+`pg_restore` replaces the configured database on startup. Restores require a
+working `DATABASE_URL`; stop other writers first.
 
 Run `npm run backup:schedule` as a separate long-running process for an immediate
 backup followed by daily backups. Configure `BACKUP_INTERVAL_HOURS` and `BACKUP_KEEP`
@@ -127,7 +133,7 @@ $env:TELEGRAM_CHAT_ID = "replace-with-chat-id"
 npm start
 ```
 
-Without these variables, alerts are recorded in SQLite. Approvals are handled
+Without these variables, alerts are recorded in PostgreSQL. Approvals are handled
 through the dedicated Approvals tab. Never commit the token to the repository.
 
 ## Key API routes
@@ -148,3 +154,20 @@ through the dedicated Approvals tab. Never commit the token to the repository.
 Send an `Idempotency-Key` header on POST requests to persist the response together
 with the transaction. Repeating the same key and payload returns the saved
 response; reusing a key with different data returns a conflict.
+
+## Importing the legacy SQLite database
+
+Install dependencies, create the target PostgreSQL database, set `DATABASE_URL`,
+and run the importer once:
+
+```powershell
+$env:DATABASE_URL = "postgres://user:password@localhost:5432/tong"
+node scripts/migrate-sqlite-to-postgres.js
+```
+
+Run the importer before starting the app against the target database. The utility
+imports `data/tong.db` (or `TONG_DATA_DIR/tong.db`) into an empty PostgreSQL database,
+preserving edited inventory, settings, IDs, and recorded data. It verifies row
+counts and resets numeric ID sequences. Inserts run in one transaction; any error
+rolls them back. A nonempty target is rejected rather than silently skipping rows.
+The SQLite source is opened read-only and is retained after import.
