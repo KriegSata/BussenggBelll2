@@ -90,8 +90,16 @@ function availableHints() {
     hint.textContent = item ? `Available raw stock: ${kg(item.onHand - item.reserved)} · Freezer: ${kg(item.freezer)}` : 'Choose a dish';
   });
 }
+function normalizeStockItems(items = []) {
+  const untracked = ['ice', 'water', 'ice cubes', 'cube ice', 'tube ice', 'drinking water', 'bottled water', 'purified water', 'mineral water'];
+  return items.filter(item => !untracked.includes(String(item.name).trim().replace(/\s+/g, ' ').toLowerCase())).map(item => {
+    const category = String(item.category || '').trim().toLowerCase();
+    const raw = ['raw food', 'seafood', 'produce', 'prepared'].includes(category);
+    return { ...item, category: raw ? 'raw food' : 'grocery (food & non-food)' };
+  });
+}
 function renderStockOverview() {
-  const items = state.bootstrap?.items || [];
+  const items = normalizeStockItems(state.bootstrap?.items);
   $('#stock-overview-table').innerHTML = ['raw food', 'grocery (food & non-food)'].map(bucket => {
     const rows = items.filter(item => item.category === bucket);
     return '<section class="stock-bucket"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4>' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>Available</th><th>Reserved</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
@@ -184,7 +192,7 @@ function payload(task) {
 }
 async function refreshStock() {
   const { items } = await api('/api/inventory');
-  state.bootstrap.items = items;
+  state.bootstrap.items = normalizeStockItems(items);
   populateStockOptions();
   availableHints();
   renderStockOverview();
@@ -564,6 +572,7 @@ async function start() {
   $('#retry-start').disabled = true;
   try {
     state.bootstrap = await api('/api/bootstrap');
+    state.bootstrap.items = normalizeStockItems(state.bootstrap.items);
     $('#station-select').innerHTML = state.bootstrap.users.map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
     populateStockOptions();
     $('#suppliers').innerHTML = state.bootstrap.suppliers.map((supplier) => `<option value="${escapeHTML(supplier.name)}"></option>`).join('');
