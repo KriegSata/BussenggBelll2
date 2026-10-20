@@ -24,12 +24,6 @@ Choose a bucket for each delivery item; existing items retain their bucket unles
 you change it while receiving. Existing Seafood, Produce, and Prepared categories
 move to Raw food on startup; other legacy categories move to Grocery.
 
-Ice and water (including bottled/drinking water and ice cubes) retain delivery
-and purchasing records but are excluded from stock balances, stock selectors,
-inventory exports, and reorder forecasts. Receiving and undo do not change their
-stock balances or add inventory ledger movements. Existing historical records are
-retained. Restart the server after updating to apply the bucket conversion.
-
 - One task at a time, large touch targets, decimal quantity entry, and visible
   keyboard focus. Use Tab to move between fields and Enter to submit the form.
 - Quantities start blank. Dish selection and service context stay ready for the
