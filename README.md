@@ -19,6 +19,11 @@ device. The application stores its data in PostgreSQL. `DATABASE_URL` is require
 
 ## Station workspace
 
+Only Manager and Admin (the Owner role) create, approve, return, cancel, reserve,
+and complete stock requests. Kitchen, Waiter, and Accountant stations do not have
+the Request stock task. Either Manager or Admin can complete an existing request,
+including requests previously created by Kitchen.
+
 Stock is separated into **Raw food** and **Grocery (food & non-food)** buckets.
 Choose a bucket for each delivery item; existing items retain their bucket unless
 you change it while receiving. Existing Seafood, Produce, and Prepared categories

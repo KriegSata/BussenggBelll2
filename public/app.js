@@ -2,7 +2,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
 const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups' };
-const tasks = { KITCHEN: ['request', 'batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'request', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
+const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form' };
@@ -268,13 +268,13 @@ async function loadRequests() {
   $('#requests').innerHTML = requests.length ? `<table><thead><tr><th>Request</th><th>Requested by</th><th>Service / kg</th><th>Status</th><th>Action</th></tr></thead><tbody>${requests.map((request) => {
     const actions = [];
     if (request.status === 'DRAFT' && ['MANAGER', 'OWNER'].includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="approve">Approve</button>`);
-    if (request.status === 'APPROVED' && ['MANAGER', 'OWNER', 'ACCOUNTANT'].includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="reserve">Reserve stock</button>`);
-    if (request.requested_by === state.user.id) {
+    if (request.status === 'APPROVED' && oversightRoles.includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="reserve">Reserve stock</button>`);
+    if (oversightRoles.includes(state.user.role)) {
       const ready = request.status === 'PENDING_FULFILLMENT';
       const explanation = request.status === 'DRAFT' ? 'Awaiting approval' : request.status === 'APPROVED' ? 'Awaiting stock reservation' : '';
       actions.push(`<button class="secondary" data-request="${request.id}" data-action="received" ${ready ? '' : 'disabled'} title="${escapeHTML(explanation)}">Mark received</button>`);
     }
-    if (request.status === 'DRAFT' && (request.requested_by === state.user.id || ['MANAGER', 'OWNER', 'ACCOUNTANT'].includes(state.user.role))) actions.push(`<button class="text-button" data-request="${request.id}" data-action="cancel">Cancel request</button>`);
+    if (request.status === 'DRAFT' && oversightRoles.includes(state.user.role)) actions.push(`<button class="text-button" data-request="${request.id}" data-action="cancel">Cancel request</button>`);
     return `<tr><td>${escapeHTML(request.reference)}</td><td>${escapeHTML(request.requested_by_name)}</td><td>${escapeHTML(request.service)} · ${kg(request.kilos)}</td><td>${escapeHTML(request.status.replaceAll('_', ' '))}</td><td>${actions.join(' ')}</td></tr>`;
   }).join('')}</tbody></table>` : '<p class="muted">No requests yet.</p>';
   $$('[data-request]').forEach((button) => button.addEventListener('click', async () => {
@@ -557,9 +557,9 @@ function useStation(user, initial = false) {
   $$('nav.tabs > [data-task]').forEach((button) => {
     button.hidden = button.dataset.task === 'override' ? !hasOversightTab : hasOversightTab && oversightTasks.includes(button.dataset.task) ? true : !allowed.includes(button.dataset.task);
   });
-  $('[data-task="request"]').textContent = user.role === 'ACCOUNTANT' ? 'Requests' : 'Request stock';
-  $('#request-form').hidden = user.role === 'ACCOUNTANT';
-  $('#requests').parentElement.open = ['ACCOUNTANT', 'MANAGER', 'OWNER'].includes(user.role);
+  $('[data-task="request"]').textContent = 'Request stock';
+  $('#request-form').hidden = !oversightRoles.includes(user.role);
+  $('#requests').parentElement.open = oversightRoles.includes(user.role);
   Object.keys(forms).forEach(restoreForm);
   $('#feedback').hidden = true;
   const lastUndo = store.get(`last-undo:${user.id}`);

@@ -42,6 +42,27 @@ test("health endpoint responds", async () => {
   assert.equal(body.ok, true);
 });
 
+test('only manager and admin handle every stock request action, including legacy kitchen requests', async () => {
+  const body = JSON.stringify({ items: [{ stockItemId: 1, kilos: 1 }] });
+  const created = await request('/api/requests', { method: 'POST', body });
+  assert.equal(created.response.status, 201);
+  const requestId = created.body.request.id;
+  for (const user of ['kitchen-1', 'waiter-1', 'accountant-1']) {
+    const headers = { 'x-user-id': user };
+    assert.equal((await request('/api/requests', { method: 'POST', headers, body })).response.status, 403);
+    for (const action of ['approve', 'return', 'cancel', 'reserve', 'received']) {
+      assert.equal((await request(`/api/requests/${requestId}/${action}`, { method: 'POST', headers })).response.status, 403, `${user}: ${action}`);
+    }
+  }
+  // Managers can finish pre-existing requests originally entered by kitchen.
+  await db.prepare("UPDATE requests SET requested_by = 'kitchen-1' WHERE id = ?").run(requestId);
+  assert.equal((await request(`/api/requests/${requestId}/approve`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } })).response.status, 200);
+  assert.equal((await request(`/api/requests/${requestId}/reserve`, { method: 'POST' })).response.status, 200);
+  const received = await request(`/api/requests/${requestId}/received`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } });
+  assert.equal(received.response.status, 200);
+  assert.equal(received.body.request.received_by, 'manager-1');
+});
+
 test('inventory uses two buckets and receiving preserves the selected bucket', async () => {
   const bootstrap = (await request('/api/bootstrap')).body;
   assert.deepEqual(bootstrap.buckets, ['raw food', 'grocery (food & non-food)']);
@@ -108,7 +129,7 @@ test("delivery creates immutable acknowledgement receipt and accepted stock", as
 test("maker-checker blocks accountant from approving a purchase request", async () => {
   const created = await request("/api/requests", {
     method: "POST",
-    headers: { "x-user-id": "kitchen-1" },
+    headers: { "x-user-id": "manager-1" },
     body: JSON.stringify({ service: "DINNER", items: [{ stockItemId: 1, kilos: 2 }] })
   });
   assert.equal(created.response.status, 201);
@@ -233,8 +254,8 @@ test("service validation and undo keep waste totals consistent", async () => {
   assert.equal((await request(`/api/custody/${reversed.body.receipt.id}/undo`, { method: 'POST' })).response.status, 409);
 });
 
-test("kitchen can cancel its own draft but cannot cancel approved requests", async () => {
-  const headers = { 'x-user-id': 'kitchen-1' };
+test("manager can cancel drafts but cannot cancel approved requests", async () => {
+  const headers = { 'x-user-id': 'manager-1' };
   const create = () => request('/api/requests', { method: 'POST', headers, body: JSON.stringify({ items: [{ stockItemId: 1, kilos: 1 }] }) });
   const draft = await create();
   assert.equal((await request(`/api/requests/${draft.body.request.id}/cancel`, { method: 'POST', headers })).response.status, 200);
@@ -245,8 +266,8 @@ test("kitchen can cancel its own draft but cannot cancel approved requests", asy
   assert.equal((await request(`/api/requests/${progressed.body.request.id}/reserve`, { method: 'POST' })).response.status, 409);
 });
 
-test("requester can mark a fulfilled request received", async () => {
-  const headers = { 'x-user-id': 'kitchen-1' };
+test("manager and admin can complete stock requests", async () => {
+  const headers = { 'x-user-id': 'manager-1' };
   const created = await request('/api/requests', { method: 'POST', headers, body: JSON.stringify({ items: [{ stockItemId: 1, kilos: 1 }] }) });
   const requestId = created.body.request.id;
   await request(`/api/requests/${requestId}/approve`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } });
@@ -254,8 +275,8 @@ test("requester can mark a fulfilled request received", async () => {
   const received = await request(`/api/requests/${requestId}/received`, { method: 'POST', headers });
   assert.equal(received.response.status, 200);
   assert.equal(received.body.request.status, 'RECEIVED');
-  assert.equal(received.body.request.received_by, 'kitchen-1');
-  assert.equal((await request(`/api/requests/${requestId}/received`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } })).response.status, 403);
+  assert.equal(received.body.request.received_by, 'manager-1');
+  assert.equal((await request(`/api/requests/${requestId}/received`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } })).response.status, 409);
 });
 
 test("a manually recorded receipt cannot manufacture an inventory reversal", async () => {

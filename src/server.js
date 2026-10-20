@@ -7,6 +7,8 @@ const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/ba
 
 const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inventory");
 
+const { listInventory, changeInventory } = require("./inventory-management");
+
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
 const staticRoot = fs.existsSync(path.join(root, "dist")) ? path.join(root, "dist") : path.join(root, "public");
@@ -178,7 +180,7 @@ async function listBootstrap() {
     users: await db.prepare("SELECT id, name, role, station FROM users ORDER BY CASE role WHEN 'OWNER' THEN 1 WHEN 'MANAGER' THEN 2 WHEN 'ACCOUNTANT' THEN 3 WHEN 'KITCHEN' THEN 4 ELSE 5 END").all(),
     settings: Object.fromEntries((await db.prepare("SELECT key, value FROM settings").all()).map((row) => [row.key, row.value])),
     suppliers: await db.prepare(`SELECT id, name, source_type AS "sourceType" FROM suppliers WHERE active = 1 ORDER BY name`).all(),
-    items: await db.prepare(`SELECT id, name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items WHERE ${trackedSql()} ORDER BY name`).all()
+    items: await listInventory(db)
   };
 }
 
@@ -289,6 +291,20 @@ async function route(req, res) {
       if (!user) return;
       return await json(res, 200, { items: (await listBootstrap()).items });
     }
+    if (pathname === "/api/inventory/manage" && ["GET", "POST"].includes(req.method)) {
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
+      if (!user) return;
+      if (req.method === "GET") return await json(res, 200, { items: await listInventory(db, true) });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        const item = await changeInventory(db, req.parsedBody, user, audit, now);
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 200, { item });
+      } catch (error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        return await json(res, error.code === "23505" ? 409 : 400, { error: error.code === "23505" ? "An item with that name already exists." : error.message });
+      }
+    }
     if (req.method === "GET" && pathname === "/api/custody") {
       const user = await requireUser(req, res);
       if (!user) return;
@@ -323,7 +339,7 @@ async function route(req, res) {
       `).all(user.role) });
     }
     if (req.method === "POST" && pathname === "/api/requests") {
-      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       const items = safeItems(body.items);
@@ -497,25 +513,22 @@ async function route(req, res) {
     }
     const requestApproval = pathname.match(/^\/api\/requests\/(\d+)\/(approve|return|cancel|reserve|received)$/);
     if (req.method === "POST" && requestApproval) {
-      const user = await requireUser(req, res, ["MANAGER", "OWNER", "ACCOUNTANT", "KITCHEN"]);
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
       const requestId = Number(requestApproval[1]);
       const action = requestApproval[2];
       const request = await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId);
       if (!request) return await json(res, 404, { error: "Request not found." });
       if (action === "received") {
-        if (request.requested_by !== user.id) return await json(res, 403, { error: "Only the person who requested this product can mark it received." });
         if (request.status !== "PENDING_FULFILLMENT") return await json(res, 409, { error: "Only fulfilled requests can be marked received." });
         await db.prepare("UPDATE requests SET status = 'RECEIVED', received_by = ?, received_at = ? WHERE id = ?").run(user.id, now(), requestId);
         await audit(user, "REQUEST_RECEIVED", "request", requestId, { reference: request.reference });
         return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
       }
-      if (user.role === "KITCHEN" && (action !== "cancel" || request.requested_by !== user.id)) return await json(res, 403, { error: "Kitchen can only cancel its own draft requests." });
       if (["cancel", "return", "approve"].includes(action) && request.status !== "DRAFT") return await json(res, 409, { error: "This request has progressed. Refresh to see its current status." });
       if (action === "reserve" && request.status !== "APPROVED") return await json(res, 409, { error: "Only approved requests can be reserved once." });
       if (action === "approve" && !["MANAGER", "OWNER"].includes(user.role)) return await json(res, 403, { error: "Only Manager or Owner can approve requests." });
       if (action === "reserve") {
-        if (!["ACCOUNTANT", "MANAGER", "OWNER"].includes(user.role)) return await json(res, 403, { error: "Only inventory staff can reserve stock." });
         const items = await db.prepare("SELECT * FROM request_items WHERE request_id = ?").all(requestId);
         await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
         try {
