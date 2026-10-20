@@ -80,13 +80,14 @@
       </section>
       <section class="view" data-panel="request">
         <form id="request-form" class="card entry-form">
-          <label>Dish / stock item<select id="request-item" class="item-select" required></select></label>
-          <div class="stock-hint" data-stock-for="request-item"></div>
-          <label>Quantity (kg)<input id="request-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label>
+          <p class="muted">Add items from the catalog table, then type whole-number quantities in each item's displayed unit. Prices use the latest saved stock or purchase request price, or the configured price when none exists.</p>
+          <div class="table-card"><table class="request-table"><caption>Requested items</caption><thead><tr><th scope="col">Item Name</th><th scope="col">Description</th><th scope="col">Unit Price (₱)</th><th scope="col">Quantity</th><th scope="col">Total</th><th scope="col">Action</th></tr></thead><tbody id="request-items"></tbody></table></div>
+          <button type="button" id="add-request-item" class="secondary">+ Add item row</button>
+          <details id="request-catalog"><summary>Item catalog</summary><div class="table-card" id="request-catalog-table"></div></details>
           <details><summary>Add a note (optional)</summary><label>Note<input id="request-notes" placeholder="For example, group booking at 6 PM"></label></details>
           <p class="entry-summary" aria-live="polite"></p>
           <p class="form-error hidden" role="alert"></p>
-          <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save request</button></div>
+          <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Submit Request</button></div>
         </form>
         <details class="card"><summary>Requests & approvals</summary><div id="requests" class="table-card"></div></details>
       </section>

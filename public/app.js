@@ -43,10 +43,66 @@ function formError(form, message) {
 function fieldValues(form) {
   const values = $$('input, select, textarea', form).filter((field) => field.id).reduce((values, field) => ({ ...values, [field.id]: field.value }), { eventKind: $('input[name="event-kind"]:checked', form)?.value });
   if (form.id === 'delivery-form') values.deliveryRows = deliveryRows();
+  if (form.id === 'request-form') values.requestRows = requestRows();
   return values;
 }
 function deliveryRows() {
   return $$('#delivery-items .delivery-row').map((row) => ({ name: $('.delivery-food', row).value, kilos: $('.accepted-kilos', row).value, category: $('.delivery-bucket', row).value }));
+}
+const requestMoney = value => `₱${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function requestRows() {
+  return $$('#request-items tr[data-stock-item]').map(row => ({ stockItemId: Number(row.dataset.stockItem), description: $('.request-description', row).value, unitPrice: $('.request-price', row).value, quantity: $('.request-quantity', row).value }));
+}
+function requestLine(row) {
+  const quantity = String(row.quantity ?? '');
+  const price = String(row.unitPrice ?? '');
+  const validQuantity = /^[0-9]+$/.test(quantity) && Number.isSafeInteger(Number(quantity)) && Number(quantity) > 0;
+  const validPrice = /^\d+(\.\d{1,2})?$/.test(price) && Number(price) < 1e14 && Number.isSafeInteger(Math.round(Number(price) * 100));
+  const cents = Math.round(Number(price) * 100) * Number(quantity);
+  return { validQuantity, validPrice, cents: validQuantity && validPrice && Number.isSafeInteger(cents) ? cents : null };
+}
+function renderRequestRows(rows = []) {
+  $('#request-items').innerHTML = rows.map((row, index) => {
+    const item = state.bootstrap.items.find(item => item.id === row.stockItemId);
+    return `<tr data-stock-item="${row.stockItemId}"><td>${escapeHTML(item?.name || 'Unavailable item')}<br><small>Unit: ${escapeHTML(item?.unit || 'kg')}</small></td><td><input class="request-description" maxlength="500" aria-label="Description for row ${index + 1}" value="${escapeHTML(row.description ?? item?.category ?? '')}"></td><td><input class="request-price" type="text" inputmode="decimal" required aria-label="Unit price for row ${index + 1}" value="${escapeHTML(row.unitPrice ?? item?.recentPrice ?? item?.usualPrice ?? 0)}"><small class="request-price-error" role="alert"></small></td><td><input class="request-quantity" type="text" inputmode="numeric" pattern="[0-9]+" required aria-label="Quantity for row ${index + 1}" aria-describedby="request-quantity-error-${index}" value="${escapeHTML(row.quantity ?? '')}" placeholder="Enter quantity"><small id="request-quantity-error-${index}" class="request-quantity-error" role="alert"></small></td><td class="request-line-total"></td><td><button type="button" class="text-button remove-request-item" aria-label="Remove row ${index + 1}">Remove</button></td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="muted">No items added. Use Add item row to choose items.</td></tr>';
+}
+function renderRequestCatalog() {
+  const items = state.bootstrap.items.filter(item => item.removed !== 1);
+  $('#request-catalog-table').innerHTML = items.length ? `<table><caption>Available stock items</caption><thead><tr><th scope="col">Item Name</th><th scope="col">Description</th><th scope="col">Recent Unit Price</th><th scope="col">Action</th></tr></thead><tbody>${items.map(item => `<tr><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.category)} · per ${escapeHTML(item.unit || 'kg')}</td><td>${requestMoney(item.recentPrice ?? item.usualPrice ?? 0)}</td><td><button type="button" class="secondary" data-add-request="${item.id}" aria-label="Add ${escapeHTML(item.name)}">Add row</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">No available stock items. Add inventory in Overview first.</p>';
+}
+function updateRequestSummary() {
+  const rows = requestRows();
+  let cents = 0, quantity = 0;
+  $$('#request-items tr[data-stock-item]').forEach((element, index) => {
+    const line = requestLine(rows[index]);
+    $('.request-quantity-error', element).textContent = line.validQuantity ? '' : 'Enter a positive whole-number quantity.';
+    $('.request-quantity', element).setAttribute('aria-invalid', String(!line.validQuantity));
+    $('.request-price-error', element).textContent = line.validPrice ? '' : 'Enter a nonnegative price with up to 2 decimal places.';
+    $('.request-price', element).setAttribute('aria-invalid', String(!line.validPrice));
+    $('.request-line-total', element).textContent = line.cents === null ? '—' : requestMoney(line.cents / 100);
+    if (line.cents !== null) cents += line.cents;
+    if (line.validQuantity) quantity += Number(rows[index].quantity);
+  });
+  const valid = rows.length && rows.every(row => requestLine(row).cents !== null) && Number.isSafeInteger(cents) && Number.isSafeInteger(quantity);
+  $('#request-form .entry-summary').textContent = `${rows.length} item rows · Total quantity: ${quantity} (in displayed units) · Overall cost: ${valid ? requestMoney(cents / 100) : '—'}${valid ? '' : ' · Add items and correct invalid fields before submission.'}`;
+}
+function requestItemsPayload() {
+  if (!oversightRoles.includes(state.user.role)) throw new Error('Only Manager or Owner can submit stock requests.');
+  const rows = requestRows();
+  if (!rows.length) throw new Error('Add at least one item row.');
+  let total = 0, quantity = 0;
+  const items = rows.map(row => {
+    const line = requestLine(row);
+    if (!line.validQuantity) throw new Error('Each quantity must be a positive whole number.');
+    if (!line.validPrice || line.cents === null) throw new Error('Each unit price must be a valid nonnegative amount with up to 2 decimal places and a safe line total.');
+    if (!state.bootstrap.items.some(item => item.id === row.stockItemId)) throw new Error('Remove unavailable items before submission.');
+    total += line.cents;
+    quantity += Number(row.quantity);
+    return { stockItemId: row.stockItemId, description: row.description, unitPrice: Number(row.unitPrice), kilos: Number(row.quantity) };
+  });
+  if (!Number.isSafeInteger(total) || !Number.isSafeInteger(quantity)) throw new Error('The request total is too large.');
+  return items;
 }
 function renderDeliveryRows(rows = [{}]) {
   $('#delivery-items').innerHTML = rows.map((row, index) => `<div class="delivery-row"><label>Item<input class="delivery-food" list="food-options" maxlength="100" required placeholder="Choose or type item" value="${escapeHTML(row.name || '')}" aria-label="Food ${index + 1}"></label><label>Bucket<select class="delivery-bucket" aria-label="Bucket for item ${index + 1}">${['raw food', 'grocery (food & non-food)'].map(bucket => `<option value="${escapeHTML(bucket)}" ${(row.category || state.bootstrap?.items.find(item => item.name.toLowerCase() === (row.name || '').trim().toLowerCase())?.category || 'raw food') === bucket ? 'selected' : ''}>${escapeHTML(bucket)}</option>`).join('')}</select></label><label>Accepted kg<input class="accepted-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Kilos" value="${escapeHTML(row.kilos || '')}" aria-label="Accepted kilos for food ${index + 1}"></label><button type="button" class="text-button remove-delivery-item" aria-label="Remove food ${index + 1}">Remove</button></div>`).join('');
@@ -55,6 +111,7 @@ function populateStockOptions() {
   const options = '<option value="" disabled selected>Choose a dish</option>' + state.bootstrap.items.map((item) => `<option value="${item.id}">${escapeHTML(item.name)}</option>`).join('');
   $$('.item-select').forEach((select) => { const previous = select.value; select.innerHTML = options; if (previous) select.value = previous; });
   $('#food-options').innerHTML = state.bootstrap.items.map((item) => `<option value="${escapeHTML(item.name)}"></option>`).join('');
+  renderRequestCatalog();
 }
 function saveDraft(form, task) { store.set(key('draft', task), fieldValues(form)); }
 function restoreForm(task) {
@@ -63,6 +120,7 @@ function restoreForm(task) {
   form.reset();
   const draft = store.get(key('draft', task), {});
   if (task === 'delivery') renderDeliveryRows(draft.deliveryRows?.length ? draft.deliveryRows : [{}]);
+  if (task === 'request') renderRequestRows(draft.requestRows || (draft['request-item'] ? [{ stockItemId: Number(draft['request-item']), quantity: draft['request-kilos'] }] : []));
   for (const [fieldId, value] of Object.entries(draft)) {
     const field = document.getElementById(fieldId);
     if (field && form.contains(field)) field.value = value;
@@ -189,6 +247,7 @@ function updateSummary(task) {
   availableHints();
   const form = document.getElementById(forms[task]);
   if (!form) return;
+  if (task === 'request') return updateRequestSummary();
   if (task === 'service') {
     const leftover = $('input[name="event-kind"]:checked').value === 'LEFTOVER';
     $('#leftover-fields').hidden = !leftover;
@@ -198,7 +257,6 @@ function updateSummary(task) {
   }
   let text = '';
   const item = (selector) => state.bootstrap.items.find((entry) => entry.id === Number($(selector).value))?.name || '';
-  if (task === 'request' && $('#request-kilos').value) text = `${item('#request-item')} · ${kg($('#request-kilos').value)}`;
   if (task === 'batch' && $('#raw-kilos').value) text = `${item('#batch-item')} · ${kg($('#raw-kilos').value)} raw → ${kg($('#cooked-kilos').value)} cooked`;
   if (task === 'service' && $('#service-kilos').value) text = `${$('input[name="event-kind"]:checked').nextElementSibling.textContent} · ${item('#service-item')} · ${kg($('#service-kilos').value)}`;
   if (task === 'delivery') text = deliveryRows().filter((row) => row.name.trim() && Number(row.kilos) > 0).map((row) => `${row.name.trim()} ${kg(row.kilos)}`).join(' · ');
@@ -206,6 +264,7 @@ function updateSummary(task) {
 }
 async function setTask(task, focus = true) {
   if (state.busy) return;
+  if (task === 'request' && !oversightRoles.includes(state.user.role)) return;
   state.task = task;
   store.set(`task:${state.user.id}`, task);
   const inOversight = task === 'override' || oversightTasks.includes(task);
@@ -217,7 +276,7 @@ async function setTask(task, focus = true) {
   $('#task-title').textContent = titles[task];
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
-  if (forms[task] && focus) $('select, input:not([type=radio])', document.getElementById(forms[task])).focus();
+  if (forms[task] && focus) $('select, input:not([type=radio]), button', document.getElementById(forms[task]))?.focus();
   try {
     if (task === 'activity') await loadActivity();
     if (task === 'request') await loadRequests();
@@ -240,7 +299,7 @@ function confirmAction(message, label = 'Confirm') {
 }
 function payload(task) {
   const service = $('#current-service').value;
-  if (task === 'request') return { path: '/api/requests', body: { service, notes: $('#request-notes').value, items: [{ stockItemId: Number($('#request-item').value), kilos: Number($('#request-kilos').value) }] } };
+  if (task === 'request') return { path: '/api/requests', body: { service, notes: $('#request-notes').value, items: requestItemsPayload() } };
   if (task === 'delivery') {
     const names = new Set();
     const items = deliveryRows().map((row) => {
@@ -301,6 +360,7 @@ async function submitEntry(event, task) {
     $$('.item-select', form).forEach((field) => { field.value = previous[field.id]; });
     if (task === 'service') $$('input[name="event-kind"]', form).find((field) => field.value === previous.eventKind).checked = true;
     if (task === 'delivery') { renderDeliveryRows(); $('#supplier-name').value = previous['supplier-name']; }
+    if (task === 'request') renderRequestRows();
     saveDraft(form, task);
     updateSummary(task);
     feedback(`Saved: ${pending.summary}`, false, undo);
@@ -332,7 +392,7 @@ async function undoEntry(action, button) {
     await postAction(action.path, action.key, { deviceId });
     store.set(`last-undo:${state.user.id}`, null);
     feedback(action.path.includes('/requests/') ? 'Draft request cancelled.' : 'Entry undone. The original receipt remains in history.');
-    try { await refreshStock(); await loadActivity(); await loadRequests(); } catch { feedback('Entry undone. History could not refresh; reopen Recent activity to retry.'); }
+    try { await refreshStock(); await loadActivity(); if (oversightRoles.includes(state.user.role)) await loadRequests(); } catch { feedback('Entry undone. History could not refresh; reopen Recent activity to retry.'); }
   } catch (error) {
     if (!error.uncertain) store.set(`last-undo:${state.user.id}`, null);
     feedback(error.message, true, error.uncertain ? action : null);
@@ -340,8 +400,9 @@ async function undoEntry(action, button) {
   finally { button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
 }
 async function loadRequests() {
+  if (!oversightRoles.includes(state.user.role)) return;
   const { requests } = await api('/api/requests');
-  $('#requests').innerHTML = requests.length ? `<table><thead><tr><th>Request</th><th>Requested by</th><th>Service / kg</th><th>Status</th><th>Action</th></tr></thead><tbody>${requests.map((request) => {
+  $('#requests').innerHTML = requests.length ? `<table><thead><tr><th>Request</th><th>Requested by</th><th>Service / quantity</th><th>Overall cost</th><th>Status</th><th>Action</th></tr></thead><tbody>${requests.map((request) => {
     const actions = [];
     if (request.status === 'DRAFT' && ['MANAGER', 'OWNER'].includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="approve">Approve</button>`);
     if (request.status === 'APPROVED' && oversightRoles.includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="reserve">Reserve stock</button>`);
@@ -351,7 +412,7 @@ async function loadRequests() {
       actions.push(`<button class="secondary" data-request="${request.id}" data-action="received" ${ready ? '' : 'disabled'} title="${escapeHTML(explanation)}">Mark received</button>`);
     }
     if (request.status === 'DRAFT' && oversightRoles.includes(state.user.role)) actions.push(`<button class="text-button" data-request="${request.id}" data-action="cancel">Cancel request</button>`);
-    return `<tr><td>${escapeHTML(request.reference)}</td><td>${escapeHTML(request.requested_by_name)}</td><td>${escapeHTML(request.service)} · ${kg(request.kilos)}</td><td>${escapeHTML(request.status.replaceAll('_', ' '))}</td><td>${actions.join(' ')}</td></tr>`;
+    return `<tr><td>${escapeHTML(request.reference)}</td><td>${escapeHTML(request.requested_by_name)}</td><td>${escapeHTML(request.service)} · ${Number(request.kilos)} in item units</td><td>${request.total_cost == null ? '—' : requestMoney(request.total_cost)}</td><td>${escapeHTML(request.status.replaceAll('_', ' '))}</td><td>${actions.join(' ')}</td></tr>`;
   }).join('')}</tbody></table>` : '<p class="muted">No requests yet.</p>';
   $$('[data-request]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
@@ -762,6 +823,33 @@ $('#refresh-stock').addEventListener('click', async () => {
   finally { button.disabled = false; }
 });
 $('#retry-start').addEventListener('click', start);
+$('#add-request-item').addEventListener('click', () => {
+  if (state.busy || store.get(key('pending', 'request'))) return;
+  $('#request-catalog').open = true;
+  $('#request-catalog-table button')?.focus();
+});
+$('#request-catalog-table').addEventListener('click', event => {
+  const button = event.target.closest('[data-add-request]');
+  if (!button || state.busy || !oversightRoles.includes(state.user.role) || store.get(key('pending', 'request'))) return;
+  const rows = requestRows();
+  const stockItemId = Number(button.dataset.addRequest);
+  let index = rows.findIndex(row => row.stockItemId === stockItemId);
+  if (index < 0) { index = rows.length; rows.push({ stockItemId }); }
+  renderRequestRows(rows);
+  saveDraft($('#request-form'), 'request');
+  updateSummary('request');
+  $$('#request-items .request-quantity')[index].focus();
+});
+$('#request-items').addEventListener('click', event => {
+  const button = event.target.closest('.remove-request-item');
+  if (!button || state.busy || store.get(key('pending', 'request'))) return;
+  const rows = requestRows();
+  rows.splice($$('#request-items tr[data-stock-item]').indexOf(button.closest('tr')), 1);
+  renderRequestRows(rows);
+  saveDraft($('#request-form'), 'request');
+  updateSummary('request');
+  $('#add-request-item').focus();
+});
 $('#add-delivery-item').addEventListener('click', () => {
   if (state.busy || store.get(key('pending', 'delivery'))) return;
   renderDeliveryRows([...deliveryRows(), {}]);

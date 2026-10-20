@@ -495,6 +495,23 @@ legend {
 .table-card {
   overflow-x:auto
 }
+.request-table {
+  min-width:760px
+}
+.request-table input {
+  min-width:100px
+}
+.request-table .request-description {
+  min-width:180px
+}
+.request-table small[role=alert] {
+  display:block;
+  color:#a12622;
+  max-width:200px
+}
+.request-table [aria-invalid=true] {
+  border-color:#a12622
+}
 .stock-overview {
   margin-bottom:18px
 }

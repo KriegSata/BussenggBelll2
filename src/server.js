@@ -342,10 +342,27 @@ async function route(req, res) {
       const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
-      const items = safeItems(body.items);
-      for (const item of items) {
-        const stock = await db.prepare("SELECT name FROM stock_items WHERE id = ? AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)").get(item.stockItemId);
+      if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one item row is required." });
+      const items = [];
+      const seen = new Set();
+      let totalCents = 0, totalQuantity = 0;
+      const inventory = await listInventory(db);
+      for (const row of body.items) {
+        if (!row || typeof row !== 'object') return await json(res, 400, { error: "Each item must be valid." });
+        const stockItemId = Number(row.stockItemId), kilos = Number(row.kilos);
+        if (!Number.isSafeInteger(stockItemId) || !/^[0-9]+$/.test(String(row.kilos)) || !Number.isSafeInteger(kilos) || kilos <= 0) return await json(res, 400, { error: "Each quantity must be a valid positive whole number." });
+        if (seen.has(stockItemId)) return await json(res, 400, { error: "Combine duplicate items into one row." });
+        seen.add(stockItemId);
+        const stock = inventory.find(item => item.id === stockItemId);
         if (!stock || !tracksStock(stock.name)) return await json(res, 400, { error: "A valid tracked stock item is required. Ice and water do not use stock requests." });
+        const price = row.unitPrice === undefined ? stock.recentPrice : row.unitPrice;
+        const unitPrice = Number(price), cents = Math.round(unitPrice * 100);
+        if (!/^\d+(\.\d{1,2})?$/.test(String(price)) || !Number.isSafeInteger(cents) || unitPrice >= 1e14 || !Number.isSafeInteger(cents * kilos)) return await json(res, 400, { error: "Each unit price must be a valid nonnegative amount with up to 2 decimal places and a safe line total." });
+        if (row.description !== undefined && (typeof row.description !== 'string' || row.description.length > 500)) return await json(res, 400, { error: "Each description must be valid text up to 500 characters." });
+        totalCents += cents * kilos;
+        totalQuantity += kilos;
+        if (!Number.isSafeInteger(totalCents) || !Number.isSafeInteger(totalQuantity)) return await json(res, 400, { error: "A valid request total is required; this request is too large." });
+        items.push({ stockItemId, kilos, unitPrice, description: row.description ?? stock.category, unit: stock.unit });
       }
       const reference = nextReference("RF");
       const createdAt = now();
@@ -355,22 +372,25 @@ async function route(req, res) {
           INSERT INTO requests (reference, service, requested_by, status, notes, created_at)
           VALUES (?, ?, ?, 'DRAFT', ?, ?)
         `).run(reference, body.service || "LUNCH", user.id, body.notes || null, createdAt);
-        const addItem = await db.prepare("INSERT INTO request_items (request_id, stock_item_id, kilos) VALUES (?, ?, ?)");
-        for (const item of items) await addItem.run(result.lastInsertRowid, item.stockItemId, item.kilos);
-        await audit(user, "REQUEST_CREATED", "request", result.lastInsertRowid, { reference });
+        const addItem = await db.prepare("INSERT INTO request_items (request_id, stock_item_id, kilos, unit_price, description, unit) VALUES (?, ?, ?, ?, ?, ?)");
+        for (const item of items) await addItem.run(result.lastInsertRowid, item.stockItemId, item.kilos, item.unitPrice, item.description, item.unit);
+        await audit(user, "REQUEST_CREATED", "request", result.lastInsertRowid, { reference, totalCost: totalCents / 100, totalQuantity });
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
-        return await json(res, 201, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(result.lastInsertRowid) });
+        return await json(res, 201, { request: { ...await db.prepare("SELECT * FROM requests WHERE id = ?").get(result.lastInsertRowid), items, totalQuantity, totalCost: totalCents / 100 } });
       } catch (error) {
         await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
         throw error;
       }
     }
     if (req.method === "GET" && pathname === "/api/requests") {
-      const user = await requireUser(req, res);
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
       return await json(res, 200, { requests: await db.prepare(`
         SELECT r.*, u.name AS requested_by_name,
-          (SELECT COALESCE(SUM(kilos), 0) FROM request_items ri WHERE ri.request_id = r.id) AS kilos
+          (SELECT COALESCE(SUM(kilos), 0) FROM request_items ri WHERE ri.request_id = r.id) AS kilos,
+          (SELECT CASE WHEN COUNT(unit_price) = COUNT(*) THEN SUM(kilos::numeric * unit_price) END FROM request_items ri WHERE ri.request_id = r.id) AS total_cost,
+          (SELECT json_agg(json_build_object('stockItemId', ri.stock_item_id, 'name', s.name, 'description', ri.description, 'unit', COALESCE(ri.unit, s.unit), 'quantity', ri.kilos, 'unitPrice', ri.unit_price, 'total', ri.kilos::numeric * ri.unit_price) ORDER BY ri.id)
+            FROM request_items ri JOIN stock_items s ON s.id = ri.stock_item_id WHERE ri.request_id = r.id) AS items
         FROM requests r JOIN users u ON u.id = r.requested_by
         ORDER BY r.id DESC LIMIT 100
       `).all() });

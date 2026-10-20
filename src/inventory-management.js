@@ -3,6 +3,13 @@ const { buckets, tracksStock, trackedSql } = require('./inventory');
 async function listInventory(db, includeRemoved = false) {
   return db.prepare(`SELECT s.id, s.name, s.category, s.unit, s.on_hand AS "onHand", s.reserved, s.freezer,
     s.reorder_point AS "reorderPoint", s.usual_price AS "usualPrice",
+    COALESCE((SELECT price FROM (
+      SELECT ri.unit_price AS price, r.created_at, ri.id FROM request_items ri JOIN requests r ON r.id = ri.request_id
+        WHERE ri.stock_item_id = s.id AND ri.unit_price IS NOT NULL AND r.status <> 'CANCELLED'
+      UNION ALL
+      SELECT pi.estimated_price AS price, pr.created_at, pi.id FROM purchase_items pi JOIN purchase_requests pr ON pr.id = pi.purchase_request_id
+        WHERE pi.stock_item_id = s.id AND pr.status <> 'HELD'
+      ) prices ORDER BY created_at DESC, id DESC LIMIT 1), s.usual_price) AS "recentPrice",
     COALESCE(p.visible, 1) AS visible, COALESCE(p.removed, 0) AS removed, COALESCE(p.sort_order, s.id) AS "sortOrder"
     FROM stock_items s LEFT JOIN inventory_preferences p ON p.stock_item_id = s.id
     WHERE ${trackedSql('s.')} ${includeRemoved ? '' : 'AND COALESCE(p.removed, 0) = 0'}

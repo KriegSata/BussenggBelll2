@@ -97,6 +97,7 @@ test('only manager and admin handle every stock request action, including legacy
   const requestId = created.body.request.id;
   for (const user of ['kitchen-1', 'waiter-1', 'accountant-1']) {
     const headers = { 'x-user-id': user };
+    assert.equal((await request('/api/requests', { headers })).response.status, 403);
     assert.equal((await request('/api/requests', { method: 'POST', headers, body })).response.status, 403);
     for (const action of ['approve', 'return', 'cancel', 'reserve', 'received']) {
       assert.equal((await request(`/api/requests/${requestId}/${action}`, { method: 'POST', headers })).response.status, 403, `${user}: ${action}`);
@@ -109,6 +110,34 @@ test('only manager and admin handle every stock request action, including legacy
   const received = await request(`/api/requests/${requestId}/received`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } });
   assert.equal(received.response.status, 200);
   assert.equal(received.body.request.received_by, 'manager-1');
+});
+
+test('stock request rows retain edited prices and descriptions and calculate totals on the server', async () => {
+  const items = [
+    { stockItemId: 1, kilos: 3, unitPrice: 123.45, description: 'Fresh shrimp' },
+    { stockItemId: 2, kilos: 2, unitPrice: 0, description: 'No charge' }
+  ];
+  const options = { method: 'POST', headers: { 'idempotency-key': 'request-table-test' }, body: JSON.stringify({ items, totalCost: 1 }) };
+  const created = await request('/api/requests', options);
+  assert.equal(created.response.status, 201);
+  assert.equal(created.body.request.totalCost, 370.35);
+  assert.equal(created.body.request.totalQuantity, 5);
+  assert.equal((await request('/api/requests', options)).body.request.id, created.body.request.id);
+  const saved = (await request('/api/requests')).body.requests.find(row => row.id === created.body.request.id);
+  assert.equal(saved.total_cost, 370.35);
+  assert.equal(saved.items[0].unitPrice, 123.45);
+  assert.equal(saved.items[0].description, 'Fresh shrimp');
+  assert.equal(saved.items[0].unit, 'kg');
+  assert.equal(saved.items[1].unitPrice, 0);
+  assert.equal((await request('/api/inventory')).body.items.find(row => row.id === 1).recentPrice, 123.45);
+  for (const kilos of ['', null, false, 0, -1, 1.5, 'abc']) {
+    const invalid = await request('/api/requests', { method: 'POST', body: JSON.stringify({ items: [{ ...items[0], kilos }] }) });
+    assert.equal(invalid.response.status, 400, `quantity ${kilos}`);
+  }
+  for (const unitPrice of ['', null, false, -1, 1.234, 'abc', 1e14]) {
+    assert.equal((await request('/api/requests', { method: 'POST', body: JSON.stringify({ items: [{ ...items[0], unitPrice }] }) })).response.status, 400, `price ${unitPrice}`);
+  }
+  assert.equal((await request('/api/requests', { method: 'POST', body: JSON.stringify({ items: [items[0], items[0]] }) })).response.status, 400);
 });
 
 test('inventory uses two buckets and receiving preserves the selected bucket', async () => {

@@ -26,6 +26,15 @@ and complete stock requests. Kitchen, Waiter, and Accountant stations do not hav
 the Request stock task. Either Manager or Admin can complete an existing request,
 including requests previously created by Kitchen.
 
+**Overide → Request stock** uses a catalog table to add item rows. Edit each
+description and unit price, and type a positive whole-number quantity in the
+displayed stock unit. Line totals and the summary update as you type. Submit
+Request saves all rows as a draft in the existing request workflow, ready for
+future processing changes. Prices default to the latest stock or purchase request
+price (excluding cancelled stock requests and held purchases), then the configured
+inventory price. Restart the server after updating to add the pricing columns;
+older requests retain their quantities and show no cost when their price is unknown.
+
 Stock is separated into **Raw food** and **Grocery (food & non-food)** buckets.
 Choose a bucket for each delivery item; existing items retain their bucket unless
 you change it while receiving. Existing Seafood, Produce, and Prepared categories
