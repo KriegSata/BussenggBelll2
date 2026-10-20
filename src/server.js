@@ -322,6 +322,10 @@ async function route(req, res) {
       return await json(res, 200, {
         receipts: await db.prepare(`
           SELECT c.*, u.name AS actor_name, u.role AS actor_role_name,
+            COALESCE(
+              (SELECT service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
+              (SELECT service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)
+            ) AS service,
             EXISTS (SELECT 1 FROM reversible_entries e WHERE e.receipt_id = c.id) AS reversible,
             EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id) AS reversed
           FROM custody_receipts c JOIN users u ON u.id = c.actor_id

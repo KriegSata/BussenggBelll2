@@ -552,19 +552,47 @@ $('#payment-form').addEventListener('submit', async (event) => {
     button.disabled = false;
   }
 });
+function populateActivityFilters() {
+  const receipts = state.activityReceipts;
+  const person = $('#activity-person').value;
+  const personReceipts = person ? receipts.filter(receipt => receipt.actor_id === person) : receipts;
+  const people = new Map((state.bootstrap?.users || []).map(user => [user.id, user.name]));
+  receipts.forEach(receipt => { if (!people.has(receipt.actor_id)) people.set(receipt.actor_id, receipt.actor_name || receipt.actor_id); });
+  const readable = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
+  for (const [selector, all, options] of [
+    ['#activity-person', 'All people', [...people]],
+    ['#activity-user-id', 'All users', [...people].map(([userId, name]) => [userId, `${userId} (${name})`])],
+    ['#activity-action', 'All actions', [...new Set(personReceipts.map(receipt => receipt.action))].map(value => [value, readable(value)])]
+  ]) {
+    const select = $(selector), previous = selector === '#activity-user-id' ? person : select.value;
+    select.innerHTML = `<option value="">${all}</option>` + options.sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => `<option value="${escapeHTML(value)}">${escapeHTML(label)}</option>`).join('');
+    const available = options.some(([value]) => value === previous);
+    const keepMissing = !person || selector !== '#activity-action';
+    // Keep missing selections only when they are not constrained to a person's history.
+    if (previous && !available && keepMissing) select.innerHTML += `<option value="${escapeHTML(previous)}">${escapeHTML(readable(previous))}</option>`;
+    select.value = available || keepMissing ? previous : '';
+  }
+}
 function renderActivity() {
   const from = $('#activity-from').value ? new Date($('#activity-from').value).getTime() : -Infinity;
   const to = $('#activity-to').value ? new Date($('#activity-to').value).getTime() : Infinity;
+  if (Number.isNaN(from) || Number.isNaN(to) || from > to) {
+    $('#activity-filter-status').textContent = 'Enter a valid time range. The From time must be earlier than or equal to the To time.';
+    return;
+  }
+  const person = $('#activity-person').value;
+  const action = $('#activity-action').value, service = $('#activity-service').value;
+  // shortcut: filters cover the latest 200 receipts, move filtering to the API when full-history search is needed.
   const filtered = state.activityReceipts.filter((receipt) => {
     const timestamp = new Date(receipt.created_at).getTime();
-    return timestamp >= from && timestamp <= to;
+    return timestamp >= from && timestamp <= to && (!person || receipt.actor_id === person) && (!action || receipt.action === action) && (!service || receipt.service === service);
   });
   const reversed = new Set(state.activityReceipts.filter((receipt) => receipt.reversed).map((receipt) => receipt.id));
   $('#activity-filter-status').textContent = `${filtered.length} of ${state.activityReceipts.length} receipt${state.activityReceipts.length === 1 ? '' : 's'} shown.`;
   $('#activity').innerHTML = filtered.length ? filtered.map((receipt) => {
     const eligible = receipt.reversible && !reversed.has(receipt.id) && (receipt.actor_id === state.user.id || ['OWNER', 'MANAGER'].includes(state.user.role));
-    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${kg(receipt.kilos)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
-  }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match this time range.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
+    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${kg(receipt.kilos)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
+  }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match these filters.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
   $$('[data-undo]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
     if (await confirmAction('Undo this entry? Its original receipt will stay in history.', 'Undo entry')) { button.dataset.key ||= id(); await undoEntry({ path: `/api/custody/${button.dataset.undo}/undo`, key: button.dataset.key }, button); }
@@ -579,8 +607,11 @@ function renderActivity() {
   }));
 }
 async function loadActivity() {
+  const userId = state.user.id;
   const { receipts } = await api('/api/custody');
+  if (state.user.id !== userId) return;
   state.activityReceipts = receipts;
+  populateActivityFilters();
   renderActivity();
 }
 async function loadOverview() {
@@ -757,16 +788,20 @@ $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.
 $('#print-custody').addEventListener('click', () => window.print());
 $('#activity-filter').addEventListener('submit', (event) => {
   event.preventDefault();
-  const from = $('#activity-from').value;
-  const to = $('#activity-to').value;
-  if (from && to && new Date(from) > new Date(to)) {
-    $('#activity-filter-status').textContent = 'The From time must be earlier than or equal to the To time.';
-    return;
-  }
+  renderActivity();
+});
+$('#activity-person').addEventListener('change', () => {
+  populateActivityFilters();
+  renderActivity();
+});
+$('#activity-user-id').addEventListener('change', () => {
+  $('#activity-person').value = $('#activity-user-id').value;
+  populateActivityFilters();
   renderActivity();
 });
 $('#clear-activity-filter').addEventListener('click', () => {
   $('#activity-filter').reset();
+  populateActivityFilters();
   renderActivity();
 });
 $('#reports-filter')?.addEventListener('submit', (event) => {

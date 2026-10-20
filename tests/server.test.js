@@ -201,6 +201,22 @@ test("delivery creates immutable acknowledgement receipt and accepted stock", as
   const custody = await request(`/api/custody?sourceReference=${encodeURIComponent(delivery.body.delivery.reference)}`);
   assert.equal(custody.body.receipts.length, 1);
   assert.equal(custody.body.receipts[0].actor_name, "Receiving Accountant");
+  assert.equal(custody.body.receipts[0].service, null);
+});
+
+test('activity receipts expose cooking and service periods, including correction notes', async () => {
+  const created = await request('/api/service-logs', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ kind: 'REFILL', stockItemId: 1, kilos: 1, service: 'CATERING' }) });
+  assert.equal(created.response.status, 201);
+  const correction = await request(`/api/custody/${created.body.receipt.id}/correct`, { method: 'POST', body: JSON.stringify({ condition: 'Clarification' }) });
+  assert.equal(correction.response.status, 201);
+  const serviceHistory = await request(`/api/custody?sourceReference=${created.body.receipt.source_reference}`);
+  assert.equal(serviceHistory.body.receipts.length, 2);
+  assert.ok(serviceHistory.body.receipts.every(receipt => receipt.service === 'CATERING'));
+  assert.equal(serviceHistory.body.receipts.find(receipt => receipt.action === 'REFILL').actor_id, 'waiter-1');
+  const batch = await request('/api/batches', { method: 'POST', body: JSON.stringify({ stockItemId: 2, rawKilos: 1, cookedKilos: 1, service: 'DINNER' }) });
+  assert.equal(batch.response.status, 201);
+  const cookingHistory = await request(`/api/custody?sourceReference=${batch.body.batch.reference}`);
+  assert.equal(cookingHistory.body.receipts[0].service, 'DINNER');
 });
 
 test("maker-checker blocks accountant from approving a purchase request", async () => {

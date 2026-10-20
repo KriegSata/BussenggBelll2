@@ -61,6 +61,16 @@ the inventory preferences table automatically.
   sensitivity. Duplicate food rows must be combined before saving.
 - Save feedback stays visible with Undo. Recent activity offers undo for eligible
   entries and linked correction notes for records that need explanation.
+- Recent activity filters the latest 200 receipts by user ID and name, action, service
+  (Lunch, Dinner, or Catering), and inclusive date/time range. Filters combine;
+  Clear filter restores all loaded receipts. People and actions cover every job
+  recorded in receipt history, including service events, cooking, deliveries,
+  purchase approvals, payments, undo, and corrections. Each receipt shows its
+  actor and, for service or cooking records, its service.
+  Selecting a user narrows Action to that person's recorded work and
+  clears incompatible selections. All people or Clear filter restores all choices.
+  Person shows names; the former Job field shows user IDs with names. Both
+  selectors stay synchronized when choosing a person.
 - Undo reverses accepted delivery stock or a cooking batch atomically and retains
   the original receipt. Service undo excludes the event from waste totals. Stock
   reversals are conservatively blocked after later handoffs or reservations.

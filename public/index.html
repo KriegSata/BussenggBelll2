@@ -132,8 +132,13 @@
       <section class="view" data-panel="activity">
         <div class="section-heading"><p class="muted">Original receipts stay in the history after undo or correction.</p><button id="print-custody" class="secondary">Print history</button></div>
         <form id="activity-filter" class="card activity-filter">
-          <h3>Filter history by time</h3>
+          <h3>Filter history</h3>
+          <p class="muted">Filter the latest 200 receipts. Combine a user, action, service, and time range.</p>
           <div class="form-grid">
+            <label>Person<select id="activity-person"><option value="">All people</option></select></label>
+            <label>userID (name of the person)<select id="activity-user-id"><option value="">All users</option></select></label>
+            <label>Action<select id="activity-action"><option value="">All actions</option></select></label>
+            <label>Service<select id="activity-service"><option value="">All services</option><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option><option value="CATERING">Catering</option></select></label>
             <label>From
               <input id="activity-from" type="datetime-local">
             </label>
