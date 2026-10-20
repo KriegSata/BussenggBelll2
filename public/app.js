@@ -90,6 +90,9 @@ function availableHints() {
     hint.textContent = item ? `Available raw stock: ${kg(item.onHand - item.reserved)} · Freezer: ${kg(item.freezer)}` : 'Choose a dish';
   });
 }
+function inventoryQuantity(value, unit = 'kg') {
+  return escapeHTML(Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' ' + unit);
+}
 function normalizeStockItems(items = []) {
   const untracked = ['ice', 'water', 'ice cubes', 'cube ice', 'tube ice', 'drinking water', 'bottled water', 'purified water', 'mineral water'];
   return items.filter(item => !untracked.includes(String(item.name).trim().replace(/\s+/g, ' ').toLowerCase())).map(item => {
@@ -101,13 +104,86 @@ function normalizeStockItems(items = []) {
 function renderStockOverview() {
   const items = normalizeStockItems(state.bootstrap?.items);
   $('#stock-overview-table').innerHTML = ['raw food', 'grocery (food & non-food)'].map(bucket => {
-    const rows = items.filter(item => item.category === bucket);
+    const rows = items.filter(item => item.category === bucket && item.visible !== 0 && item.removed !== 1);
     return '<section class="stock-bucket"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4>' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>Available</th><th>Reserved</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
       const available = Number(item.onHand || 0) - Number(item.reserved || 0);
       const low = available <= Number(item.reorderPoint || 0);
-      return '<tr class="' + (low ? 'stock-low' : '') + '"><td><strong>' + escapeHTML(item.name) + '</strong></td><td>' + kg(available) + '</td><td>' + kg(item.reserved) + '</td><td><span class="stock-status ' + (low ? 'stock-status-low' : 'stock-status-ok') + '">' + (low ? 'Reorder soon' : 'Available') + '</span></td></tr>';
+      return '<tr class="' + (low ? 'stock-low' : '') + '"><td><strong>' + escapeHTML(item.name) + '</strong></td><td>' + inventoryQuantity(available, item.unit) + '</td><td>' + inventoryQuantity(item.reserved, item.unit) + '</td><td><span class="stock-status ' + (low ? 'stock-status-low' : 'stock-status-ok') + '">' + (low ? 'Reorder soon' : 'Available') + '</span></td></tr>';
     }).join('') + '</tbody></table>' : '<p class="muted">No stock items in this bucket.</p>') + '</section>';
   }).join('');
+}
+let managedInventory = [];
+let inventoryManagementAvailable = false;
+function resetInventoryForm() {
+  const form = $('#inventory-item-form');
+  form.reset();
+  form.elements.namedItem('id').value = '';
+  $('button[type="submit"]', form).textContent = 'Add item';
+}
+function lockInventoryManager() {
+  const pending = store.get(key('pending', 'inventory-management'));
+  $$('input, select, button', $('#inventory-management')).forEach(control => { control.disabled = !inventoryManagementAvailable || state.busy || Boolean(pending); });
+  const submit = $('#inventory-item-form button[type="submit"]');
+  submit.disabled = !inventoryManagementAvailable || state.busy;
+  if (pending) submit.textContent = 'Retry pending change';
+}
+async function loadInventoryManager() {
+  const userId = state.user.id;
+  let items;
+  try {
+    ({ items } = await api('/api/inventory/manage'));
+  } catch (error) {
+    if (state.user.id !== userId || !oversightRoles.includes(state.user.role)) return;
+    inventoryManagementAvailable = false;
+    managedInventory = [];
+    $('#inventory-management-list').innerHTML = '';
+    $('#inventory-management-status').textContent = error.status === 404
+      ? 'Restart the app server (Ctrl+C, then npm start) to enable inventory management. Your stock overview remains available.'
+      : `Inventory management could not load. Reopen Overview to retry. ${error.message}`;
+    $('#inventory-management').open = true;
+    lockInventoryManager();
+    return;
+  }
+  if (state.user.id !== userId || !oversightRoles.includes(state.user.role)) return;
+  if (!inventoryManagementAvailable) $('#inventory-management-status').textContent = '';
+  inventoryManagementAvailable = true;
+  managedInventory = items;
+  const button = (item, action, label, disabled = false) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" ${disabled ? 'data-boundary="true" disabled' : ''} aria-label="${escapeHTML(label + ' ' + item.name)}">${label}</button>`;
+  $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr><th>Item</th><th>Bucket</th><th>Display</th><th>Actions</th></tr></thead><tbody>' + items.map(item => {
+    const siblings = items.filter(row => !row.removed && row.category === item.category);
+    const index = siblings.findIndex(row => row.id === item.id);
+    const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show') + button(item, 'up', 'Move up', index === 0) + button(item, 'down', 'Move down', index === siblings.length - 1) + button(item, 'remove', 'Remove');
+    return `<tr><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.category)}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
+  }).join('') + '</tbody></table>' : '<p class="muted">Add your first inventory item above.</p>';
+  lockInventoryManager();
+  $$('[data-boundary]', $('#inventory-management-list')).forEach(button => { button.disabled = true; });
+}
+async function saveInventoryChange(body) {
+  if (!inventoryManagementAvailable || state.busy || !oversightRoles.includes(state.user.role)) return;
+  const storageKey = key('pending', 'inventory-management');
+  const pending = store.get(storageKey) || { key: id(), body };
+  store.set(storageKey, pending);
+  state.busy = true;
+  $('#station-select').disabled = true;
+  lockInventoryManager();
+  let saved = false;
+  try {
+    await postAction('/api/inventory/manage', pending.key, pending.body);
+    store.set(storageKey, null);
+    saved = true;
+    resetInventoryForm();
+    $('#inventory-management-status').textContent = 'Inventory updated.';
+    await refreshStock();
+    await loadInventoryManager();
+  } catch (error) {
+    if (!saved && !error.uncertain) store.set(storageKey, null);
+    $('#inventory-management-status').textContent = saved ? 'Saved. Reopen Overview to refresh the list.' : error.uncertain ? 'Change awaiting confirmation. Use Retry pending change before editing.' : error.message;
+  } finally {
+    state.busy = false;
+    $('#station-select').disabled = false;
+    lockInventoryManager();
+    $$('[data-boundary]', $('#inventory-management-list')).forEach(button => { button.disabled = true; });
+  }
 }
 function updateSummary(task) {
   availableHints();
@@ -448,6 +524,8 @@ async function loadActivity() {
 }
 async function loadOverview() {
   const data = await api('/api/dashboard');
+  await refreshStock();
+  if (oversightRoles.includes(state.user.role)) await loadInventoryManager();
   renderStockOverview();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
 }
@@ -553,6 +631,12 @@ function useStation(user, initial = false) {
   const hasOversightTab = oversightRoles.includes(user.role);
   const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
+  $('#inventory-management').hidden = !hasOversightTab;
+  inventoryManagementAvailable = false;
+  resetInventoryForm();
+  $('#inventory-management-list').innerHTML = '';
+  $('#inventory-management-status').textContent = '';
+  lockInventoryManager();
   document.querySelector('.tabs').classList.toggle('owner-nav', ['OWNER', 'MANAGER'].includes(user.role));
   $$('nav.tabs > [data-task]').forEach((button) => {
     button.hidden = button.dataset.task === 'override' ? !hasOversightTab : hasOversightTab && oversightTasks.includes(button.dataset.task) ? true : !allowed.includes(button.dataset.task);
@@ -724,6 +808,34 @@ $('#correction-form').addEventListener('submit', async (event) => {
     else { $('#correction-note').readOnly = true; $('#cancel-correction').disabled = true; }
     formError(form, error.message);
   } finally { button.disabled = false; state.busy = false; }
+});
+$('#inventory-item-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const pending = store.get(key('pending', 'inventory-management'));
+  if (pending) { saveInventoryChange(pending.body); return; }
+  const form = event.currentTarget;
+  const body = Object.fromEntries(new FormData(form));
+  body.action = body.id ? 'edit' : 'add';
+  if (body.id) body.expectedOnHand = managedInventory.find(item => item.id === Number(body.id))?.onHand;
+  saveInventoryChange(body);
+});
+$('#inventory-cancel-edit').addEventListener('click', () => { if (!state.busy) resetInventoryForm(); });
+$('#inventory-management-list').addEventListener('click', async event => {
+  const button = event.target.closest('[data-inventory-action]');
+  if (!button || button.disabled || state.busy || !oversightRoles.includes(state.user.role)) return;
+  const item = managedInventory.find(item => item.id === Number(button.dataset.inventoryId));
+  if (!item) return;
+  const action = button.dataset.inventoryAction;
+  if (action === 'edit') {
+    const form = $('#inventory-item-form');
+    for (const field of ['id', 'name', 'category', 'unit', 'onHand', 'reorderPoint', 'usualPrice']) form.elements.namedItem(field).value = item[field];
+    form.elements.namedItem('reason').value = '';
+    $('button[type="submit"]', form).textContent = 'Save changes';
+    form.elements.namedItem('name').focus();
+    return;
+  }
+  if (action === 'remove' && !await confirmAction(`Remove ${item.name} from active inventory? Historical records will remain. You can restore the item here.`, 'Remove item')) return;
+  await saveInventoryChange({ action, id: item.id });
 });
 window.addEventListener('online', checkConnection);
 window.addEventListener('offline', checkConnection);

@@ -42,6 +42,54 @@ test("health endpoint responds", async () => {
   assert.equal(body.ok, true);
 });
 
+test('inventory management is restricted and persists edits, visibility, order and removal without losing history', async () => {
+  const manage = (body, user = 'manager-1', submissionKey) => request('/api/inventory/manage', { method: 'POST', headers: { 'x-user-id': user, ...(submissionKey ? { 'idempotency-key': submissionKey } : {}) }, body: JSON.stringify(body) });
+  for (const user of ['kitchen-1', 'waiter-1', 'accountant-1']) {
+    assert.equal((await request('/api/inventory/manage', { headers: { 'x-user-id': user } })).response.status, 403);
+    assert.equal((await manage({ action: 'hide', id: 1 }, user)).response.status, 403);
+  }
+  const fields = { name: 'Managed fish', category: 'raw food', unit: 'kg', onHand: 4, reorderPoint: 1, usualPrice: 50, reason: 'Opening count' };
+  const created = await manage({ action: 'add', ...fields }, 'manager-1', 'inventory-add');
+  assert.equal(created.response.status, 200);
+  const itemId = created.body.item.id;
+  assert.equal((await manage({ action: 'add', ...fields }, 'manager-1', 'inventory-add')).body.item.id, itemId);
+  assert.equal((await manage({ action: 'edit', id: itemId, ...fields, name: 'Managed fish edited', onHand: 5, reason: '' })).response.status, 400);
+  assert.equal((await manage({ action: 'edit', id: itemId, ...fields, expectedOnHand: 3 })).response.status, 400);
+  const edited = await manage({ action: 'edit', id: itemId, ...fields, name: 'Managed fish edited', onHand: 5 }, 'owner-1');
+  assert.equal(edited.body.item.onHand, 5);
+  assert.equal((await db.prepare("SELECT SUM(kilos) AS kilos FROM inventory_ledger WHERE stock_item_id = ? AND action = 'MANUAL_ADJUSTMENT'").get(itemId)).kilos, 5);
+  assert.equal((await manage({ action: 'hide', id: itemId })).body.item.visible, 0);
+  assert.equal((await request('/api/inventory')).body.items.find(item => item.id === itemId).visible, 0);
+  assert.equal((await manage({ action: 'show', id: itemId })).body.item.visible, 1);
+  const list = async () => (await request('/api/inventory/manage')).body.items;
+  const before = (await list()).filter(item => item.category === 'raw food' && !item.removed).map(item => item.id);
+  const moved = await manage({ action: 'up', id: itemId }, 'manager-1', 'inventory-move');
+  assert.equal(moved.response.status, 200);
+  const after = (await list()).filter(item => item.category === 'raw food' && !item.removed).map(item => item.id);
+  assert.equal(after.indexOf(itemId), before.indexOf(itemId) - 1);
+  await manage({ action: 'up', id: itemId }, 'manager-1', 'inventory-move');
+  assert.deepEqual((await list()).filter(item => item.category === 'raw food' && !item.removed).map(item => item.id), after);
+  assert.equal((await manage({ action: 'remove', id: itemId })).body.item.removed, 1);
+  assert.ok(!(await request('/api/inventory')).body.items.some(item => item.id === itemId));
+  assert.equal((await db.prepare('SELECT name FROM stock_items WHERE id = ?').get(itemId)).name, 'Managed fish edited');
+  assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM inventory_ledger WHERE stock_item_id = ?').get(itemId)).count, 2);
+  for (const [endpoint, body] of [
+    ['/api/requests', { items: [{ stockItemId: itemId, kilos: 1 }] }],
+    ['/api/deliveries', { items: [{ name: 'Managed fish edited', kilos: 1 }] }],
+    ['/api/batches', { stockItemId: itemId, rawKilos: 1, cookedKilos: 1 }],
+    ['/api/service-logs', { stockItemId: itemId, kind: 'REFILL', kilos: 1 }]
+  ]) assert.equal((await request(endpoint, { method: 'POST', body: JSON.stringify(body) })).response.status, 400, endpoint);
+  assert.equal((await manage({ action: 'restore', id: itemId })).body.item.removed, 0);
+  assert.equal((await request('/api/inventory')).body.items.find(item => item.id === itemId).onHand, 5);
+  assert.ok((await db.prepare("SELECT COUNT(*) AS count FROM audit_log WHERE entity_type = 'stock_item' AND entity_id = ?").get(String(itemId))).count >= 7);
+  assert.equal((await manage({ action: 'add', ...fields, name: 'Water' })).response.status, 400);
+  assert.equal((await manage({ action: 'edit', id: itemId, ...fields, name: 'Shrimp' })).response.status, 400);
+  const delivery = await request('/api/deliveries', { method: 'POST', body: JSON.stringify({ items: [{ stockItemId: itemId, kilos: 1 }] }) });
+  assert.equal(delivery.response.status, 201);
+  assert.equal((await manage({ action: 'edit', id: itemId, ...fields, onHand: 7, reason: 'Physical stock count' })).response.status, 200);
+  assert.equal((await request(`/api/custody/${delivery.body.receipt.id}/undo`, { method: 'POST' })).response.status, 409);
+});
+
 test('only manager and admin handle every stock request action, including legacy kitchen requests', async () => {
   const body = JSON.stringify({ items: [{ stockItemId: 1, kilos: 1 }] });
   const created = await request('/api/requests', { method: 'POST', body });
@@ -162,6 +210,19 @@ test("purchase approval and payment release preserve maker-checker custody", asy
     body: JSON.stringify({ purchaseRequestId: purchase.body.purchase.id, amount: 52.5, method: "GCASH" })
   });
   assert.equal(allowancePayment.response.status, 201);
+  for (const user of ['owner-1', 'manager-1', 'accountant-1']) {
+    const headers = { 'x-user-id': user };
+    const purchases = await request('/api/purchases', { headers });
+    assert.equal(purchases.response.status, 200);
+    const listedPurchase = purchases.body.purchases.find(row => row.id === purchase.body.purchase.id);
+    assert.equal(listedPurchase.authorization_limit, 1102.5);
+    assert.equal(listedPurchase.payment_total, 1102.5);
+    const payments = await request('/api/payments', { headers });
+    assert.equal(payments.response.status, 200);
+    const listedPayment = payments.body.payments.find(row => row.id === payment.body.payment.id);
+    assert.equal(listedPayment.authorization_limit, 1102.5);
+    assert.equal(listedPayment.payment_total, 1102.5);
+  }
   const overLimit = await request("/api/payments", {
     method: "POST",
     headers: { "x-user-id": "accountant-1" },

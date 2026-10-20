@@ -190,7 +190,7 @@ async function dashboard() {
       COALESCE(SUM(on_hand), 0) AS "onHand",
       COALESCE(SUM(reserved), 0) AS reserved,
       COALESCE(SUM(freezer), 0) AS freezer
-    FROM stock_items WHERE ${trackedSql()}
+    FROM stock_items WHERE ${trackedSql()} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)
   `).get();
   const cooked = (await db.prepare("SELECT COALESCE(SUM(cooked_kilos), 0) AS kilos FROM batches b WHERE (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)").get()).kilos;
   const waste = (await db.prepare("SELECT COALESCE(SUM(kilos), 0) AS kilos FROM service_logs s WHERE kind = 'LEFTOVER' AND decision = 'DISCARD' AND (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id)").get()).kilos;
@@ -245,7 +245,7 @@ async function route(req, res) {
       // Conservatively refuse inventory reversal after any later handoff or stock reservation.
       if (original.source_type !== "SERVICE_LOG" && (
         await db.prepare("SELECT 1 FROM custody_receipts WHERE id > ? LIMIT 1").get(original.id) ||
-        await db.prepare("SELECT 1 FROM audit_log WHERE action = 'REQUEST_RESERVED' AND created_at >= ? LIMIT 1").get(original.created_at)
+        await db.prepare("SELECT 1 FROM audit_log WHERE action IN ('REQUEST_RESERVED', 'INVENTORY_ADJUSTED') AND created_at >= ? LIMIT 1").get(original.created_at)
       )) return await json(res, 409, { error: "Later activity may depend on this stock. Record a correction note and ask inventory staff to reconcile it." });
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
@@ -344,7 +344,7 @@ async function route(req, res) {
       const body = req.parsedBody;
       const items = safeItems(body.items);
       for (const item of items) {
-        const stock = await db.prepare("SELECT name FROM stock_items WHERE id = ?").get(item.stockItemId);
+        const stock = await db.prepare("SELECT name FROM stock_items WHERE id = ? AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)").get(item.stockItemId);
         if (!stock || !tracksStock(stock.name)) return await json(res, 400, { error: "A valid tracked stock item is required. Ice and water do not use stock requests." });
       }
       const reference = nextReference("RF");
@@ -408,7 +408,7 @@ async function route(req, res) {
       if (!user) return;
       return await json(res, 200, { purchases: await db.prepare(`
         SELECT p.*, u.name AS prepared_by_name, a.name AS approved_by_name, s.name AS supplier_name,
-          ROUND((p.total_estimate * (1 + ?))::numeric, 2) AS authorization_limit,
+          ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total
         FROM purchase_requests p
         JOIN users u ON u.id = p.prepared_by
@@ -423,7 +423,7 @@ async function route(req, res) {
       return await json(res, 200, { payments: await db.prepare(`
         SELECT p.*, pr.reference AS purchase_reference, u.name AS prepared_by_name,
           a.name AS approved_by_name, r.name AS released_by_name,
-          pr.total_estimate, ROUND((pr.total_estimate * (1 + ?))::numeric, 2) AS authorization_limit,
+          pr.total_estimate, ROUND((pr.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
           ROUND(((SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id))::numeric, 2) AS payment_total
         FROM payments p
         JOIN purchase_requests pr ON pr.id = p.purchase_request_id
@@ -578,6 +578,7 @@ async function route(req, res) {
           let stock = entry.stockItemId > 0
             ? await db.prepare("SELECT id, name, category FROM stock_items WHERE id = ?").get(entry.stockItemId)
             : await db.prepare("SELECT id, name, category FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
+          if (stock && await db.prepare("SELECT 1 FROM inventory_preferences WHERE stock_item_id = ? AND removed = 1").get(stock.id)) throw new Error("A valid active item is required. Restore the removed item in Manage inventory first.");
           if (!stock && entry.stockItemId > 0) throw new Error("A valid stock item is required. Refresh the food list.");
           if (!stock) {
             const added = await db.prepare("INSERT INTO stock_items (name, category) VALUES (?, ?) ").run(entry.name, tracksStock(entry.name) ? (entry.category || RAW_FOOD) : GROCERY);
@@ -663,6 +664,7 @@ async function route(req, res) {
       const freezerKilos = Number(body.freezerKilos || 0);
       if (!stockItemId || ![rawKilos, cookedKilos, freezerKilos].every(Number.isFinite) || rawKilos <= 0 || cookedKilos < 0 || freezerKilos < 0 || freezerKilos > cookedKilos) return await json(res, 400, { error: "Valid raw, cooked and freezer kilos are required. Freezer kilos cannot exceed cooked kilos." });
       const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(stockItemId);
+      if (stock && await db.prepare("SELECT 1 FROM inventory_preferences WHERE stock_item_id = ? AND removed = 1").get(stock.id)) return await json(res, 400, { error: "A valid active stock item is required. Restore this item first." });
       if (stock && !tracksStock(stock.name)) return await json(res, 400, { error: "Ice and water are not stock tracked." });
       if (!stock || stock.on_hand - stock.reserved < rawKilos) return await json(res, 409, { error: "Available stock changed or is insufficient. Refresh availability and adjust raw kilos." });
       const reference = nextReference("BATCH");
@@ -696,7 +698,7 @@ async function route(req, res) {
       if (!user) return;
       const body = req.parsedBody;
       const kilos = Number(body.kilos || 0);
-      if (!Number.isFinite(kilos) || kilos <= 0 || !["DISPLAY", "REFILL", "FREEZER_OUT", "LEFTOVER"].includes(body.kind) || !await db.prepare(`SELECT 1 FROM stock_items WHERE id = ? AND ${trackedSql()}`).get(Number(body.stockItemId)) || !["", "REUSE", "REFREEZE", "DISCARD"].includes(body.decision || "")) return await json(res, 400, { error: "A valid event, dish, decision and positive kilos are required." });
+      if (!Number.isFinite(kilos) || kilos <= 0 || !["DISPLAY", "REFILL", "FREEZER_OUT", "LEFTOVER"].includes(body.kind) || !await db.prepare(`SELECT 1 FROM stock_items WHERE id = ? AND ${trackedSql()} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)`).get(Number(body.stockItemId)) || !["", "REUSE", "REFREEZE", "DISCARD"].includes(body.decision || "")) return await json(res, 400, { error: "A valid event, dish, decision and positive kilos are required." });
       if (body.decision && body.kind !== "LEFTOVER") return await json(res, 400, { error: "Decisions apply only to leftover counts." });
       if (body.decision === "DISCARD" && !String(body.reason || "").trim()) return await json(res, 400, { error: "A discard reason is required." });
       const result = await db.prepare(`
@@ -761,7 +763,7 @@ async function route(req, res) {
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)), 0) AS received,
             COALESCE((SELECT SUM(b.raw_kilos) FROM batches b WHERE b.stock_item_id = s.id AND ${reportDate('b.created_at', days)}
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0) AS consumed
-          FROM stock_items s WHERE ${trackedSql("s.")}
+          FROM stock_items s WHERE ${trackedSql("s.")} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = s.id AND removed = 1)
         )
         SELECT *, CASE WHEN on_hand > 0 THEN ROUND((consumed / on_hand)::numeric, 2) ELSE NULL END AS turnover_ratio
         FROM usage ORDER BY turnover_ratio DESC
@@ -871,7 +873,7 @@ async function route(req, res) {
           ROUND((COALESCE(u.avg_weekly_kilos, 0) * 2)::numeric, 1) AS forecast_next_2_weeks,
           ROUND((GREATEST(0, COALESCE(u.avg_weekly_kilos, 0) * 2 - (s.on_hand - s.reserved) - s.freezer))::numeric, 1) AS suggested_reorder_kilos
         FROM stock_items s LEFT JOIN usage u ON u.stock_item_id = s.id
-        WHERE ${trackedSql("s.")}
+        WHERE ${trackedSql("s.")} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = s.id AND removed = 1)
         ORDER BY forecast_next_2_weeks DESC, s.name
       `).all(days);
       return await json(res, 200, { periodDays: days, forecast });
@@ -950,7 +952,7 @@ async function route(req, res) {
         `).all();
         filename = `waste-report-${new Date().toISOString().slice(0, 10)}.csv`;
       } else if (type === "inventory") {
-        data = await db.prepare(`SELECT name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items WHERE ${trackedSql()} ORDER BY name`).all();
+        data = await listInventory(db);
         filename = `inventory-${new Date().toISOString().slice(0, 10)}.csv`;
       } else if (type === "purchases") {
         data = await db.prepare(`
@@ -1023,8 +1025,17 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  ready.then(() => server.listen(PORT, () => console.log(`Tong Seafood Buffet running at http://localhost:${PORT}`))).catch(async (error) => {
-    console.error(error.message);
+  ready.then(() => new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(PORT, () => {
+      server.removeListener('error', reject);
+      console.log(`Tong Seafood Buffet running at http://localhost:${PORT}`);
+      resolve();
+    });
+  })).catch(async (error) => {
+    console.error(error.code === 'EADDRINUSE'
+      ? `Port ${PORT} is already in use. Stop the existing Tong server with Ctrl+C in its PowerShell window, then run npm start again.`
+      : error.message);
     await db.close();
     process.exitCode = 1;
   });

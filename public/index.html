@@ -154,6 +154,25 @@
         <article class="card table-card stock-overview">
           <div class="section-heading"><h3>Stock on hand</h3><span class="muted">Raw food and grocery</span></div>
           <div id="stock-overview-table"></div>
+          <details id="inventory-management" hidden>
+            <summary>Manage inventory</summary>
+            <p class="muted">Hidden items stay available for operations. Removed items leave active lists; history is retained.</p>
+            <form id="inventory-item-form" class="stack">
+              <input type="hidden" name="id">
+              <div class="form-grid">
+                <label>Item name<input name="name" maxlength="100" required></label>
+                <label>Bucket<select name="category"><option value="raw food">Raw food</option><option value="grocery (food &amp; non-food)">Grocery (food &amp; non-food)</option></select></label>
+                <label>Unit<input name="unit" value="kg" maxlength="20" required></label>
+                <label>Stock on hand<input name="onHand" type="number" min="0" step="any" value="0" required></label>
+                <label>Reorder point<input name="reorderPoint" type="number" min="0" step="any" value="0" required></label>
+                <label>Usual price<input name="usualPrice" type="number" min="0" step="any" value="0" required></label>
+              </div>
+              <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label>
+              <div class="form-actions"><button type="submit" class="primary">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary">Clear form</button></div>
+              <p id="inventory-management-status" role="status" aria-live="polite"></p>
+            </form>
+            <div id="inventory-management-list" class="inventory-management-list"></div>
+          </details>
         </article>
       </section>
       <section class="view" data-panel="reports">

@@ -8,7 +8,9 @@ Waiter stations. The server uses PostgreSQL through the `pg` npm package.
 ```powershell
 npm install
 npm run build
-$env:DATABASE_URL = "postgres://user:password@localhost:5432/tong"
+$pgCredential = Get-Credential -UserName postgres -Message "Enter your PostgreSQL password"
+$pgPassword = [Uri]::EscapeDataString($pgCredential.GetNetworkCredential().Password)
+$env:DATABASE_URL = "postgresql://postgres:${pgPassword}@localhost:5432/tongsbuffet"
 npm start
 ```
 
@@ -28,6 +30,17 @@ Stock is separated into **Raw food** and **Grocery (food & non-food)** buckets.
 Choose a bucket for each delivery item; existing items retain their bucket unless
 you change it while receiving. Existing Seafood, Produce, and Prepared categories
 move to Raw food on startup; other legacy categories move to Grocery.
+
+Manager and Admin (Owner) can open **Overview → Manage inventory** to add or edit
+items, change buckets, show/hide items, and move them up or down within a bucket.
+These preferences are saved in PostgreSQL and shared across stations. Hidden
+items leave the overview display but remain selectable for daily operations.
+Remove takes an item out of active lists without deleting stock history; use
+Restore to bring it back. Ice and water cannot be added as tracked stock.
+
+Quantity adjustments require a reason, cannot go below reserved stock, and create
+inventory ledger and audit entries. Restart the server after updating to create
+the inventory preferences table automatically.
 
 - One task at a time, large touch targets, decimal quantity entry, and visible
   keyboard focus. Use Tab to move between fields and Enter to submit the form.
@@ -171,7 +184,7 @@ Install dependencies, create the target PostgreSQL database, set `DATABASE_URL`,
 and run the importer once:
 
 ```powershell
-$env:DATABASE_URL = "postgres://user:password@localhost:5432/tong"
+# Use the same PowerShell window with DATABASE_URL configured above.
 node scripts/migrate-sqlite-to-postgres.js
 ```
 

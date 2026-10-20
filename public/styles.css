@@ -408,6 +408,10 @@ legend {
 }
 .stock-bucket + .stock-bucket { margin-top:24px }
 .stock-bucket h4 { text-transform:none }
+.inventory-management-list { overflow-x:auto; margin-top:20px }
+.inventory-actions { min-width:260px }
+.inventory-actions button { margin:3px; padding:7px 10px }
+#inventory-management { margin-top:24px }
 .delivery-row small {
   display:block;
   margin-top:4px;

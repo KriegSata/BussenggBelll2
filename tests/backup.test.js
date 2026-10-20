@@ -20,6 +20,7 @@ test('PostgreSQL restart restores a validated snapshot and preserves a safety ba
   try {
     run(`
       await db.prepare('UPDATE stock_items SET on_hand = 123 WHERE id = 1').run();
+      await db.prepare('INSERT INTO inventory_preferences (stock_item_id, visible, sort_order) VALUES (1, 0, 99)').run();
       const first = backup.createBackup('test');
       const second = backup.createBackup('test');
       assert.notEqual(first.name, second.name);
@@ -29,6 +30,7 @@ test('PostgreSQL restart restores a validated snapshot and preserves a safety ba
     `);
     run(`
       assert.equal((await db.prepare('SELECT on_hand FROM stock_items WHERE id = 1').get()).on_hand, 123);
+      assert.deepEqual(await db.prepare('SELECT visible, sort_order FROM inventory_preferences WHERE stock_item_id = 1').get(), { visible: 0, sort_order: 99 });
       const safety = backup.listBackups().find(row => row.name.startsWith('tong-backup-pre-restore-'));
       assert.ok(safety);
       assert.throws(() => backup.stageRestoreBackup('../tong.db'), /valid PostgreSQL backup/);

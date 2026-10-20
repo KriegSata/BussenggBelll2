@@ -16,11 +16,12 @@ async function changeInventory(db, body, user, audit, now) {
   if (action !== 'add' && !item) throw new Error('A valid inventory item is required.');
   if (action === 'add' || action === 'edit') {
     const name = String(body.name || '').trim().replace(/\s+/g, ' ');
-    const unit = String(body.unit || 'kg').trim();
+    const unit = String(body.unit || item?.unit || 'kg').trim();
     const onHand = Number(body.onHand), reorderPoint = Number(body.reorderPoint), usualPrice = Number(body.usualPrice);
     if (!name || name.length > 100 || !tracksStock(name) || !buckets.includes(body.category) || !unit || unit.length > 20 ||
         ![onHand, reorderPoint, usualPrice].every(value => Number.isFinite(value) && value >= 0)) throw new Error('A valid name, bucket, unit and nonnegative quantities are required. Ice and water are not stock tracked.');
     if (item && onHand < item.reserved) throw new Error('Stock cannot be lower than the reserved quantity.');
+    if (item && body.expectedOnHand !== undefined && Number(body.expectedOnHand) !== item.onHand) throw new Error('Stock changed since you opened this item. Refresh inventory before editing.');
     const duplicate = await db.prepare('SELECT id FROM stock_items WHERE lower(name) = lower(?) AND id <> ?').get(name, item?.id || 0);
     if (duplicate) throw new Error('A unique item name is required. Restore an existing removed item instead.');
     const delta = onHand - (item?.onHand || 0);
@@ -34,7 +35,10 @@ async function changeInventory(db, body, user, audit, now) {
     } else {
       await db.prepare('UPDATE stock_items SET name = ?, category = ?, unit = ?, on_hand = ?, reorder_point = ?, usual_price = ? WHERE id = ?').run(name, body.category, unit, onHand, reorderPoint, usualPrice, item.id);
     }
-    if (delta !== 0) await db.prepare("INSERT INTO inventory_ledger (stock_item_id,action,kilos,reference,actor_id,created_at) VALUES (?, 'MANUAL_ADJUSTMENT', ?, ?, ?, ?)").run(item.id, delta, `INVENTORY-${item.id}`, user.id, now());
+    if (delta !== 0) {
+      await db.prepare("INSERT INTO inventory_ledger (stock_item_id,action,kilos,reference,actor_id,created_at) VALUES (?, 'MANUAL_ADJUSTMENT', ?, ?, ?, ?)").run(item.id, delta, `INVENTORY-${item.id}`, user.id, now());
+      await audit(user, 'INVENTORY_ADJUSTED', 'stock_item', item.id, { delta, onHand, reason });
+    }
     await audit(user, `INVENTORY_${action.toUpperCase()}`, 'stock_item', item.id, { before: action === 'edit' ? items.find(row => row.id === item.id) : null, name, category: body.category, unit, onHand, reorderPoint, usualPrice, reason });
   } else if (['show', 'hide', 'remove', 'restore'].includes(action)) {
     const column = ['show', 'hide'].includes(action) ? 'visible' : 'removed';
