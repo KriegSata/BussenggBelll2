@@ -5,6 +5,8 @@ const crypto = require("node:crypto");
 const { db, now, ready } = require("./db");
 const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/backup");
 
+const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inventory");
+
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
 const staticRoot = fs.existsSync(path.join(root, "dist")) ? path.join(root, "dist") : path.join(root, "public");
@@ -172,10 +174,11 @@ function notifyTelegram(type, message) {
 
 async function listBootstrap() {
   return {
+    buckets,
     users: await db.prepare("SELECT id, name, role, station FROM users ORDER BY CASE role WHEN 'OWNER' THEN 1 WHEN 'MANAGER' THEN 2 WHEN 'ACCOUNTANT' THEN 3 WHEN 'KITCHEN' THEN 4 ELSE 5 END").all(),
     settings: Object.fromEntries((await db.prepare("SELECT key, value FROM settings").all()).map((row) => [row.key, row.value])),
     suppliers: await db.prepare(`SELECT id, name, source_type AS "sourceType" FROM suppliers WHERE active = 1 ORDER BY name`).all(),
-    items: await db.prepare(`SELECT id, name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items ORDER BY name`).all()
+    items: await db.prepare(`SELECT id, name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items WHERE ${trackedSql()} ORDER BY name`).all()
   };
 }
 
@@ -185,7 +188,7 @@ async function dashboard() {
       COALESCE(SUM(on_hand), 0) AS "onHand",
       COALESCE(SUM(reserved), 0) AS reserved,
       COALESCE(SUM(freezer), 0) AS freezer
-    FROM stock_items
+    FROM stock_items WHERE ${trackedSql()}
   `).get();
   const cooked = (await db.prepare("SELECT COALESCE(SUM(cooked_kilos), 0) AS kilos FROM batches b WHERE (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)").get()).kilos;
   const waste = (await db.prepare("SELECT COALESCE(SUM(kilos), 0) AS kilos FROM service_logs s WHERE kind = 'LEFTOVER' AND decision = 'DISCARD' AND (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id)").get()).kilos;
@@ -248,6 +251,7 @@ async function route(req, res) {
         if (original.source_type === "DELIVERY") {
           for (const item of items) {
             const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
+            if (!tracksStock(stock.name)) continue;
             if (stock.on_hand - stock.reserved < item.acceptedKilos) throw new Error("Available stock is insufficient for reversal.");
             await db.prepare("UPDATE stock_items SET on_hand = on_hand - ? WHERE id = ?").run(item.acceptedKilos, item.stockItemId);
             await db.prepare("INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at) VALUES (?, 'RECEIPT_REVERSED', ?, ?, ?, ?)").run(item.stockItemId, -item.acceptedKilos, original.source_reference, user.id, now());
@@ -258,6 +262,7 @@ async function route(req, res) {
         if (original.source_type === "BATCH") {
           for (const item of items) {
             const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
+            if (!tracksStock(stock.name)) continue;
             if (stock.freezer < item.freezerKilos) throw new Error("Freezer stock is insufficient for reversal.");
             await db.prepare("UPDATE stock_items SET on_hand = on_hand + ?, freezer = freezer - ? WHERE id = ?").run(item.rawKilos, item.freezerKilos, item.stockItemId);
           }
@@ -322,6 +327,10 @@ async function route(req, res) {
       if (!user) return;
       const body = req.parsedBody;
       const items = safeItems(body.items);
+      for (const item of items) {
+        const stock = await db.prepare("SELECT name FROM stock_items WHERE id = ?").get(item.stockItemId);
+        if (!stock || !tracksStock(stock.name)) return await json(res, 400, { error: "A valid tracked stock item is required. Ice and water do not use stock requests." });
+      }
       const reference = nextReference("RF");
       const createdAt = now();
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
@@ -512,6 +521,7 @@ async function route(req, res) {
         try {
           for (const item of items) {
             const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stock_item_id);
+            if (!tracksStock(stock.name)) continue;
             const available = stock.on_hand - stock.reserved;
             const reserved = Math.min(available, item.kilos);
             if (reserved > 0) await db.prepare("UPDATE stock_items SET reserved = reserved + ? WHERE id = ?").run(reserved, stock.id);
@@ -538,12 +548,14 @@ async function route(req, res) {
       if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one food item is required." });
       const entries = body.items.map((entry) => ({
         stockItemId: Number(entry.stockItemId),
+        category: entry.category,
         name: typeof entry.name === "string" ? entry.name.trim().replace(/\s+/g, " ") : "",
         kilos: Number(entry.kilos),
         acceptedKilos: Number(entry.acceptedKilos ?? entry.kilos),
         rejectedKilos: Number(entry.rejectedKilos ?? 0)
       }));
       if (!entries.every((item) => (Number.isInteger(item.stockItemId) && item.stockItemId > 0 || item.name.length > 0 && item.name.length <= 100) && [item.kilos, item.acceptedKilos, item.rejectedKilos].every(Number.isFinite) && item.kilos > 0 && item.acceptedKilos >= 0 && item.rejectedKilos >= 0 && item.acceptedKilos + item.rejectedKilos <= item.kilos)) return await json(res, 400, { error: "A valid food and positive ordered kilos are required; accepted and rejected totals cannot exceed ordered kilos." });
+      if (entries.some(item => item.category !== undefined && !buckets.includes(item.category))) return await json(res, 400, { error: "A valid inventory bucket is required." });
       const reference = nextReference("DR");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
@@ -551,13 +563,17 @@ async function route(req, res) {
         const items = [];
         for (const entry of entries) {
           let stock = entry.stockItemId > 0
-            ? await db.prepare("SELECT id, name FROM stock_items WHERE id = ?").get(entry.stockItemId)
-            : await db.prepare("SELECT id, name FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
+            ? await db.prepare("SELECT id, name, category FROM stock_items WHERE id = ?").get(entry.stockItemId)
+            : await db.prepare("SELECT id, name, category FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
           if (!stock && entry.stockItemId > 0) throw new Error("A valid stock item is required. Refresh the food list.");
           if (!stock) {
-            const added = await db.prepare("INSERT INTO stock_items (name, category) VALUES (?, 'Other')").run(entry.name);
+            const added = await db.prepare("INSERT INTO stock_items (name, category) VALUES (?, ?) ").run(entry.name, tracksStock(entry.name) ? (entry.category || RAW_FOOD) : GROCERY);
             stock = { id: Number(added.lastInsertRowid), name: entry.name };
             await audit(user, "FOOD_ADDED", "stock_item", stock.id, { name: stock.name });
+          }
+          if (entry.category !== undefined || !tracksStock(stock.name)) {
+            stock.category = tracksStock(stock.name) ? entry.category : GROCERY;
+            await db.prepare("UPDATE stock_items SET category = ? WHERE id = ?").run(stock.category, stock.id);
           }
           if (seen.has(stock.id)) throw new Error("A valid delivery must list each food once. Combine duplicate rows.");
           seen.add(stock.id);
@@ -574,7 +590,7 @@ async function route(req, res) {
         for (const item of items) {
           const condition = item.rejectedKilos > 0 ? "PARTIAL / REJECTED" : "ACCEPTED";
           await addItem.run(delivery.lastInsertRowid, item.stockItemId, item.kilos, item.acceptedKilos, item.rejectedKilos, condition);
-          if (item.acceptedKilos > 0) {
+          if (item.acceptedKilos > 0 && tracksStock(item.name)) {
             await db.prepare("UPDATE stock_items SET on_hand = on_hand + ? WHERE id = ?").run(item.acceptedKilos, item.stockItemId);
             await db.prepare(`
               INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at)
@@ -634,6 +650,7 @@ async function route(req, res) {
       const freezerKilos = Number(body.freezerKilos || 0);
       if (!stockItemId || ![rawKilos, cookedKilos, freezerKilos].every(Number.isFinite) || rawKilos <= 0 || cookedKilos < 0 || freezerKilos < 0 || freezerKilos > cookedKilos) return await json(res, 400, { error: "Valid raw, cooked and freezer kilos are required. Freezer kilos cannot exceed cooked kilos." });
       const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(stockItemId);
+      if (stock && !tracksStock(stock.name)) return await json(res, 400, { error: "Ice and water are not stock tracked." });
       if (!stock || stock.on_hand - stock.reserved < rawKilos) return await json(res, 409, { error: "Available stock changed or is insufficient. Refresh availability and adjust raw kilos." });
       const reference = nextReference("BATCH");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
@@ -666,7 +683,7 @@ async function route(req, res) {
       if (!user) return;
       const body = req.parsedBody;
       const kilos = Number(body.kilos || 0);
-      if (!Number.isFinite(kilos) || kilos <= 0 || !["DISPLAY", "REFILL", "FREEZER_OUT", "LEFTOVER"].includes(body.kind) || !await db.prepare("SELECT 1 FROM stock_items WHERE id = ?").get(Number(body.stockItemId)) || !["", "REUSE", "REFREEZE", "DISCARD"].includes(body.decision || "")) return await json(res, 400, { error: "A valid event, dish, decision and positive kilos are required." });
+      if (!Number.isFinite(kilos) || kilos <= 0 || !["DISPLAY", "REFILL", "FREEZER_OUT", "LEFTOVER"].includes(body.kind) || !await db.prepare(`SELECT 1 FROM stock_items WHERE id = ? AND ${trackedSql()}`).get(Number(body.stockItemId)) || !["", "REUSE", "REFREEZE", "DISCARD"].includes(body.decision || "")) return await json(res, 400, { error: "A valid event, dish, decision and positive kilos are required." });
       if (body.decision && body.kind !== "LEFTOVER") return await json(res, 400, { error: "Decisions apply only to leftover counts." });
       if (body.decision === "DISCARD" && !String(body.reason || "").trim()) return await json(res, 400, { error: "A discard reason is required." });
       const result = await db.prepare(`
@@ -731,7 +748,7 @@ async function route(req, res) {
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)), 0) AS received,
             COALESCE((SELECT SUM(b.raw_kilos) FROM batches b WHERE b.stock_item_id = s.id AND ${reportDate('b.created_at', days)}
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0) AS consumed
-          FROM stock_items s
+          FROM stock_items s WHERE ${trackedSql("s.")}
         )
         SELECT *, CASE WHEN on_hand > 0 THEN ROUND((consumed / on_hand)::numeric, 2) ELSE NULL END AS turnover_ratio
         FROM usage ORDER BY turnover_ratio DESC
@@ -841,6 +858,7 @@ async function route(req, res) {
           ROUND((COALESCE(u.avg_weekly_kilos, 0) * 2)::numeric, 1) AS forecast_next_2_weeks,
           ROUND((GREATEST(0, COALESCE(u.avg_weekly_kilos, 0) * 2 - (s.on_hand - s.reserved) - s.freezer))::numeric, 1) AS suggested_reorder_kilos
         FROM stock_items s LEFT JOIN usage u ON u.stock_item_id = s.id
+        WHERE ${trackedSql("s.")}
         ORDER BY forecast_next_2_weeks DESC, s.name
       `).all(days);
       return await json(res, 200, { periodDays: days, forecast });
@@ -919,7 +937,7 @@ async function route(req, res) {
         `).all();
         filename = `waste-report-${new Date().toISOString().slice(0, 10)}.csv`;
       } else if (type === "inventory") {
-        data = await db.prepare(`SELECT name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items ORDER BY name`).all();
+        data = await db.prepare(`SELECT name, category, on_hand AS "onHand", reserved, freezer, reorder_point AS "reorderPoint", usual_price AS "usualPrice" FROM stock_items WHERE ${trackedSql()} ORDER BY name`).all();
         filename = `inventory-${new Date().toISOString().slice(0, 10)}.csv`;
       } else if (type === "purchases") {
         data = await db.prepare(`

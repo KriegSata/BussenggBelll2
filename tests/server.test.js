@@ -42,6 +42,45 @@ test("health endpoint responds", async () => {
   assert.equal(body.ok, true);
 });
 
+test('inventory uses two buckets and receiving preserves the selected bucket', async () => {
+  const bootstrap = (await request('/api/bootstrap')).body;
+  assert.deepEqual(bootstrap.buckets, ['raw food', 'grocery (food & non-food)']);
+  assert.ok(bootstrap.items.every(item => bootstrap.buckets.includes(item.category)));
+  const created = await request('/api/deliveries', { method: 'POST', body: JSON.stringify({ items: [
+    { name: 'Dishwashing soap', category: 'grocery (food & non-food)', kilos: 2 },
+    { name: 'Fresh crab', category: 'raw food', kilos: 3 }
+  ] }) });
+  assert.equal(created.response.status, 201);
+  const items = (await request('/api/inventory')).body.items;
+  assert.equal(items.find(item => item.name === 'Dishwashing soap').category, 'grocery (food & non-food)');
+  assert.equal(items.find(item => item.name === 'Fresh crab').category, 'raw food');
+  const invalid = await request('/api/deliveries', { method: 'POST', body: JSON.stringify({ items: [{ name: 'Invalid bucket', category: 'Other', kilos: 1 }] }) });
+  assert.equal(invalid.response.status, 400);
+});
+
+test('ice and water keep delivery history without stock balances, ledger movements or forecasts', async () => {
+  const ice = await db.prepare("INSERT INTO stock_items (name, category, on_hand, reserved, freezer) VALUES ('Ice', 'grocery (food & non-food)', 40, 2, 1)").run();
+  const before = (await request('/api/dashboard')).body.onHand;
+  const created = await request('/api/deliveries', { method: 'POST', body: JSON.stringify({ items: [{ name: '  ICE  ', kilos: 5 }, { name: 'Water', kilos: 10 }] }) });
+  assert.equal(created.response.status, 201);
+  assert.equal(created.body.receipt.items_json.includes('Water'), true);
+  assert.equal((await db.prepare('SELECT on_hand FROM stock_items WHERE id = ?').get(ice.id)).on_hand, 40);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM inventory_ledger WHERE reference = ?").get(created.body.delivery.reference)).count, 0);
+  assert.equal((await request('/api/dashboard')).body.onHand, before);
+  for (const endpoint of ['/api/inventory', '/api/bootstrap']) {
+    assert.ok((await request(endpoint)).body.items.every(item => !['Ice', 'Water'].includes(item.name)));
+  }
+  assert.ok((await request('/api/reports/inventory-turnover')).body.turnover.every(item => !['Ice', 'Water'].includes(item.name)));
+  assert.ok((await request('/api/reports/forecast')).body.forecast.every(item => !['Ice', 'Water'].includes(item.name)));
+  const csv = await (await fetch(`${baseUrl}/api/reports/export?type=inventory`)).text();
+  assert.ok(!csv.includes('Ice,') && !csv.includes('Water,'));
+  assert.equal((await request('/api/requests', { method: 'POST', body: JSON.stringify({ items: [{ stockItemId: ice.id, kilos: 1 }] }) })).response.status, 400);
+  assert.equal((await request('/api/batches', { method: 'POST', body: JSON.stringify({ stockItemId: ice.id, rawKilos: 1, cookedKilos: 1 }) })).response.status, 400);
+  assert.equal((await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ stockItemId: ice.id, kind: 'REFILL', kilos: 1 }) })).response.status, 400);
+  assert.equal((await request(`/api/custody/${created.body.receipt.id}/undo`, { method: 'POST' })).response.status, 200);
+  assert.equal((await db.prepare('SELECT on_hand FROM stock_items WHERE id = ?').get(ice.id)).on_hand, 40);
+});
+
 test("bootstrap provides all station users and inventory", async () => {
   const { response, body } = await request("/api/bootstrap");
   assert.equal(response.status, 200);
@@ -50,7 +89,7 @@ test("bootstrap provides all station users and inventory", async () => {
 });
 
 test("delivery creates immutable acknowledgement receipt and accepted stock", async () => {
-  const before = (await request("/api/inventory")).body.items.find((item) => item.name === "Ice").onHand;
+  const before = (await request("/api/inventory")).body.items.find((item) => item.name === "Rice").onHand;
   const delivery = await request("/api/deliveries", {
     method: "POST",
     headers: { "x-user-id": "accountant-1" },
@@ -59,7 +98,7 @@ test("delivery creates immutable acknowledgement receipt and accepted stock", as
   assert.equal(delivery.response.status, 201);
   assert.equal(delivery.body.receipt.action, "DELIVERY_RECEIVED");
   assert.equal(delivery.body.receipt.actor_id, "accountant-1");
-  const after = (await request("/api/inventory")).body.items.find((item) => item.name === "Ice").onHand;
+  const after = (await request("/api/inventory")).body.items.find((item) => item.name === "Rice").onHand;
   assert.equal(after, before + 4);
   const custody = await request(`/api/custody?sourceReference=${encodeURIComponent(delivery.body.delivery.reference)}`);
   assert.equal(custody.body.receipts.length, 1);
@@ -235,7 +274,7 @@ test("delivery accepts typed food names, reuses existing names, and retries with
   const inventory = (await request('/api/inventory')).body.items;
   const squid = inventory.find((item) => item.name === 'Fresh Squid');
   assert.equal(squid.onHand, 3);
-  assert.equal(squid.category, 'Other');
+  assert.equal(squid.category, 'raw food');
   assert.equal(inventory.find((item) => item.id === 1).onHand, before + 2);
   const replay = await request('/api/deliveries', options);
   assert.equal(replay.body.receipt.id, created.body.receipt.id);

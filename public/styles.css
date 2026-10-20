@@ -396,7 +396,7 @@ legend {
 }
 .delivery-row {
   display:grid;
-  grid-template-columns:minmax(0,1fr) 130px auto;
+  grid-template-columns:minmax(0,1fr) minmax(160px,1fr) 100px auto;
   align-items:end;
   gap:16px;
   padding:12px 0;
@@ -406,6 +406,8 @@ legend {
   margin:0;
   min-width:0
 }
+.stock-bucket + .stock-bucket { margin-top:24px }
+.stock-bucket h4 { text-transform:none }
 .delivery-row small {
   display:block;
   margin-top:4px;

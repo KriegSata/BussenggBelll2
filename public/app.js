@@ -46,10 +46,10 @@ function fieldValues(form) {
   return values;
 }
 function deliveryRows() {
-  return $$('#delivery-items .delivery-row').map((row) => ({ name: $('.delivery-food', row).value, kilos: $('.accepted-kilos', row).value }));
+  return $$('#delivery-items .delivery-row').map((row) => ({ name: $('.delivery-food', row).value, kilos: $('.accepted-kilos', row).value, category: $('.delivery-bucket', row).value }));
 }
 function renderDeliveryRows(rows = [{}]) {
-  $('#delivery-items').innerHTML = rows.map((row, index) => `<div class="delivery-row"><label>Food<input class="delivery-food" list="food-options" maxlength="100" required placeholder="Choose or type food" value="${escapeHTML(row.name || '')}" aria-label="Food ${index + 1}"></label><label>Accepted kg<input class="accepted-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Kilos" value="${escapeHTML(row.kilos || '')}" aria-label="Accepted kilos for food ${index + 1}"></label><button type="button" class="text-button remove-delivery-item" aria-label="Remove food ${index + 1}">Remove</button></div>`).join('');
+  $('#delivery-items').innerHTML = rows.map((row, index) => `<div class="delivery-row"><label>Item<input class="delivery-food" list="food-options" maxlength="100" required placeholder="Choose or type item" value="${escapeHTML(row.name || '')}" aria-label="Food ${index + 1}"></label><label>Bucket<select class="delivery-bucket" aria-label="Bucket for item ${index + 1}">${['raw food', 'grocery (food & non-food)'].map(bucket => `<option value="${escapeHTML(bucket)}" ${(row.category || state.bootstrap?.items.find(item => item.name.toLowerCase() === (row.name || '').trim().toLowerCase())?.category || 'raw food') === bucket ? 'selected' : ''}>${escapeHTML(bucket)}</option>`).join('')}</select></label><label>Accepted kg<input class="accepted-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Kilos" value="${escapeHTML(row.kilos || '')}" aria-label="Accepted kilos for food ${index + 1}"></label><button type="button" class="text-button remove-delivery-item" aria-label="Remove food ${index + 1}">Remove</button></div>`).join('');
 }
 function populateStockOptions() {
   const options = '<option value="" disabled selected>Choose a dish</option>' + state.bootstrap.items.map((item) => `<option value="${item.id}">${escapeHTML(item.name)}</option>`).join('');
@@ -92,11 +92,14 @@ function availableHints() {
 }
 function renderStockOverview() {
   const items = state.bootstrap?.items || [];
-  $('#stock-overview-table').innerHTML = items.length ? `<table><thead><tr><th>Stock item</th><th>Category</th><th>Available raw</th><th>Reserved</th><th>Status</th></tr></thead><tbody>${items.map((item) => {
-    const available = Number(item.onHand || 0) - Number(item.reserved || 0);
-    const low = available <= Number(item.reorderPoint || 0);
-    return `<tr class="${low ? 'stock-low' : ''}"><td><strong>${escapeHTML(item.name)}</strong></td><td>${escapeHTML(item.category || '—')}</td><td>${kg(available)}</td><td>${kg(item.reserved)}</td><td><span class="stock-status ${low ? 'stock-status-low' : 'stock-status-ok'}">${low ? 'Reorder soon' : 'Available'}</span></td></tr>`;
-  }).join('')}</tbody></table>` : '<p class="muted">No stock items found.</p>';
+  $('#stock-overview-table').innerHTML = ['raw food', 'grocery (food & non-food)'].map(bucket => {
+    const rows = items.filter(item => item.category === bucket);
+    return '<section class="stock-bucket"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4>' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>Available</th><th>Reserved</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
+      const available = Number(item.onHand || 0) - Number(item.reserved || 0);
+      const low = available <= Number(item.reorderPoint || 0);
+      return '<tr class="' + (low ? 'stock-low' : '') + '"><td><strong>' + escapeHTML(item.name) + '</strong></td><td>' + kg(available) + '</td><td>' + kg(item.reserved) + '</td><td><span class="stock-status ' + (low ? 'stock-status-low' : 'stock-status-ok') + '">' + (low ? 'Reorder soon' : 'Available') + '</span></td></tr>';
+    }).join('') + '</tbody></table>' : '<p class="muted">No stock items in this bucket.</p>') + '</section>';
+  }).join('');
 }
 function updateSummary(task) {
   availableHints();
@@ -163,7 +166,7 @@ function payload(task) {
       if (names.has(normalized)) throw new Error(`Combine ${name} into one row to avoid counting it twice.`);
       names.add(normalized);
       const stock = state.bootstrap.items.find((item) => item.name.toLocaleLowerCase() === normalized);
-      return { ...(stock ? { stockItemId: stock.id } : { name }), kilos: Number(row.kilos), acceptedKilos: Number(row.kilos), rejectedKilos: 0 };
+      return { ...(stock ? { stockItemId: stock.id } : { name }), category: row.category, kilos: Number(row.kilos), acceptedKilos: Number(row.kilos), rejectedKilos: 0 };
     });
     if (!items.length) throw new Error('Enter accepted kilos for at least one item.');
     return { path: '/api/deliveries', body: { supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
@@ -672,6 +675,14 @@ $('#add-delivery-item').addEventListener('click', () => {
   saveDraft($('#delivery-form'), 'delivery');
   updateSummary('delivery');
   $$('#delivery-items .delivery-food').at(-1).focus();
+});
+$('#delivery-items').addEventListener('input', event => {
+  if (!event.target.matches('.delivery-food')) return;
+  const name = event.target.value.trim().replace(/\s+/g, ' ').toLowerCase();
+  const item = state.bootstrap.items.find(item => item.name.toLowerCase() === name);
+  const bucket = $('.delivery-bucket', event.target.closest('.delivery-row'));
+  if (item) bucket.value = item.category;
+  else if (['ice', 'water', 'ice cubes', 'cube ice', 'tube ice', 'drinking water', 'bottled water', 'purified water', 'mineral water'].includes(name)) bucket.value = 'grocery (food & non-food)';
 });
 $('#delivery-items').addEventListener('click', (event) => {
   const button = event.target.closest('.remove-delivery-item');
