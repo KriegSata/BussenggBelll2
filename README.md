@@ -40,8 +40,9 @@ Choose a bucket for each delivery item; existing items retain their bucket unles
 you change it while receiving. Existing Seafood, Produce, and Prepared categories
 move to Raw food on startup; other legacy categories move to Grocery.
 
-Manager and Admin (Owner) can open **Overview → Manage inventory** to add or edit
-items, change buckets, show/hide items, and move them up or down within a bucket.
+Manager and Admin (Owner) can open **Manage inventory** beside **Refresh stock** to add or edit
+items, change buckets, use the eye icon to show/hide items, and drag the grip to
+reorder within a bucket. Focus the grip and use Up/Down arrows for keyboard ordering.
 These preferences are saved in PostgreSQL and shared across stations. Hidden
 items leave the overview display but remain selectable for daily operations.
 Remove takes an item out of active lists without deleting stock history; use

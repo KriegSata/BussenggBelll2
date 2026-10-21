@@ -408,8 +408,14 @@ legend {
 }
 .stock-bucket + .stock-bucket { margin-top:24px }
 .stock-bucket h4 { text-transform:none }
-.inventory-management-list { overflow-x:auto; margin-top:20px }
-.inventory-actions { min-width:260px }
+.inventory-management-list { overflow-x:auto; margin:20px 0 28px }
+.inventory-actions { min-width:180px }
+.inventory-actions svg { vertical-align:middle }
+.inventory-drag { cursor:grab; touch-action:none; user-select:none }
+.inventory-drag:active { cursor:grabbing }
+.inventory-dragging { opacity:.5 }
+.inventory-drop-before td { border-top:3px solid #0f766e }
+.inventory-drop-after td { border-bottom:3px solid #0f766e }
 .inventory-actions button { margin:3px; padding:7px 10px }
 #inventory-management { margin-top:24px }
 .delivery-row small {

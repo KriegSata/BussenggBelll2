@@ -52,12 +52,19 @@ async function changeInventory(db, body, user, audit, now) {
     const value = ['show', 'remove'].includes(action) ? 1 : 0;
     await db.prepare(`INSERT INTO inventory_preferences (stock_item_id, ${column}, sort_order) VALUES (?,?,?) ON CONFLICT (stock_item_id) DO UPDATE SET ${column} = EXCLUDED.${column}`).run(item.id, value, item.sortOrder);
     await audit(user, `INVENTORY_${action.toUpperCase()}`, 'stock_item', item.id, { name: item.name });
-  } else if (action === 'up' || action === 'down') {
+  } else if (['up', 'down', 'move'].includes(action)) {
     const ordered = items.filter(row => !row.removed && row.category === item.category);
     const index = ordered.findIndex(row => row.id === item.id);
-    const destination = index + (action === 'up' ? -1 : 1);
-    if (index < 0 || destination < 0 || destination >= ordered.length) throw new Error('A valid move within the bucket is required.');
-    [ordered[index], ordered[destination]] = [ordered[destination], ordered[index]];
+    if (action === 'move') {
+      const target = ordered.find(row => row.id === Number(body.targetId));
+      if (index < 0 || !target || target.id === item.id || !['before', 'after'].includes(body.position)) throw new Error('A valid move within the bucket is required.');
+      ordered.splice(index, 1);
+      ordered.splice(ordered.indexOf(target) + (body.position === 'after' ? 1 : 0), 0, item);
+    } else {
+      const destination = index + (action === 'up' ? -1 : 1);
+      if (index < 0 || destination < 0 || destination >= ordered.length) throw new Error('A valid move within the bucket is required.');
+      [ordered[index], ordered[destination]] = [ordered[destination], ordered[index]];
+    }
     for (let i = 0; i < ordered.length; i++) await db.prepare('INSERT INTO inventory_preferences (stock_item_id,sort_order) VALUES (?,?) ON CONFLICT (stock_item_id) DO UPDATE SET sort_order = EXCLUDED.sort_order').run(ordered[i].id, i + 1);
     await audit(user, 'INVENTORY_REORDERED', 'stock_item', item.id, { direction: action, ids: ordered.map(row => row.id) });
   } else throw new Error('A valid inventory action is required.');

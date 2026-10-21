@@ -84,13 +84,13 @@ function overviewHarness() {
 test('an older server missing inventory management still renders overview and gives a restart instruction', async () => {
   const ui = overviewHarness();
   await ui.context.loadOverview();
+  await ui.context.loadInventoryManager();
   assert.equal(ui.refreshed(), true);
   assert.match(ui.node('#metrics').innerHTML, /18 kg/);
   assert.match(ui.node('#inventory-management-status').textContent, /Restart the app server/);
   assert.equal(ui.node('#inventory-item-form button[type="submit"]').disabled, true);
-  assert.equal(ui.node('#inventory-management').open, true);
   ui.setError(null);
-  await ui.context.loadOverview();
+  await ui.context.loadInventoryManager();
   assert.equal(ui.node('#inventory-item-form button[type="submit"]').disabled, false);
   assert.equal(ui.node('#inventory-management-status').textContent, '');
 });
@@ -99,28 +99,34 @@ test('management connection failures do not hide stock totals or enable unsaved 
   const ui = overviewHarness();
   ui.setError(Object.assign(new Error('Connection interrupted.'), { uncertain: true }));
   await ui.context.loadOverview();
+  await ui.context.loadInventoryManager();
   assert.match(ui.node('#metrics').innerHTML, /18 kg/);
-  assert.match(ui.node('#inventory-management-status').textContent, /Reopen Overview to retry/);
+  assert.match(ui.node('#inventory-management-status').textContent, /Reopen Manage inventory to retry/);
   assert.equal(ui.node('#inventory-item-form button[type="submit"]').disabled, true);
 });
 
-test('Manage inventory shortcut opens and focuses the editor for supervisors only', async () => {
+test('Manage inventory shortcut opens the separate inventory page for supervisors only', async () => {
   const code = source.slice(source.indexOf("$('#manage-inventory').addEventListener"), source.indexOf("$('#refresh-stock').addEventListener"));
   for (const role of ['OWNER', 'MANAGER', 'KITCHEN', 'WAITER', 'ACCOUNTANT']) {
-    let click, focused = false, scrolled = false;
-    const management = { open: false, scrollIntoView() { scrolled = true; } };
+    let click;
     const calls = [];
     vm.runInNewContext(code, {
       state: { user: { id: role, role }, busy: false }, oversightRoles: ['OWNER', 'MANAGER'],
-      $: selector => selector === '#manage-inventory' ? { addEventListener(_, handler) { click = handler; } } : selector === 'summary' ? { focus() { focused = true; } } : management,
+      $: () => ({ addEventListener(_, handler) { click = handler; } }),
       setTask: async (...args) => calls.push(args)
     });
     await click();
     const allowed = ['OWNER', 'MANAGER'].includes(role);
-    assert.equal(management.open, allowed);
-    assert.equal(focused, allowed);
-    assert.equal(scrolled, allowed);
     assert.equal(calls.length, allowed ? 1 : 0);
-    if (allowed) assert.deepEqual(calls[0], ['overview', false]);
+    if (allowed) assert.deepEqual(calls[0], ['inventory']);
   }
+});
+
+test('inventory editor is on its own page and absent from Overview', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const overview = html.slice(html.indexOf('data-panel="overview"'), html.indexOf('data-panel="inventory"'));
+  assert.ok(!overview.includes('id="inventory-item-form"'));
+  const inventory = html.slice(html.indexOf('data-panel="inventory"'), html.indexOf('data-panel="dishes"'));
+  assert.ok(inventory.includes('id="inventory-item-form"'));
+  assert.ok(inventory.includes('Back to overview'));
 });

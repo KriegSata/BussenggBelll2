@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups' };
 const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -198,8 +198,7 @@ async function loadInventoryManager() {
     $('#inventory-management-list').innerHTML = '';
     $('#inventory-management-status').textContent = error.status === 404
       ? 'Restart the app server (Ctrl+C, then npm start) to enable inventory management. Your stock overview remains available.'
-      : `Inventory management could not load. Reopen Overview to retry. ${error.message}`;
-    $('#inventory-management').open = true;
+      : `Inventory management could not load. Reopen Manage inventory to retry. ${error.message}`;
     lockInventoryManager();
     return;
   }
@@ -207,15 +206,14 @@ async function loadInventoryManager() {
   if (!inventoryManagementAvailable) $('#inventory-management-status').textContent = '';
   inventoryManagementAvailable = true;
   managedInventory = items;
-  const button = (item, action, label, disabled = false) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" ${disabled ? 'data-boundary="true" disabled' : ''} aria-label="${escapeHTML(label + ' ' + item.name)}">${label}</button>`;
-  $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr><th>Item</th><th>Bucket</th><th>Display</th><th>Actions</th></tr></thead><tbody>' + items.map(item => {
-    const siblings = items.filter(row => !row.removed && row.category === item.category);
-    const index = siblings.findIndex(row => row.id === item.id);
-    const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show') + button(item, 'up', 'Move up', index === 0) + button(item, 'down', 'Move down', index === siblings.length - 1) + button(item, 'remove', 'Remove');
-    return `<tr><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.category)}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
+  const button = (item, action, label, content = label) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" title="${escapeHTML(label)}" aria-label="${escapeHTML(label + ' ' + item.name)}">${content}</button>`;
+  const eye = visible => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${visible ? '' : '<path d="m3 3 18 18"/>'}</svg>`;
+  $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr><th>Order</th><th>Item</th><th>Bucket</th><th>Display</th><th>Actions</th></tr></thead><tbody>' + items.map(item => {
+    const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show', eye(item.visible)) + button(item, 'remove', 'Remove');
+    const handle = item.removed ? '' : `<button type="button" class="inventory-drag secondary" data-inventory-drag="${item.id}" aria-label="Reorder ${escapeHTML(item.name)}. Drag or use Up and Down arrow keys." title="Drag to reorder within this bucket">⠿</button>`;
+    return `<tr data-inventory-row="${item.id}"><td>${handle}</td><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.category)}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
   }).join('') + '</tbody></table>' : '<p class="muted">Add your first inventory item above.</p>';
   lockInventoryManager();
-  $$('[data-boundary]', $('#inventory-management-list')).forEach(button => { button.disabled = true; });
 }
 async function saveInventoryChange(body) {
   if (!inventoryManagementAvailable || state.busy || !oversightRoles.includes(state.user.role)) return;
@@ -236,12 +234,11 @@ async function saveInventoryChange(body) {
     await loadInventoryManager();
   } catch (error) {
     if (!saved && !error.uncertain) store.set(storageKey, null);
-    $('#inventory-management-status').textContent = saved ? 'Saved. Reopen Overview to refresh the list.' : error.uncertain ? 'Change awaiting confirmation. Use Retry pending change before editing.' : error.message;
+    $('#inventory-management-status').textContent = saved ? 'Saved. Reopen Manage inventory to refresh the list.' : error.uncertain ? 'Change awaiting confirmation. Use Retry pending change before editing.' : error.message;
   } finally {
     state.busy = false;
     $('#station-select').disabled = false;
     lockInventoryManager();
-    $$('[data-boundary]', $('#inventory-management-list')).forEach(button => { button.disabled = true; });
   }
 }
 let cookedBatches = [];
@@ -308,7 +305,7 @@ function updateSummary(task) {
 }
 async function setTask(task, focus = true) {
   if (state.busy) return;
-  if (['request', 'dishes'].includes(task) && !oversightRoles.includes(state.user.role)) return;
+  if (['request', 'dishes', 'inventory'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   state.task = task;
   store.set(`task:${state.user.id}`, task);
   const inOversight = task === 'override' || oversightTasks.includes(task);
@@ -326,6 +323,7 @@ async function setTask(task, focus = true) {
     if (task === 'request') await loadRequests();
     if (task === 'service') await loadCookedBatches();
     if (task === 'overview') await loadOverview();
+    if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
     if (task === 'payments') await loadPayments();
     if (task === 'approvals') await loadApprovals();
@@ -670,7 +668,6 @@ async function loadActivity() {
 async function loadOverview() {
   const data = await api('/api/dashboard');
   await refreshStock();
-  if (oversightRoles.includes(state.user.role)) await loadInventoryManager();
   renderStockOverview();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
 }
@@ -804,7 +801,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
+  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
   $('#manage-inventory').hidden = !hasOversightTab;
@@ -943,20 +940,14 @@ $('#review-approvals').addEventListener('click', () => setTask('approvals'));
 $('#refresh-approvals').addEventListener('click', () => {
   if (!state.busy) loadApprovals().catch((error) => feedback(error.message, true));
 });
-$('#manage-inventory').addEventListener('click', async () => {
+$('#manage-inventory').addEventListener('click', () => {
   if (state.busy || !oversightRoles.includes(state.user.role)) return;
-  const userId = state.user.id;
-  await setTask('overview', false);
-  if (state.user.id !== userId) return;
-  const management = $('#inventory-management');
-  management.open = true;
-  management.scrollIntoView({ block: 'start' });
-  $('summary', management).focus({ preventScroll: true });
+  setTask('inventory');
 });
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');
   button.disabled = true;
-  try { await refreshStock(); feedback('Stock availability updated.'); }
+  try { await refreshStock(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
   catch (error) { feedback(error.message, true); }
   finally { button.disabled = false; }
 });
@@ -1046,6 +1037,51 @@ $('#inventory-item-form').addEventListener('submit', event => {
   saveInventoryChange(body);
 });
 $('#inventory-cancel-edit').addEventListener('click', () => { if (!state.busy) resetInventoryForm(); });
+let inventoryDrag = null;
+function finishInventoryDrag(save = false) {
+  const drag = inventoryDrag;
+  inventoryDrag = null;
+  $$('.inventory-dragging, .inventory-drop-before, .inventory-drop-after').forEach(row => row.classList.remove('inventory-dragging', 'inventory-drop-before', 'inventory-drop-after'));
+  if (save && drag?.targetId && drag.userId === state.user.id) saveInventoryChange({ action: 'move', id: drag.id, targetId: drag.targetId, position: drag.position });
+}
+$('#inventory-management-list').addEventListener('pointerdown', event => {
+  const handle = event.target.closest('[data-inventory-drag]');
+  if (!handle || handle.disabled || event.button !== 0 || state.busy || !oversightRoles.includes(state.user.role) || store.get(key('pending', 'inventory-management'))) return;
+  inventoryDrag = { id: Number(handle.dataset.inventoryDrag), userId: state.user.id, pointerId: event.pointerId, startY: event.clientY };
+  handle.setPointerCapture(event.pointerId);
+  handle.closest('tr').classList.add('inventory-dragging');
+});
+$('#inventory-management-list').addEventListener('pointermove', event => {
+  if (!inventoryDrag || inventoryDrag.pointerId !== event.pointerId || Math.abs(event.clientY - inventoryDrag.startY) < 4) return;
+  const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('#inventory-management-list tr[data-inventory-row]');
+  $$('.inventory-drop-before, .inventory-drop-after').forEach(row => row.classList.remove('inventory-drop-before', 'inventory-drop-after'));
+  inventoryDrag.targetId = null;
+  const source = managedInventory.find(item => item.id === inventoryDrag.id);
+  const target = managedInventory.find(item => item.id === Number(row?.dataset.inventoryRow));
+  if (!source || !target || target.removed || target.id === source.id || target.category !== source.category) return;
+  inventoryDrag.targetId = target.id;
+  const bounds = row.getBoundingClientRect();
+  inventoryDrag.position = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
+  row.classList.add(`inventory-drop-${inventoryDrag.position}`);
+});
+$('#inventory-management-list').addEventListener('pointerup', event => {
+  if (inventoryDrag?.pointerId === event.pointerId) finishInventoryDrag(true);
+});
+$('#inventory-management-list').addEventListener('pointercancel', () => finishInventoryDrag());
+$('#inventory-management-list').addEventListener('lostpointercapture', () => finishInventoryDrag());
+$('#inventory-management-list').addEventListener('keydown', async event => {
+  const handle = event.target.closest('[data-inventory-drag]');
+  if (!handle || handle.disabled || !['ArrowUp', 'ArrowDown'].includes(event.key) || state.busy || !oversightRoles.includes(state.user.role)) return;
+  event.preventDefault();
+  const item = managedInventory.find(item => item.id === Number(handle.dataset.inventoryDrag));
+  if (!item) return;
+  const siblings = managedInventory.filter(row => !row.removed && row.category === item.category);
+  const target = siblings[siblings.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1)];
+  if (target) {
+    await saveInventoryChange({ action: 'move', id: item.id, targetId: target.id, position: event.key === 'ArrowUp' ? 'before' : 'after' });
+    $(`[data-inventory-drag="${item.id}"]`)?.focus();
+  }
+});
 $('#inventory-management-list').addEventListener('click', async event => {
   const button = event.target.closest('[data-inventory-action]');
   if (!button || button.disabled || state.busy || !oversightRoles.includes(state.user.role)) return;

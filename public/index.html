@@ -170,9 +170,15 @@
         <article class="card table-card stock-overview">
           <div class="section-heading"><h3>Stock on hand</h3><span class="muted">Raw food and grocery</span></div>
           <div id="stock-overview-table"></div>
-          <details id="inventory-management" hidden>
-            <summary>Manage inventory</summary>
+        </article>
+      </section>
+      <section class="view" data-panel="inventory">
+        <article id="inventory-management" class="card" hidden>
+            <div class="section-heading"><h3>Manage inventory</h3><button type="button" class="secondary" data-task="overview">Back to overview</button></div>
             <p class="muted">Hidden items stay available for operations. Removed items leave active lists; history is retained.</p>
+            <p class="muted">Drag the grip to reorder within a bucket, or focus it and use the Up/Down arrow keys. Use the eye to hide or show an item.</p>
+            <div id="inventory-management-list" class="inventory-management-list"></div>
+            <h3>Add or edit item</h3>
             <form id="inventory-item-form" class="stack">
               <input type="hidden" name="id">
               <div class="form-grid">
@@ -187,8 +193,6 @@
               <div class="form-actions"><button type="submit" class="primary">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary">Clear form</button></div>
               <p id="inventory-management-status" role="status" aria-live="polite"></p>
             </form>
-            <div id="inventory-management-list" class="inventory-management-list"></div>
-          </details>
         </article>
       </section>
       <section class="view" data-panel="dishes">
