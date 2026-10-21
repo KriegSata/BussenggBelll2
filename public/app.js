@@ -9,7 +9,11 @@ const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batc
 const store = {
   memory: new Map(),
   get(key, fallback = null) { try { return JSON.parse(localStorage.getItem(`tong:${key}`)) ?? this.memory.get(key) ?? fallback; } catch { return this.memory.get(key) ?? fallback; } },
-  set(key, value) { this.memory.set(key, value); try { localStorage.setItem(`tong:${key}`, JSON.stringify(value)); } catch { /* Keep drafts and retry keys in memory when device storage is unavailable. */ } }
+  set(key, value) {
+    try { if (key.startsWith('pending:') && value === null) localStorage.removeItem(`tong:${key}`); else localStorage.setItem(`tong:${key}`, JSON.stringify(value)); }
+    catch { if (key.startsWith('pending:') && value) throw new Error('Device storage is unavailable or full. This entry could not be cached; keep the form open and retry after enabling storage.'); }
+    if (key.startsWith('pending:') && value === null) this.memory.delete(key); else this.memory.set(key, value);
+  }
 };
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const kg = (value) => `${Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} kg`;
@@ -17,15 +21,76 @@ const key = (kind, task) => `${kind}:${state.user.id}:${task}`;
 const id = () => crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let deviceId = store.get('device');
 if (!deviceId) { deviceId = id(); store.set('device', deviceId); }
+let pendingSync;
+try { pendingSync = new PendingSync(localStorage); } catch { pendingSync = new PendingSync(null); }
 
 async function api(path, options = {}) {
+  const userId = options.headers?.['x-user-id'] || state.user?.id || 'kitchen-1';
+  const cacheKey = `api-cache:${userId}:${path}`;
+  const cacheable = !options.method && /^\/api\/(bootstrap|inventory(?:\/manage)?|dishes|cooked-batches|purchases|payments)(?:\?|$)/.test(path);
   let response;
   try {
     response = await fetch(path, { signal: AbortSignal.timeout(12000), ...options, headers: { 'content-type': 'application/json', 'x-user-id': state.user?.id || 'kitchen-1', ...options.headers } });
-  } catch { throw Object.assign(new Error('Connection interrupted. Your entry is kept. Retry to check and save it safely.'), { uncertain: true }); }
+  } catch {
+    if (cacheable && store.get(cacheKey)) { $('#connection').textContent = '○ Offline · cached data'; return store.get(cacheKey); }
+    throw Object.assign(new Error(options.headers?.['idempotency-key'] ? 'Connection interrupted. Your entry is cached on this device and will upload automatically when the connection returns.' : 'Connection interrupted. Reconnect and retry.'), { uncertain: true });
+  }
   const body = await response.json().catch(() => null);
   if (!response.ok || !body) throw Object.assign(new Error(body?.error || 'Could not confirm the save. Retry safely.'), { status: response.status, uncertain: response.status >= 500 || !body });
+  if (cacheable) store.set(cacheKey, body);
   return body;
+}
+function updateSyncStatus() {
+  try {
+    const entries = pendingSync.entries();
+    $('#sync-status').hidden = !entries.length;
+    $('#sync-message').textContent = entries.length ? `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} saved on this device, waiting to upload.${entries[0].blocked ? ' Needs review: ' + entries[0].error + ' Correct the entry in its original station, or retry after resolving the issue.' : ' Upload resumes automatically when connected.'}` : '';
+    $('#retry-sync').disabled = pendingSync.running || state.busy;
+  } catch { $('#sync-status').hidden = false; $('#sync-message').textContent = 'Device storage could not be read. Keep this app open until storage is available.'; }
+}
+async function syncPendingEntries() {
+  if (state.busy || pendingSync.running || !state.user) return;
+  try { const entries = pendingSync.entries(); if (!entries.length || entries[0].blocked) { updateSyncStatus(); return; } } catch { updateSyncStatus(); return; }
+  state.busy = true;
+  $('#station-select').disabled = true;
+  let uploaded = 0;
+  let lastUndo = null;
+  try {
+    await pendingSync.sync(entry => api(entry.path, { method: 'POST', headers: { 'x-user-id': entry.userId, 'idempotency-key': entry.key }, body: JSON.stringify(forms[entry.task] ? { ...entry.body, deviceId: entry.body.deviceId || deviceId } : entry.body) }), async (entry, result) => {
+      if (forms[entry.task]) {
+        const draftKey = `draft:${entry.userId}:${entry.task}`;
+        if (!entry.draft || JSON.stringify(store.get(draftKey)) === JSON.stringify(entry.draft)) store.set(draftKey, null);
+      }
+      for (const storageKey of entry.storageKeys) if (store.get(storageKey.slice(5))?.key === entry.key) store.set(storageKey.slice(5), null);
+      if (state.user.id === entry.userId) {
+        if (forms[entry.task]) restoreForm(entry.task);
+        if (entry.task === 'payment') { $('#payment-form').reset(); setPaymentFormOpen(false); }
+        if (entry.task === 'inventory-management') resetInventoryForm();
+        if (state.correction?.key === entry.key) { $('#correction-dialog').close(); state.correction = null; }
+      }
+      if (store.get(`last-undo:${entry.userId}`)?.path === entry.path) store.set(`last-undo:${entry.userId}`, null);
+      const undo = result.receipt && !result.receipt.correction_of ? { path: `/api/custody/${result.receipt.id}/undo`, key: id() } : result.request?.status === 'DRAFT' ? { path: `/api/requests/${result.request.id}/cancel`, key: id() } : null;
+      if (undo) { store.set(`last-undo:${entry.userId}`, undo); if (state.user.id === entry.userId) lastUndo = undo; }
+      uploaded++;
+    });
+    if (uploaded) {
+      feedback(`${uploaded} cached entr${uploaded === 1 ? 'y' : 'ies'} uploaded successfully.`, false, lastUndo);
+      if (state.task === 'overview') await loadOverview(); else await refreshStock();
+      if (state.task === 'payments') await loadPayments();
+      if (state.task === 'activity') await loadActivity();
+      if (state.task === 'request') await loadRequests();
+      if (state.task === 'inventory') await loadInventoryManager();
+      if (state.task === 'approvals') await loadApprovals();
+    }
+  } catch (error) { feedback(error.message, true); }
+  finally {
+    state.busy = false;
+    $('#station-select').disabled = false;
+    Object.keys(forms).forEach(task => lockForm(task, false));
+    lockInventoryManager();
+    lockPaymentForm();
+    updateSyncStatus();
+  }
 }
 function feedback(message, error = false, undo = null) {
   $('#feedback').hidden = false;
@@ -51,7 +116,7 @@ function deliveryRows() {
 }
 const requestMoney = value => `₱${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 function requestRows() {
-  return $$('#request-items tr[data-stock-item]').map(row => ({ stockItemId: Number(row.dataset.stockItem), description: $('.request-description', row).value, unitPrice: $('.request-price', row).value, quantity: $('.request-quantity', row).value }));
+  return $$('#request-items tr[data-stock-item]').map(row => ({ stockItemId: Number(row.dataset.stockItem), unitPrice: $('.request-price', row).value, quantity: $('.request-quantity', row).value }));
 }
 function requestLine(row) {
   const quantity = String(row.quantity ?? '');
@@ -64,8 +129,8 @@ function requestLine(row) {
 function renderRequestRows(rows = []) {
   $('#request-items').innerHTML = rows.map((row, index) => {
     const item = state.bootstrap.items.find(item => item.id === row.stockItemId);
-    return `<tr data-stock-item="${row.stockItemId}"><td>${escapeHTML(item?.name || 'Unavailable item')}<br><small>Unit: ${escapeHTML(item?.unit || 'kg')}</small></td><td><input class="request-description" maxlength="500" aria-label="Description for row ${index + 1}" value="${escapeHTML(row.description ?? item?.category ?? '')}"></td><td><input class="request-price" type="text" inputmode="decimal" required aria-label="Unit price for row ${index + 1}" value="${escapeHTML(row.unitPrice ?? item?.recentPrice ?? item?.usualPrice ?? 0)}"><small class="request-price-error" role="alert"></small></td><td><input class="request-quantity" type="text" inputmode="numeric" pattern="[0-9]+" required aria-label="Quantity for row ${index + 1}" aria-describedby="request-quantity-error-${index}" value="${escapeHTML(row.quantity ?? '')}" placeholder="Enter quantity"><small id="request-quantity-error-${index}" class="request-quantity-error" role="alert"></small></td><td class="request-line-total"></td><td><button type="button" class="text-button remove-request-item" aria-label="Remove row ${index + 1}">Remove</button></td></tr>`;
-  }).join('') || '<tr><td colspan="6" class="muted">No items added. Use Add item row to choose items.</td></tr>';
+    return `<tr data-stock-item="${row.stockItemId}"><td>${escapeHTML(item?.name || 'Unavailable item')}<br><small>Unit: ${escapeHTML(item?.unit || 'kg')}</small></td><td><input class="request-price" type="text" inputmode="decimal" required aria-label="Unit price for row ${index + 1}" value="${escapeHTML(row.unitPrice ?? item?.recentPrice ?? item?.usualPrice ?? 0)}"><small class="request-price-error" role="alert"></small></td><td><input class="request-quantity" type="text" inputmode="numeric" pattern="[0-9]+" required aria-label="Quantity for row ${index + 1}" aria-describedby="request-quantity-error-${index}" value="${escapeHTML(row.quantity ?? '')}" placeholder="Enter quantity"><small id="request-quantity-error-${index}" class="request-quantity-error" role="alert"></small></td><td class="request-line-total"></td><td><button type="button" class="text-button remove-request-item" aria-label="Remove row ${index + 1}">Remove</button></td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="muted">No items added. Use Add item row to choose items.</td></tr>';
 }
 function renderRequestCatalog() {
   const items = state.bootstrap.items.filter(item => item.removed !== 1);
@@ -99,7 +164,7 @@ function requestItemsPayload() {
     if (!state.bootstrap.items.some(item => item.id === row.stockItemId)) throw new Error('Remove unavailable items before submission.');
     total += line.cents;
     quantity += Number(row.quantity);
-    return { stockItemId: row.stockItemId, description: row.description, unitPrice: Number(row.unitPrice), kilos: Number(row.quantity) };
+    return { stockItemId: row.stockItemId, unitPrice: Number(row.unitPrice), kilos: Number(row.quantity) };
   });
   if (!Number.isSafeInteger(total) || !Number.isSafeInteger(quantity)) throw new Error('The request total is too large.');
   return items;
@@ -138,12 +203,12 @@ function lockForm(task, sending) {
   const form = document.getElementById(forms[task]);
   const pending = store.get(key('pending', task));
   const unavailable = task === 'display' && !cookedBatchesAvailable;
-  $$('input, select, textarea, button', form).forEach((control) => { control.disabled = sending || Boolean(pending) || unavailable; });
+  $$('input, select, textarea, button', form).forEach((control) => { control.disabled = sending || Boolean(pending && !pending.blocked) || unavailable; });
   const submit = $('button[type="submit"]', form);
   submit.disabled = sending || unavailable;
-  submit.textContent = sending ? 'Saving…' : pending ? 'Retry save safely' : submit.dataset.label;
+  submit.textContent = sending ? 'Saving…' : pending && !pending.blocked ? 'Retry save safely' : submit.dataset.label;
   form.setAttribute('aria-busy', String(sending));
-  if (pending && !sending) formError(form, 'This entry is awaiting confirmation. Retry save safely before editing it.');
+  if (pending && !sending) formError(form, pending.blocked ? `Upload needs correction: ${pending.error}` : 'Saved on this device. Upload resumes automatically when connected, or use Retry save safely.');
 }
 function availableHints() {
   $$('[data-stock-for]').forEach((hint) => {
@@ -191,11 +256,12 @@ function resetInventoryForm() {
 }
 function lockInventoryManager() {
   const pending = store.get(key('pending', 'inventory-management'));
-  $$('input, select, button', $('#inventory-management')).forEach(control => { control.disabled = !inventoryManagementAvailable || state.busy || Boolean(pending); });
+  $$('input, select, button', $('#inventory-management')).forEach(control => { control.disabled = !inventoryManagementAvailable || state.busy || Boolean(pending && !pending.blocked); });
   const submit = $('#inventory-item-form button[type="submit"]');
-  $('#inventory-item-type').disabled = !inventoryManagementAvailable || state.busy || Boolean(pending) || Boolean($('#inventory-item-form input[name="id"]').value);
+  $('#inventory-item-type').disabled = !inventoryManagementAvailable || state.busy || Boolean(pending && !pending.blocked) || Boolean($('#inventory-item-form input[name="id"]').value);
   submit.disabled = !inventoryManagementAvailable || state.busy;
-  if (pending) submit.textContent = 'Retry pending change';
+  if (pending && !pending.blocked) submit.textContent = 'Retry pending change';
+  if (pending?.blocked) submit.textContent = 'Save corrected entry';
 }
 async function loadInventoryManager() {
   const userId = state.user.id;
@@ -217,6 +283,12 @@ async function loadInventoryManager() {
   if (!inventoryManagementAvailable) $('#inventory-management-status').textContent = '';
   inventoryManagementAvailable = true;
   managedInventory = items;
+  const pendingInventory = store.get(key('pending', 'inventory-management'));
+  if (pendingInventory?.body?.name && !$('#inventory-item-form').elements.namedItem('name').value) {
+    const form = $('#inventory-item-form');
+    for (const [name, value] of Object.entries(pendingInventory.body)) { const field = form.elements.namedItem(name); if (field) field.value = value; }
+    updateInventoryFields();
+  }
   const descriptions = { edit: 'Load this item into the form below to change its name or details.', hide: 'Hide this item from the stock overview. It stays available for operations.', show: 'Show this item in the stock overview again.', remove: 'Remove this item from active lists while keeping its history. You can restore it later.', restore: 'Return this removed item to active inventory.' };
   const button = (item, action, label, content = label) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" title="${escapeHTML(descriptions[action])}" aria-label="${escapeHTML(label + ' ' + item.name)}">${content}</button>`;
   const eye = visible => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${visible ? '' : '<path d="m3 3 18 18"/>'}</svg>`;
@@ -230,13 +302,14 @@ async function loadInventoryManager() {
 async function saveInventoryChange(body) {
   if (!inventoryManagementAvailable || state.busy || !oversightRoles.includes(state.user.role)) return;
   const storageKey = key('pending', 'inventory-management');
-  const pending = store.get(storageKey) || { key: id(), body };
-  store.set(storageKey, pending);
+  const previous = store.get(storageKey);
+  const pending = previous && !previous.blocked ? previous : { key: id(), body, path: '/api/inventory/manage', createdAt: previous?.createdAt || Date.now() };
   state.busy = true;
   $('#station-select').disabled = true;
   lockInventoryManager();
   let saved = false;
   try {
+    store.set(storageKey, pending);
     await postAction('/api/inventory/manage', pending.key, pending.body);
     store.set(storageKey, null);
     saved = true;
@@ -251,6 +324,7 @@ async function saveInventoryChange(body) {
     state.busy = false;
     $('#station-select').disabled = false;
     lockInventoryManager();
+    updateSyncStatus();
   }
 }
 let cookedBatches = [];
@@ -408,6 +482,8 @@ async function submitEntry(event, task) {
   if (state.busy) return;
   const form = event.target;
   let pending = store.get(key('pending', task));
+  const originalCreatedAt = pending?.createdAt;
+  if (pending?.blocked) pending = null;
   state.busy = true;
   $('#station-select').disabled = true;
   $('#current-service').disabled = true;
@@ -418,11 +494,11 @@ async function submitEntry(event, task) {
       const summary = $('.entry-summary', form).textContent;
       const quantities = [entry.body.kilos, entry.body.rawKilos, ...(entry.body.items || []).map((item) => item.kilos)].filter(Number.isFinite);
       if ((entry.body.decision === 'DISCARD' || quantities.some((quantity) => quantity >= 50)) && !await confirmAction(`${summary}${entry.body.decision === 'DISCARD' ? ' · Discard: ' + entry.body.reason : ''}. Save this entry?`, 'Save entry')) return;
-      pending = { ...entry, key: id(), summary };
+      pending = { ...entry, body: { ...entry.body, deviceId }, draft: fieldValues(form), key: id(), summary, createdAt: originalCreatedAt || Date.now() };
       store.set(key('pending', task), pending);
     }
     lockForm(task, true);
-    const result = await api(pending.path, { method: 'POST', headers: { 'idempotency-key': pending.key }, body: JSON.stringify({ ...pending.body, deviceId }) });
+    const result = await api(pending.path, { method: 'POST', headers: { 'idempotency-key': pending.key }, body: JSON.stringify({ ...pending.body, deviceId: pending.body.deviceId || deviceId }) });
     store.set(key('pending', task), null);
     let undo = result.receipt ? { path: `/api/custody/${result.receipt.id}/undo`, key: id() } : { path: `/api/requests/${result.request.id}/cancel`, key: id() };
     const previous = fieldValues(form);
@@ -449,10 +525,21 @@ async function submitEntry(event, task) {
     $('#station-select').disabled = false;
     $('#current-service').disabled = false;
     lockForm(task, false);
+    updateSyncStatus();
   }
 }
 async function postAction(path, actionKey = id(), body = {}) {
-  return api(path, { method: 'POST', headers: { 'idempotency-key': actionKey }, body: JSON.stringify(body) });
+  const existing = pendingSync.entries().find(entry => entry.key === actionKey);
+  const storageKey = existing ? existing.storageKeys[0].slice(5) : key('pending', `action:${actionKey}`);
+  const previous = store.get(storageKey);
+  const pending = { ...previous, key: actionKey, path, body, createdAt: previous?.createdAt || Date.now() };
+  store.set(storageKey, pending);
+  try {
+    const result = await api(path, { method: 'POST', headers: { 'idempotency-key': actionKey }, body: JSON.stringify(body) });
+    store.set(storageKey, null);
+    return result;
+  } catch (error) { if (!error.uncertain) store.set(storageKey, null); throw error; }
+  finally { updateSyncStatus(); }
 }
 async function undoEntry(action, button) {
   if (state.busy) return;
@@ -567,6 +654,13 @@ async function loadApprovals() {
 let approvedPaymentPurchases = [];
 let paymentPage = 1;
 let paymentLoad = 0;
+function lockPaymentForm() {
+  const pending = store.get(key('pending', 'payment'));
+  $$('input, select, button', $('#payment-form')).forEach(control => { control.disabled = state.busy || Boolean(pending && !pending.blocked); });
+  const submit = $('#payment-form button[type="submit"]');
+  submit.disabled = state.busy;
+  submit.textContent = pending && !pending.blocked ? 'Retry saved payment' : 'Record payment';
+}
 function setPaymentFormOpen(open) {
   const visible = open && state.user.role === 'ACCOUNTANT';
   $('#payment-form').hidden = !visible;
@@ -609,6 +703,15 @@ async function loadPayments(page = paymentPage) {
   $('#payments-previous').disabled = currentPage <= 1;
   $('#payments-next').disabled = currentPage >= totalPages;
   approvedPaymentPurchases = purchases.filter(purchase => purchase.status === 'APPROVED');
+  const pendingPayment = store.get(key('pending', 'payment'));
+  if (pendingPayment && !$('#payment-purchase').value && state.user.role === 'ACCOUNTANT') {
+    $('#payment-purchase').value = approvedPaymentPurchases.find(purchase => purchase.id === pendingPayment.body.purchaseRequestId)?.reference || pendingPayment.purchaseReference || '';
+    $('#payment-amount').value = pendingPayment.body.amount;
+    $('#payment-method').value = pendingPayment.body.method;
+    $('#payment-proof').value = pendingPayment.body.proofPhoto || '';
+    setPaymentFormOpen(true);
+  }
+  lockPaymentForm();
   $('#toggle-payment-form').hidden = state.task !== 'payments' || state.user.role !== 'ACCOUNTANT';
   if (state.user.role !== 'ACCOUNTANT') setPaymentFormOpen(false);
   updatePaymentPurchaseMatches();
@@ -646,27 +749,32 @@ $('#payment-form').addEventListener('submit', async (event) => {
   const button = $('button[type="submit"]', event.target);
   button.disabled = true;
   try {
-    const purchase = approvedPaymentPurchases.find(purchase => purchase.reference.toLowerCase() === $('#payment-purchase').value.trim().toLowerCase());
-    if (!purchase) throw new Error('Choose an approved purchase from the matching suggestions.');
-    await api('/api/payments', {
-      method: 'POST',
-      body: JSON.stringify({
+    let pending = store.get(key('pending', 'payment'));
+    if (!pending || pending.blocked) {
+      const purchase = approvedPaymentPurchases.find(purchase => purchase.reference.toLowerCase() === $('#payment-purchase').value.trim().toLowerCase());
+      if (!purchase) throw new Error('Choose an approved purchase from the matching suggestions.');
+      pending = { key: id(), path: '/api/payments', purchaseReference: purchase.reference, createdAt: pending?.createdAt || Date.now(), body: {
         purchaseRequestId: purchase.id,
         amount: Number($('#payment-amount').value),
         method: $('#payment-method').value,
         proofPhoto: $('#payment-proof').value.trim()
-      })
-    });
+      } };
+      store.set(key('pending', 'payment'), pending);
+    }
+    await postAction(pending.path, pending.key, pending.body);
+    store.set(key('pending', 'payment'), null);
     event.target.reset();
     setPaymentFormOpen(false);
     feedback('Payment recorded and sent for approval.');
     await loadPayments(1);
   } catch (apiError) {
+    if (!apiError.uncertain) store.set(key('pending', 'payment'), null);
     error.textContent = apiError.message;
     error.classList.remove('hidden');
   } finally {
     state.busy = false;
-    button.disabled = false;
+    lockPaymentForm();
+    updateSyncStatus();
   }
 });
 $('#payment-purchase').addEventListener('input', updatePaymentPurchaseMatches);
@@ -931,7 +1039,20 @@ async function checkConnection() {
   try { const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(5000) }); connected = response.ok; } catch { /* Report server reachability, not just browser connectivity. */ }
   $('#connection').textContent = connected ? '● Connected' : '○ Offline · drafts kept';
   $('#connection').classList.toggle('offline', !connected);
+  updateSyncStatus();
+  if (connected && !state.user && !$('#retry-start').disabled) { await start(); return; }
+  if (connected) await syncPendingEntries();
 }
+$('#retry-sync').addEventListener('click', async () => {
+  if (state.busy) return;
+  try {
+    for (const entry of pendingSync.entries()) for (const storageKey of entry.storageKeys) {
+      const value = store.get(storageKey.slice(5));
+      store.set(storageKey.slice(5), { ...value, blocked: false, error: null });
+    }
+    await checkConnection();
+  } catch (error) { feedback(error.message, true); }
+});
 for (const [task, formId] of Object.entries(forms)) {
   const form = document.getElementById(formId);
   $('button[type=submit]', form).dataset.label = $('button[type=submit]', form).textContent;
@@ -1125,7 +1246,7 @@ $('#inventory-item-type').addEventListener('change', updateInventoryFields);
 $('#inventory-item-form').addEventListener('submit', event => {
   event.preventDefault();
   const pending = store.get(key('pending', 'inventory-management'));
-  if (pending) { saveInventoryChange(pending.body); return; }
+  if (pending && !pending.blocked) { saveInventoryChange(pending.body); return; }
   const form = event.currentTarget;
   const body = Object.fromEntries(new FormData(form));
   body.action = body.id ? 'edit' : 'add';
@@ -1197,6 +1318,7 @@ $('#inventory-management-list').addEventListener('click', async event => {
   if (action === 'remove' && !await confirmAction(`Remove ${item.name} from active inventory? Historical records will remain. You can restore the item here.`, 'Remove item')) return;
   await saveInventoryChange({ action, id: item.id });
 });
+window.addEventListener('storage', updateSyncStatus);
 window.addEventListener('online', checkConnection);
 window.addEventListener('offline', checkConnection);
 window.setInterval(checkConnection, 30000);

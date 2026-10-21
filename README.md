@@ -100,10 +100,19 @@ the inventory preferences table automatically.
   changes when a safe reversal is unavailable.
 - A disconnected or uncertain save keeps its payload and submission key. Retry
   checks the same submission, preventing duplicate stock movements even if the
-  original response was lost. Pending entries are locked until resolved. Offline
-  drafts are not automatically submitted.
+  original response was lost. Submitted entries upload automatically in order
+  when the server becomes reachable (on reconnect or the 30-second health check).
+  They retain the original station and submission ID across reloads. The offline
+  status card shows the queued count and offers Retry upload. A server rejection
+  pauses the queue and keeps the data for correction in its original station.
+  Unsaved drafts are not automatically submitted.
 - Device storage preserves drafts across reloads. If browser storage is disabled,
-  drafts and retry keys survive only while the page remains open.
+  drafts survive only while the page remains open; submitting is blocked rather
+  than claiming an entry was safely cached. Keep or reopen the app to synchronize;
+  uploads do not run after the browser is closed. Clearing browser data removes
+  unsent entries. Last-loaded forms, inventory, batches, purchases, and payments
+  can reopen from the device cache during interruptions and show an offline label.
+  Database backup creation and restores still require a live server connection.
 
 The open station picker selects a seeded workflow role using `x-user-id`; it is
 not authentication. Entries identify the selected station and device, not a

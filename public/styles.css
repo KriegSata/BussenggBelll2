@@ -507,9 +507,6 @@ legend {
 .request-table input {
   min-width:100px
 }
-.request-table .request-description {
-  min-width:180px
-}
 .request-table small[role=alert] {
   display:block;
   color:#a12622;

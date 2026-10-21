@@ -13,7 +13,6 @@ function harness(rows = [], role = 'MANAGER') {
     return nodes.get(selector);
   };
   const elements = rows.map(row => ({ dataset: { stockItem: row.stockItemId }, fields: {
-    '.request-description': { value: row.description || '' },
     '.request-price': { value: String(row.unitPrice ?? ''), setAttribute() {} },
     '.request-quantity': { value: String(row.quantity ?? ''), setAttribute() {} },
     '.request-quantity-error': {}, '.request-price-error': {}, '.request-line-total': {}
@@ -41,12 +40,12 @@ test('manual request quantities reject blanks, decimals, signs, exponent notatio
 });
 
 test('line totals and summary use cents, include free items, and retain every submitted row', () => {
-  const ui = harness([{ stockItemId: 1, quantity: '3', unitPrice: '0.10', description: 'Fresh' }, { stockItemId: 2, quantity: '2', unitPrice: '0' }]);
+  const ui = harness([{ stockItemId: 1, quantity: '3', unitPrice: '0.10' }, { stockItemId: 2, quantity: '2', unitPrice: '0' }]);
   ui.context.updateRequestSummary();
   assert.equal(ui.elements[0].fields['.request-line-total'].textContent, '₱0.30');
   assert.match(ui.node('#request-form .entry-summary').textContent, /2 item rows.*Total quantity: 5.*₱0.30/);
   const items = JSON.parse(JSON.stringify(ui.context.requestItemsPayload()));
-  assert.deepEqual(items, [{ stockItemId: 1, description: 'Fresh', unitPrice: 0.1, kilos: 3 }, { stockItemId: 2, description: '', unitPrice: 0, kilos: 2 }]);
+  assert.deepEqual(items, [{ stockItemId: 1, unitPrice: 0.1, kilos: 3 }, { stockItemId: 2, unitPrice: 0, kilos: 2 }]);
 });
 
 test('invalid rows show errors and block submission; removing the last row cannot submit an empty request', () => {
@@ -67,7 +66,7 @@ test('request rows escape item text, prefill latest prices, and use manual input
   assert.ok(markup.includes('value="12.34"'));
   assert.ok(markup.includes('value="0"'));
   assert.ok(markup.includes('type="text" inputmode="numeric"'));
-  assert.ok(!/<select|type="number"/.test(markup));
+  assert.ok(!/<select|type="number"|request-description/.test(markup));
   ui.context.renderRequestRows([]);
   assert.match(ui.node('#request-items').innerHTML, /No items added/);
 });

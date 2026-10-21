@@ -8,6 +8,7 @@ const code = source.slice(source.indexOf('let approvedPaymentPurchases ='), sour
 
 function harness() {
   const nodes = new Map(), calls = [];
+  const stored = new Map();
   const node = selector => {
     if (!nodes.has(selector)) nodes.set(selector, {
       value: '', innerHTML: '', textContent: '', disabled: false, hidden: false,
@@ -25,6 +26,8 @@ function harness() {
   const records = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, reference: `PAY-${i + 1}`, purchase_reference: 'PR-101', created_at: '2026-10-21T00:00:00Z', amount: 10, status: 'APPROVED', method: 'CASH' }));
   const context = vm.createContext({
     state: { user: { id: 'accountant-1', role: 'ACCOUNTANT' } }, URLSearchParams,
+    store: { get: key => stored.get(key), set: (key, value) => stored.set(key, value) }, key: (_kind, task) => task,
+    id: () => 'payment-test-key', updateSyncStatus() {},
     $: node, $$: () => [], escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'), feedback() {},
     api: async (url, options) => {
       calls.push([url, options]);
@@ -34,6 +37,7 @@ function harness() {
       return { payments: records.slice((page - 1) * 5, page * 5), page, total: 12, totalPages: 3 };
     }
   });
+  context.postAction = async (url, _key, body) => context.api(url, { method: 'POST', body: JSON.stringify(body) });
   vm.runInContext(code, context);
   return { context, node, calls };
 }
