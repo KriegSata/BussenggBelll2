@@ -807,6 +807,7 @@ function useStation(user, initial = false) {
   const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
+  $('#manage-inventory').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
   resetInventoryForm();
   $('#inventory-management-list').innerHTML = '';
@@ -941,6 +942,16 @@ $('#backup-form')?.addEventListener('submit', async (event) => {
 $('#review-approvals').addEventListener('click', () => setTask('approvals'));
 $('#refresh-approvals').addEventListener('click', () => {
   if (!state.busy) loadApprovals().catch((error) => feedback(error.message, true));
+});
+$('#manage-inventory').addEventListener('click', async () => {
+  if (state.busy || !oversightRoles.includes(state.user.role)) return;
+  const userId = state.user.id;
+  await setTask('overview', false);
+  if (state.user.id !== userId) return;
+  const management = $('#inventory-management');
+  management.open = true;
+  management.scrollIntoView({ block: 'start' });
+  $('summary', management).focus({ preventScroll: true });
 });
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');

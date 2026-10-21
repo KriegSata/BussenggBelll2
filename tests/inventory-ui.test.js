@@ -103,3 +103,24 @@ test('management connection failures do not hide stock totals or enable unsaved 
   assert.match(ui.node('#inventory-management-status').textContent, /Reopen Overview to retry/);
   assert.equal(ui.node('#inventory-item-form button[type="submit"]').disabled, true);
 });
+
+test('Manage inventory shortcut opens and focuses the editor for supervisors only', async () => {
+  const code = source.slice(source.indexOf("$('#manage-inventory').addEventListener"), source.indexOf("$('#refresh-stock').addEventListener"));
+  for (const role of ['OWNER', 'MANAGER', 'KITCHEN', 'WAITER', 'ACCOUNTANT']) {
+    let click, focused = false, scrolled = false;
+    const management = { open: false, scrollIntoView() { scrolled = true; } };
+    const calls = [];
+    vm.runInNewContext(code, {
+      state: { user: { id: role, role }, busy: false }, oversightRoles: ['OWNER', 'MANAGER'],
+      $: selector => selector === '#manage-inventory' ? { addEventListener(_, handler) { click = handler; } } : selector === 'summary' ? { focus() { focused = true; } } : management,
+      setTask: async (...args) => calls.push(args)
+    });
+    await click();
+    const allowed = ['OWNER', 'MANAGER'].includes(role);
+    assert.equal(management.open, allowed);
+    assert.equal(focused, allowed);
+    assert.equal(scrolled, allowed);
+    assert.equal(calls.length, allowed ? 1 : 0);
+    if (allowed) assert.deepEqual(calls[0], ['overview', false]);
+  }
+});
