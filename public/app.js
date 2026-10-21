@@ -1003,6 +1003,16 @@ $('#download-report').addEventListener('click', () => {
 });
 $('#refresh-reports')?.addEventListener('click', () => loadReports().catch((error) => feedback(error.message, true)));
 $('#print-reports')?.addEventListener('click', () => window.print());
+let reportPrintState = [];
+window.addEventListener('beforeprint', () => {
+  if (state.task !== 'reports') return;
+  reportPrintState = $$('#reports-results details').map(section => ({ section, open: section.open }));
+  reportPrintState.forEach(({ section }) => { section.open = true; });
+});
+window.addEventListener('afterprint', () => {
+  reportPrintState.forEach(({ section, open }) => { section.open = open; });
+  reportPrintState = [];
+});
 $('#refresh-backups')?.addEventListener('click', () => { if (!state.busy) loadBackups().catch((error) => feedback(error.message, true)); });
 $('#backup-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();

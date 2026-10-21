@@ -6,6 +6,21 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 const code = source.slice(source.indexOf('function reportTable('), source.indexOf('function useStation('));
 
+test('all report sections collapse independently and printing preserves their open state', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.equal((html.match(/<details class="[^"]*report-section"/g) || []).length, 8);
+  const sections = [{ open: false }, { open: true }];
+  const events = {};
+  vm.runInNewContext(source.slice(source.indexOf('let reportPrintState ='), source.indexOf("$('#refresh-backups')")), {
+    state: { task: 'reports' }, $$: () => sections,
+    window: { addEventListener: (event, handler) => { events[event] = handler; } }
+  });
+  events.beforeprint();
+  assert.ok(sections.every(section => section.open));
+  events.afterprint();
+  assert.deepEqual(sections.map(section => section.open), [false, true]);
+});
+
 function harness(role = 'OWNER') {
   const nodes = new Map();
   const calls = [];

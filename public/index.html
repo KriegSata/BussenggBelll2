@@ -221,14 +221,14 @@
         <div id="reports-results" hidden>
         <p id="reports-context" class="muted"></p>
         <div id="reports-metrics" class="metrics"></div>
-        <article class="card"><div class="section-heading"><h3>Waste by dish</h3><span class="muted" id="waste-total"></span></div><div id="waste-chart"></div><div id="waste-table" class="table-card"></div></article>
-        <article class="card"><div class="section-heading"><h3>Waste trend</h3><span class="muted">Discarded kilos per day</span></div><div id="waste-trend-chart"></div></article>
-        <article class="card table-card"><div class="section-heading"><h3>Inventory turnover</h3><span class="muted">Consumption vs on-hand</span></div><div id="turnover-table"></div></article>
-        <article class="card table-card"><div class="section-heading"><h3>Supplier performance</h3><span class="muted">Last 90 days</span></div><div id="supplier-table"></div></article>
-        <article class="card table-card"><div class="section-heading"><h3>Cost tracking &amp; variance</h3><span class="muted" id="cost-summary"></span></div><div id="cost-table"></div></article>
-        <article class="card table-card"><div class="section-heading"><h3>Request fulfillment times</h3><span class="muted" id="fulfillment-averages"></span></div><div id="fulfillment-table"></div></article>
-        <article class="card table-card"><div class="section-heading"><h3>Service food-cost estimate</h3><span class="muted">Raw batch kilos × current usual price; estimate only, not accounting profit</span></div><div id="service-cost-table"></div></article>
-        <article class="card table-card"><div class="section-heading"><h3>Demand forecast</h3><span class="muted">Estimates the next 2 weeks from display and refill logs over 30 days, including days with no entries. Log each serving once.</span></div><div id="forecast-table"></div></article>
+        <details class="card report-section"><summary>Waste by dish</summary><div class="section-heading"><span class="muted" id="waste-total"></span></div><div id="waste-chart"></div><div id="waste-table" class="table-card"></div></details>
+        <details class="card report-section"><summary>Waste trend</summary><div class="section-heading"><span class="muted">Discarded kilos per day</span></div><div id="waste-trend-chart"></div></details>
+        <details class="card table-card report-section"><summary>Inventory turnover</summary><div class="section-heading"><span class="muted">Consumption vs on-hand</span></div><div id="turnover-table"></div></details>
+        <details class="card table-card report-section"><summary>Supplier performance</summary><div class="section-heading"><span class="muted">Last 90 days</span></div><div id="supplier-table"></div></details>
+        <details class="card table-card report-section"><summary>Cost tracking &amp; variance</summary><div class="section-heading"><span class="muted" id="cost-summary"></span></div><div id="cost-table"></div></details>
+        <details class="card table-card report-section"><summary>Request fulfillment times</summary><div class="section-heading"><span class="muted" id="fulfillment-averages"></span></div><div id="fulfillment-table"></div></details>
+        <details class="card table-card report-section"><summary>Service food-cost estimate</summary><div class="section-heading"><span class="muted">Raw batch kilos × current usual price; estimate only, not accounting profit</span></div><div id="service-cost-table"></div></details>
+        <details class="card table-card report-section"><summary>Demand forecast</summary><div class="section-heading"><span class="muted">Estimates the next 2 weeks from display and refill logs over 30 days, including days with no entries. Log each serving once.</span></div><div id="forecast-table"></div></details>
         </div>
       </section>
       <section class="view" data-panel="backup">
