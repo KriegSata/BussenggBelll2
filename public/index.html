@@ -36,11 +36,11 @@
     </nav>
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
     <div id="workspace-content" hidden>
-      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2></div><div><button id="return-to-override" class="secondary hidden">Return to Overide choices</button><button id="refresh-stock" class="text-button">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
+      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2></div><div><button id="return-to-override" class="secondary hidden">Return to Overide choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
       <section class="view" data-panel="override">
         <div class="card override-picker">
           <h2>What do you want to override?</h2>
-          <p class="muted">Choose an operational area to supervise or update.</p>
+          
           <label>Override area
             <select id="override-task">
               <option value="" selected disabled>Choose an area</option>
@@ -53,7 +53,7 @@
         </div>
       </section>
       <section class="view" data-panel="approvals">
-        <div class="section-heading"><p class="muted">Review pending approvals and reserve approved stock requests.</p><button id="refresh-approvals" class="secondary">Refresh approvals</button></div>
+        <div class="section-heading"><button id="refresh-approvals" class="secondary">Refresh approvals</button></div>
         <p id="approvals-status" role="status" class="muted"></p>
         <div id="approvals-list" class="stack"></div>
       </section>
@@ -150,7 +150,7 @@
         </form>
       </section>
       <section class="view" data-panel="activity">
-        <div class="section-heading"><p class="muted">Original receipts stay in the history after undo or correction.</p><button id="print-custody" class="secondary">Print history</button></div>
+        <div class="section-heading"><button id="print-custody" class="secondary">Print history</button></div>
         <form id="activity-filter" class="card activity-filter">
           <h3>Filter history</h3>
           <p class="muted">Filter the latest 200 receipts. Combine a user, action, service, and time range.</p>
@@ -214,7 +214,7 @@
         </article>
       </section>
       <section class="view" data-panel="reports">
-        <div class="section-heading"><p class="muted">Waste, turnover, supplier performance, cost, and fulfillment reporting.</p><div><button id="refresh-reports" class="secondary">Refresh reports</button><button id="print-reports" class="secondary">Print reports</button></div></div>
+        <div class="section-heading"><div><button id="refresh-reports" class="secondary">Refresh reports</button><button id="print-reports" class="secondary">Print reports</button></div></div>
         <form id="reports-filter" class="card activity-filter">
           <h3>Reporting period</h3>
           <div class="form-grid"><label>Period<select id="reports-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option></select></label><label>Export<select id="reports-export"><option value="">Choose export type</option><option value="waste">Waste (CSV)</option><option value="inventory">Inventory (CSV)</option><option value="purchases">Purchases (CSV)</option><option value="payments">Payments (CSV)</option></select></label></div>
@@ -236,7 +236,7 @@
         </div>
       </section>
       <section class="view" data-panel="backup">
-        <div class="section-heading"><p class="muted">Create and download database snapshots. Owner-only restores are staged and applied on the next server restart.</p><button id="refresh-backups" class="secondary">Refresh backups</button></div>
+        <div class="section-heading"><button id="refresh-backups" class="secondary">Refresh backups</button></div>
         <form id="backup-form" class="card entry-form">
           <h3>Create a backup</h3>
           <label>Backup label<input id="backup-label" maxlength="32" placeholder="e.g. pre-month-end"></label>

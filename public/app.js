@@ -316,7 +316,8 @@ async function setTask(task, focus = true) {
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
   $('#task-title').textContent = titles[task];
-  $('#manage-inventory').textContent = task === 'inventory' ? 'Back to overview' : 'Manage inventory';
+  $('#refresh-stock').hidden = task !== 'overview';
+  $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
   if (forms[task] && focus) $('select, input:not([type=radio]), button', document.getElementById(forms[task]))?.focus();
@@ -872,7 +873,6 @@ function useStation(user, initial = false) {
   const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
-  $('#manage-inventory').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
   resetInventoryForm();
   $('#inventory-management-list').innerHTML = '';
@@ -1010,7 +1010,7 @@ $('#refresh-approvals').addEventListener('click', () => {
 });
 $('#manage-inventory').addEventListener('click', () => {
   if (state.busy || !oversightRoles.includes(state.user.role)) return;
-  setTask(state.task === 'inventory' ? 'overview' : 'inventory');
+  setTask('inventory');
 });
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');
