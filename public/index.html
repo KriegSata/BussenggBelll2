@@ -113,7 +113,8 @@
       </section>
       <section class="view" data-panel="batch">
         <form id="batch-form" class="card entry-form">
-          <label>Dish<select id="batch-item" class="item-select" required></select></label>
+          <label>Prepared dish<select id="batch-dish" class="dish-select" required></select></label>
+          <label>Raw material<select id="batch-item" class="item-select" required></select></label>
           <div class="stock-hint" data-stock-for="batch-item"></div>
           <div class="form-grid"><label>Raw quantity (kg)<input id="raw-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label><label>Cooked quantity (kg)<input id="cooked-kilos" type="number" min="0" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label></div>
           <details id="freezer-details"><summary>Put some in freezer (optional)</summary><label>Freezer quantity (kg)<input id="freezer-kilos" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0"></label></details>
@@ -138,8 +139,7 @@
             <label><input type="radio" name="event-kind" value="FREEZER_OUT"><span>Freezer out</span></label>
             <label><input type="radio" name="event-kind" value="LEFTOVER"><span>Leftover</span></label>
           </div></fieldset>
-          <label>Dish<select id="service-item" class="item-select" required></select></label>
-          <div class="stock-hint" data-stock-for="service-item"></div>
+          <label>Dish<select id="service-item" class="dish-select" required></select></label>
           <label>Quantity (kg)<input id="service-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label>
           <div id="leftover-fields" hidden><label>Decision<select id="service-decision"><option value="">Count only</option><option value="REUSE">Reuse</option><option value="REFREEZE">Re-freeze</option><option value="DISCARD">Discard</option></select></label><label id="reason-field" hidden>Discard reason<input id="service-reason"></label></div>
           <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
@@ -187,15 +187,16 @@
             <h3>Add or edit item</h3>
             <form id="inventory-item-form" class="stack">
               <input type="hidden" name="id">
-              <div class="form-grid">
-                <label>Item name<input name="name" maxlength="100" required></label>
+              <label>Item type<select name="itemType" id="inventory-item-type"><option value="RAW">Raw material / supply</option><option value="DISH">Prepared dish</option></select></label>
+              <label>Item name<input name="name" maxlength="100" required></label>
+              <fieldset id="inventory-raw-fields"><legend>Raw stock details</legend><div class="form-grid">
                 <label>Bucket<select name="category"><option value="raw food">Raw food</option><option value="grocery (food &amp; non-food)">Grocery (food &amp; non-food)</option></select></label>
                 <label>Unit<input name="unit" value="kg" maxlength="20" required></label>
                 <label>Stock on hand<input name="onHand" type="number" min="0" step="any" value="0" required></label>
                 <label>Reorder point<input name="reorderPoint" type="number" min="0" step="any" value="0" required></label>
                 <label>Usual price<input name="usualPrice" type="number" min="0" step="any" value="0" required></label>
               </div>
-              <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label>
+              <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label></fieldset>
               <div class="form-actions"><button type="submit" class="primary" title="Save the new inventory item or the changes to the item you are editing.">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary" title="Clear the form and return to adding a new item. Saved items are unchanged.">Clear form</button></div>
               <p id="inventory-management-status" role="status" aria-live="polite"></p>
             </form>

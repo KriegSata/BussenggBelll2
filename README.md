@@ -21,6 +21,14 @@ device. The application stores its data in PostgreSQL. `DATABASE_URL` is require
 
 ## Station workspace
 
+Prepared dishes and raw stock are separate lists. **Stock on hand**, receiving,
+and stock requests contain raw materials and supplies. The supplied 20-item Food
+Menu contains prepared dishes; these names have no editable raw-stock balance.
+Kitchen selects a prepared dish and its raw-material input when logging cooking.
+Cooked batches, display, standby, and cooked freezer quantities use the prepared
+dish name. Manage inventory can add or rename either type; choose Item type when
+adding. The menu is installed once on server restart so later renames are retained.
+
 Only Manager and Admin (the Owner role) create, approve, return, cancel, reserve,
 and complete stock requests. Kitchen, Waiter, and Accountant stations do not have
 the Request stock task. Either Manager or Admin can complete an existing request,

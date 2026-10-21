@@ -10,12 +10,12 @@ function database(t) {
   const sqlite = new DatabaseSync(':memory:');
   t.after(() => sqlite.close());
   sqlite.exec(`CREATE TABLE stock_items (id INTEGER PRIMARY KEY, name TEXT);
-    CREATE TABLE batches (id INTEGER PRIMARY KEY, reference TEXT, stock_item_id INTEGER, cooked_kilos REAL, freezer_kilos REAL, service TEXT, created_at TEXT);
+    CREATE TABLE batches (id INTEGER PRIMARY KEY, reference TEXT, stock_item_id INTEGER, cooked_kilos REAL, freezer_kilos REAL, service TEXT, created_at TEXT, dish_id INTEGER);
     CREATE TABLE service_logs (id INTEGER PRIMARY KEY, kind TEXT, stock_item_id INTEGER, kilos REAL, service TEXT, actor_id TEXT, created_at TEXT, batch_id INTEGER);
     CREATE TABLE custody_receipts (id INTEGER PRIMARY KEY, source_type TEXT, source_reference TEXT);
     CREATE TABLE reversals (receipt_id INTEGER PRIMARY KEY);
     INSERT INTO stock_items VALUES (1, 'Shrimp');
-    INSERT INTO batches VALUES (1, 'BATCH-1', 1, 10, 2, 'LUNCH', '2026-10-21');`);
+    INSERT INTO batches VALUES (1, 'BATCH-1', 1, 10, 2, 'LUNCH', '2026-10-21', NULL);`);
   const db = { prepare(sql) {
     // SQLite exercises the query with PostgreSQL's numeric casts removed.
     const statement = sqlite.prepare(sql.replaceAll('::numeric', ''));
@@ -56,6 +56,17 @@ test('invalid, stale, and overflowing displays never write service entries', asy
   await assert.rejects(displayCookedBatch(db, 99, 1, 'waiter-1', '2026-10-21'));
   await assert.rejects(displayCookedBatch(db, 1.5, 1, 'waiter-1', '2026-10-21'));
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM service_logs').get().count, 0);
+});
+
+test('a cooked batch shows its prepared dish while retaining its separate raw material link', async t => {
+  const { db, sqlite } = database(t);
+  sqlite.exec("INSERT INTO stock_items VALUES (2, 'Grilled Tuna Panga'); UPDATE batches SET dish_id = 2 WHERE id = 1;");
+  const batch = (await listCookedBatches(db))[0];
+  assert.equal(batch.name, 'Grilled Tuna Panga');
+  assert.equal(batch.stockItemId, 1);
+  assert.equal(batch.dishId, 2);
+  const entry = await displayCookedBatch(db, 1, 2, 'waiter-1', '2026-10-21');
+  assert.equal(sqlite.prepare('SELECT stock_item_id FROM service_logs WHERE id = ?').get(entry.logId).stock_item_id, 2);
 });
 
 test('waiter preview validates the selected batch and shows display and remaining standby', () => {

@@ -85,13 +85,13 @@ test('inventory management is restricted and persists edits, visibility, order a
   assert.equal((await request('/api/inventory')).body.items.find(item => item.id === itemId).visible, 0);
   assert.equal((await manage({ action: 'show', id: itemId })).body.item.visible, 1);
   const list = async () => (await request('/api/inventory/manage')).body.items;
-  const before = (await list()).filter(item => item.category === 'raw food' && !item.removed).map(item => item.id);
+  const before = (await list()).filter(item => item.category === 'raw food' && item.itemType === 'RAW' && !item.removed).map(item => item.id);
   const moved = await manage({ action: 'up', id: itemId }, 'manager-1', 'inventory-move');
   assert.equal(moved.response.status, 200);
-  const after = (await list()).filter(item => item.category === 'raw food' && !item.removed).map(item => item.id);
+  const after = (await list()).filter(item => item.category === 'raw food' && item.itemType === 'RAW' && !item.removed).map(item => item.id);
   assert.equal(after.indexOf(itemId), before.indexOf(itemId) - 1);
   await manage({ action: 'up', id: itemId }, 'manager-1', 'inventory-move');
-  assert.deepEqual((await list()).filter(item => item.category === 'raw food' && !item.removed).map(item => item.id), after);
+  assert.deepEqual((await list()).filter(item => item.category === 'raw food' && item.itemType === 'RAW' && !item.removed).map(item => item.id), after);
   assert.equal((await manage({ action: 'remove', id: itemId })).body.item.removed, 1);
   assert.ok(!(await request('/api/inventory')).body.items.some(item => item.id === itemId));
   assert.equal((await db.prepare('SELECT name FROM stock_items WHERE id = ?').get(itemId)).name, 'Managed fish edited');
@@ -601,4 +601,27 @@ test('payments filter inclusive Manila dates before returning five records per p
   assert.equal(new Set(references).size, 6);
   assert.ok(!references.includes('DATE-PAY-0') && !references.includes('DATE-PAY-7'));
   assert.equal((await request('/api/payments?from=2001-02-30&page=1')).response.status, 400);
+});
+
+test('prepared menu stays out of raw inventory and cooking links the dish to its raw input', async () => {
+  const bootstrap = (await request('/api/bootstrap')).body;
+  assert.equal(bootstrap.dishes.length, 20);
+  assert.ok(bootstrap.dishes.some(dish => dish.name === 'Pork Humba'));
+  assert.ok(bootstrap.items.every(item => item.itemType === 'RAW'));
+  assert.ok(!bootstrap.items.some(item => item.name === 'Pork Humba'));
+  const raw = await request('/api/inventory/manage', { method: 'POST', body: JSON.stringify({ action: 'add', name: 'Raw pork input', category: 'raw food', unit: 'kg', onHand: 10, reorderPoint: 0, usualPrice: 10, reason: 'Opening stock' }) });
+  const dish = bootstrap.dishes.find(dish => dish.name === 'Pork Humba');
+  const cooked = await request('/api/batches', { method: 'POST', headers: { 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ stockItemId: raw.body.item.id, dishId: dish.id, rawKilos: 3, cookedKilos: 2, freezerKilos: 1, service: 'LUNCH' }) });
+  assert.equal(cooked.response.status, 201);
+  assert.equal(cooked.body.batch.dish_id, dish.id);
+  const inventory = (await request('/api/inventory')).body.items.find(item => item.id === raw.body.item.id);
+  assert.equal(inventory.onHand, 7);
+  assert.equal(inventory.freezer, 0);
+  const batches = (await request('/api/cooked-batches')).body.batches;
+  assert.equal(batches.find(batch => batch.id === cooked.body.batch.id).name, 'Pork Humba');
+  const undo = await request(`/api/custody/${cooked.body.receipt.id}/undo`, { method: 'POST', headers: { 'x-user-id': 'kitchen-1' } });
+  assert.equal(undo.response.status, 200);
+  assert.equal((await request('/api/inventory')).body.items.find(item => item.id === raw.body.item.id).onHand, 10);
+  const delivery = await request('/api/deliveries', { method: 'POST', body: JSON.stringify({ items: [{ stockItemId: dish.id, kilos: 1 }] }) });
+  assert.equal(delivery.response.status, 400);
 });

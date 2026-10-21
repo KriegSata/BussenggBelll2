@@ -181,7 +181,8 @@ async function listBootstrap() {
     users: await db.prepare("SELECT id, name, role, station FROM users ORDER BY CASE role WHEN 'OWNER' THEN 1 WHEN 'MANAGER' THEN 2 WHEN 'ACCOUNTANT' THEN 3 WHEN 'KITCHEN' THEN 4 ELSE 5 END").all(),
     settings: Object.fromEntries((await db.prepare("SELECT key, value FROM settings").all()).map((row) => [row.key, row.value])),
     suppliers: await db.prepare(`SELECT id, name, source_type AS "sourceType" FROM suppliers WHERE active = 1 ORDER BY name`).all(),
-    items: await listInventory(db)
+    items: await listInventory(db),
+    dishes: (await listInventory(db, false, true)).filter(item => item.itemType === 'DISH')
   };
 }
 
@@ -191,8 +192,9 @@ async function dashboard() {
       COALESCE(SUM(on_hand), 0) AS "onHand",
       COALESCE(SUM(reserved), 0) AS reserved,
       COALESCE(SUM(freezer), 0) AS freezer
-    FROM stock_items WHERE ${trackedSql()} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)
+    FROM stock_items WHERE item_type = 'RAW' AND ${trackedSql()} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)
   `).get();
+  totals.freezer += (await db.prepare("SELECT COALESCE(SUM(freezer_kilos), 0) AS kilos FROM batches b WHERE dish_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)").get()).kilos;
   const cooked = (await db.prepare("SELECT COALESCE(SUM(cooked_kilos), 0) AS kilos FROM batches b WHERE (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)").get()).kilos;
   const waste = (await db.prepare("SELECT COALESCE(SUM(kilos), 0) AS kilos FROM service_logs s WHERE kind = 'LEFTOVER' AND decision = 'DISCARD' AND (created_at AT TIME ZONE 'Asia/Manila')::date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id)").get()).kilos;
   return {
@@ -266,8 +268,9 @@ async function route(req, res) {
           for (const item of items) {
             const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
             if (!tracksStock(stock.name)) continue;
-            if (stock.freezer < item.freezerKilos) throw new Error("Freezer stock is insufficient for reversal.");
-            await db.prepare("UPDATE stock_items SET on_hand = on_hand + ?, freezer = freezer - ? WHERE id = ?").run(item.rawKilos, item.freezerKilos, item.stockItemId);
+            const freezerKilos = item.dishId ? 0 : item.freezerKilos;
+            if (stock.freezer < freezerKilos) throw new Error("Freezer stock is insufficient for reversal.");
+            await db.prepare("UPDATE stock_items SET on_hand = on_hand + ?, freezer = freezer - ? WHERE id = ?").run(item.rawKilos, freezerKilos, item.stockItemId);
           }
         }
         await db.prepare("INSERT INTO reversals (receipt_id, created_at) VALUES (?, ?)").run(original.id, now());
@@ -290,12 +293,18 @@ async function route(req, res) {
     if (req.method === "GET" && pathname === "/api/inventory") {
       const user = await requireUser(req, res);
       if (!user) return;
-      return await json(res, 200, { items: (await listBootstrap()).items });
+      const data = await listBootstrap();
+      return await json(res, 200, { items: data.items, dishes: data.dishes });
+    }
+    if (req.method === 'GET' && pathname === '/api/dishes') {
+      const user = await requireUser(req, res);
+      if (!user) return;
+      return await json(res, 200, { dishes: (await listBootstrap()).dishes });
     }
     if (pathname === "/api/inventory/manage" && ["GET", "POST"].includes(req.method)) {
       const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
-      if (req.method === "GET") return await json(res, 200, { items: await listInventory(db, true) });
+      if (req.method === "GET") return await json(res, 200, { items: await listInventory(db, true, true) });
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
         const item = await changeInventory(db, req.parsedBody, user, audit, now);
@@ -627,8 +636,9 @@ async function route(req, res) {
         const items = [];
         for (const entry of entries) {
           let stock = entry.stockItemId > 0
-            ? await db.prepare("SELECT id, name, category FROM stock_items WHERE id = ?").get(entry.stockItemId)
-            : await db.prepare("SELECT id, name, category FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
+            ? await db.prepare("SELECT id, name, category, item_type FROM stock_items WHERE id = ?").get(entry.stockItemId)
+            : await db.prepare("SELECT id, name, category, item_type FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
+          if (stock?.item_type === 'DISH') throw new Error('A valid raw material is required; prepared dishes cannot be received as raw stock.');
           if (stock && await db.prepare("SELECT 1 FROM inventory_preferences WHERE stock_item_id = ? AND removed = 1").get(stock.id)) throw new Error("A valid active item is required. Restore the removed item in Manage inventory first.");
           if (!stock && entry.stockItemId > 0) throw new Error("A valid stock item is required. Refresh the food list.");
           if (!stock) {
@@ -715,6 +725,9 @@ async function route(req, res) {
       const freezerKilos = Number(body.freezerKilos || 0);
       if (!stockItemId || ![rawKilos, cookedKilos, freezerKilos].every(Number.isFinite) || rawKilos <= 0 || cookedKilos < 0 || freezerKilos < 0 || freezerKilos > cookedKilos) return await json(res, 400, { error: "Valid raw, cooked and freezer kilos are required. Freezer kilos cannot exceed cooked kilos." });
       const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(stockItemId);
+      if (stock?.item_type === 'DISH') return await json(res, 400, { error: 'Choose a raw material for the raw cooking input.' });
+      const dishId = body.dishId === undefined ? null : Number(body.dishId);
+      if (dishId !== null && (!Number.isSafeInteger(dishId) || !await db.prepare("SELECT 1 FROM stock_items WHERE id = ? AND item_type = 'DISH' AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)").get(dishId))) return await json(res, 400, { error: 'A valid prepared dish is required.' });
       if (stock && await db.prepare("SELECT 1 FROM inventory_preferences WHERE stock_item_id = ? AND removed = 1").get(stock.id)) return await json(res, 400, { error: "A valid active stock item is required. Restore this item first." });
       if (stock && !tracksStock(stock.name)) return await json(res, 400, { error: "Ice and water are not stock tracked." });
       if (!stock || stock.on_hand - stock.reserved < rawKilos) return await json(res, 409, { error: "Available stock changed or is insufficient. Refresh availability and adjust raw kilos." });
@@ -722,16 +735,16 @@ async function route(req, res) {
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
         const result = await db.prepare(`
-          INSERT INTO batches (reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(reference, stockItemId, rawKilos, cookedKilos, Number(body.freezerKilos || 0), body.service || "LUNCH", user.id, now());
-        await db.prepare("UPDATE stock_items SET on_hand = GREATEST(0, on_hand - ?), freezer = freezer + ? WHERE id = ?").run(rawKilos, Number(body.freezerKilos || 0), stockItemId);
+          INSERT INTO batches (reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at, dish_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(reference, stockItemId, rawKilos, cookedKilos, Number(body.freezerKilos || 0), body.service || "LUNCH", user.id, now(), dishId);
+        await db.prepare("UPDATE stock_items SET on_hand = GREATEST(0, on_hand - ?), freezer = freezer + ? WHERE id = ?").run(rawKilos, dishId ? 0 : Number(body.freezerKilos || 0), stockItemId);
         const receipt = await createCustodyReceipt(user, {
           sourceType: "BATCH",
           deviceId: body.deviceId,
           sourceReference: reference,
           action: "RAW_RELEASED_TO_COOK",
-          items: [{ stockItemId, rawKilos, cookedKilos, freezerKilos: Number(body.freezerKilos || 0) }],
+          items: [{ stockItemId, dishId, rawKilos, cookedKilos, freezerKilos: Number(body.freezerKilos || 0) }],
           kilos: rawKilos,
           condition: "COOKING_STARTED"
         });
@@ -758,7 +771,7 @@ async function route(req, res) {
         const { batch, kilos, logId } = await displayCookedBatch(db, Number(batchDisplay[1]), req.parsedBody.kilos, user.id, now());
         const receipt = await createCustodyReceipt(user, {
           sourceType: 'SERVICE_LOG', sourceReference: `SERVICE-${logId}`, action: 'DISPLAY', kilos,
-          items: [{ stockItemId: batch.stockItemId, batchId: batch.id, kilos }],
+          items: [{ stockItemId: batch.dishId || batch.stockItemId, batchId: batch.id, kilos }],
           condition: `Displayed from ${batch.reference}; standby: ${Number((batch.standby - kilos).toFixed(6))} kg`, deviceId: req.parsedBody.deviceId
         });
         await db.prepare('INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)').run(receipt.id, receipt.source_type, receipt.source_reference);
@@ -840,7 +853,7 @@ async function route(req, res) {
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)), 0) AS received,
             COALESCE((SELECT SUM(b.raw_kilos) FROM batches b WHERE b.stock_item_id = s.id AND ${reportDate('b.created_at', days)}
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0) AS consumed
-          FROM stock_items s WHERE ${trackedSql("s.")} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = s.id AND removed = 1)
+          FROM stock_items s WHERE s.item_type = 'RAW' AND ${trackedSql("s.")} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = s.id AND removed = 1)
         )
         SELECT *, CASE WHEN on_hand > 0 THEN ROUND((consumed / on_hand)::numeric, 2) ELSE NULL END AS turnover_ratio
         FROM usage ORDER BY turnover_ratio DESC

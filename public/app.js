@@ -108,8 +108,10 @@ function renderDeliveryRows(rows = [{}]) {
   $('#delivery-items').innerHTML = rows.map((row, index) => `<div class="delivery-row"><label>Item<input class="delivery-food" list="food-options" maxlength="100" required placeholder="Choose or type item" value="${escapeHTML(row.name || '')}" aria-label="Food ${index + 1}"></label><label>Bucket<select class="delivery-bucket" aria-label="Bucket for item ${index + 1}">${['raw food', 'grocery (food & non-food)'].map(bucket => `<option value="${escapeHTML(bucket)}" ${(row.category || state.bootstrap?.items.find(item => item.name.toLowerCase() === (row.name || '').trim().toLowerCase())?.category || 'raw food') === bucket ? 'selected' : ''}>${escapeHTML(bucket)}</option>`).join('')}</select></label><label>Accepted kg<input class="accepted-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Kilos" value="${escapeHTML(row.kilos || '')}" aria-label="Accepted kilos for food ${index + 1}"></label><button type="button" class="text-button remove-delivery-item" aria-label="Remove food ${index + 1}">Remove</button></div>`).join('');
 }
 function populateStockOptions() {
-  const options = '<option value="" disabled selected>Choose a dish</option>' + state.bootstrap.items.map((item) => `<option value="${item.id}">${escapeHTML(item.name)}</option>`).join('');
+  const options = '<option value="" disabled selected>Choose a raw material</option>' + state.bootstrap.items.map((item) => `<option value="${item.id}">${escapeHTML(item.name)}</option>`).join('');
   $$('.item-select').forEach((select) => { const previous = select.value; select.innerHTML = options; if (previous) select.value = previous; });
+  const dishes = '<option value="" disabled selected>Choose a prepared dish</option>' + (state.bootstrap.dishes || []).map(dish => `<option value="${dish.id}">${escapeHTML(dish.name)}</option>`).join('');
+  $$('.dish-select').forEach(select => { const previous = select.value; select.innerHTML = dishes; if (previous) select.value = previous; });
   $('#food-options').innerHTML = state.bootstrap.items.map((item) => `<option value="${escapeHTML(item.name)}"></option>`).join('');
   renderRequestCatalog();
 }
@@ -163,7 +165,7 @@ function normalizeStockItems(items = []) {
 function renderStockOverview() {
   const items = normalizeStockItems(state.bootstrap?.items);
   $('#stock-overview-table').innerHTML = ['raw food', 'grocery (food & non-food)'].map(bucket => {
-    const rows = items.filter(item => item.category === bucket && item.visible !== 0 && item.removed !== 1);
+    const rows = items.filter(item => item.category === bucket && item.visible !== 0 && item.removed !== 1 && item.itemType !== 'DISH');
     return '<section class="stock-bucket"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4>' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>Available</th><th>Reserved</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
       const available = Number(item.onHand || 0) - Number(item.reserved || 0);
       const low = available <= Number(item.reorderPoint || 0);
@@ -173,16 +175,25 @@ function renderStockOverview() {
 }
 let managedInventory = [];
 let inventoryManagementAvailable = false;
+function updateInventoryFields() {
+  const form = $('#inventory-item-form');
+  const dish = form.elements.namedItem('itemType').value === 'DISH';
+  form.elements.namedItem('itemType').disabled = Boolean(form.elements.namedItem('id').value);
+  $('#inventory-raw-fields').hidden = dish;
+  $('#inventory-raw-fields').disabled = dish;
+}
 function resetInventoryForm() {
   const form = $('#inventory-item-form');
   form.reset();
   form.elements.namedItem('id').value = '';
+  updateInventoryFields();
   $('button[type="submit"]', form).textContent = 'Add item';
 }
 function lockInventoryManager() {
   const pending = store.get(key('pending', 'inventory-management'));
   $$('input, select, button', $('#inventory-management')).forEach(control => { control.disabled = !inventoryManagementAvailable || state.busy || Boolean(pending); });
   const submit = $('#inventory-item-form button[type="submit"]');
+  $('#inventory-item-type').disabled = !inventoryManagementAvailable || state.busy || Boolean(pending) || Boolean($('#inventory-item-form input[name="id"]').value);
   submit.disabled = !inventoryManagementAvailable || state.busy;
   if (pending) submit.textContent = 'Retry pending change';
 }
@@ -212,7 +223,7 @@ async function loadInventoryManager() {
   $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr><th>Order</th><th>Item</th><th>Bucket</th><th>Display</th><th>Actions</th></tr></thead><tbody>' + items.map(item => {
     const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show', eye(item.visible)) + button(item, 'remove', 'Remove');
     const handle = item.removed ? '' : `<button type="button" class="inventory-drag secondary" data-inventory-drag="${item.id}" aria-label="Reorder ${escapeHTML(item.name)}. Drag or use Up and Down arrow keys." title="Drag up or down to reorder within this bucket. You can also focus this grip and use the Up/Down arrow keys.">⠿</button>`;
-    return `<tr data-inventory-row="${item.id}"><td>${handle}</td><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.category)}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
+    return `<tr data-inventory-row="${item.id}"><td>${handle}</td><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.itemType === 'DISH' ? 'Prepared dish' : item.category)}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
   }).join('') + '</tbody></table>' : '<p class="muted">Add your first inventory item above.</p>';
   lockInventoryManager();
 }
@@ -298,8 +309,8 @@ function updateSummary(task) {
     $('#service-reason').required = discard;
   }
   let text = '';
-  const item = (selector) => state.bootstrap.items.find((entry) => entry.id === Number($(selector).value))?.name || '';
-  if (task === 'batch' && $('#raw-kilos').value) text = `${item('#batch-item')} · ${kg($('#raw-kilos').value)} raw → ${kg($('#cooked-kilos').value)} cooked`;
+  const item = (selector) => (selector === '#service-item' || selector === '#batch-dish' ? state.bootstrap.dishes || [] : state.bootstrap.items).find((entry) => entry.id === Number($(selector).value))?.name || '';
+  if (task === 'batch' && $('#raw-kilos').value) text = `${item('#batch-dish')} · ${item('#batch-item')} · ${kg($('#raw-kilos').value)} raw → ${kg($('#cooked-kilos').value)} cooked`;
   if (task === 'service' && $('#service-kilos').value) text = `${$('input[name="event-kind"]:checked').nextElementSibling.textContent} · ${item('#service-item')} · ${kg($('#service-kilos').value)}`;
   if (task === 'delivery') text = deliveryRows().filter((row) => row.name.trim() && Number(row.kilos) > 0).map((row) => `${row.name.trim()} ${kg(row.kilos)}`).join(' · ');
   $('.entry-summary', form).textContent = text ? `${text} · ${$('#current-service').selectedOptions[0].textContent}` : 'Enter quantities to prepare this entry.';
@@ -373,15 +384,18 @@ function payload(task) {
     const rawKilos = Number($('#raw-kilos').value), cookedKilos = Number($('#cooked-kilos').value), freezerKilos = Number($('#freezer-kilos').value);
     if (freezerKilos > cookedKilos) throw new Error('Freezer kilos cannot exceed cooked kilos.');
     const stock = state.bootstrap.items.find((item) => item.id === Number($('#batch-item').value));
+    const dish = (state.bootstrap.dishes || []).find(dish => dish.id === Number($('#batch-dish').value));
+    if (!dish || !stock) throw new Error('Choose a prepared dish and a raw material.');
     if (rawKilos > stock.onHand - stock.reserved) throw new Error('Raw kilos exceed available stock. Adjust the quantity or refresh availability.');
-    return { path: '/api/batches', body: { stockItemId: stock.id, rawKilos, cookedKilos, freezerKilos, service } };
+    return { path: '/api/batches', body: { stockItemId: stock.id, dishId: dish.id, rawKilos, cookedKilos, freezerKilos, service } };
   }
   const kind = $('input[name="event-kind"]:checked').value;
   const decision = kind === 'LEFTOVER' ? $('#service-decision').value : '';
   return { path: '/api/service-logs', body: { kind, stockItemId: Number($('#service-item').value), kilos: Number($('#service-kilos').value), service, decision, reason: decision === 'DISCARD' ? $('#service-reason').value.trim() : '' } };
 }
 async function refreshStock() {
-  const { items } = await api('/api/inventory');
+  const { items, dishes } = await api('/api/inventory');
+  if (dishes) state.bootstrap.dishes = dishes;
   state.bootstrap.items = normalizeStockItems(items);
   populateStockOptions();
   availableHints();
@@ -414,7 +428,7 @@ async function submitEntry(event, task) {
     const previous = fieldValues(form);
     form.reset();
     // Keep context for rapid repeated entries; quantities and notes must be entered again.
-    $$('.item-select', form).forEach((field) => { field.value = previous[field.id]; });
+    $$('.item-select, .dish-select', form).forEach((field) => { field.value = previous[field.id]; });
     if (task === 'service') $$('input[name="event-kind"]', form).find((field) => field.value === previous.eventKind).checked = true;
     if (task === 'delivery') { renderDeliveryRows(); $('#supplier-name').value = previous['supplier-name']; }
     if (task === 'request') renderRequestRows();
@@ -1097,6 +1111,7 @@ $('#correction-form').addEventListener('submit', async (event) => {
     formError(form, error.message);
   } finally { button.disabled = false; state.busy = false; }
 });
+$('#inventory-item-type').addEventListener('change', updateInventoryFields);
 $('#inventory-item-form').addEventListener('submit', event => {
   event.preventDefault();
   const pending = store.get(key('pending', 'inventory-management'));
@@ -1129,7 +1144,7 @@ $('#inventory-management-list').addEventListener('pointermove', event => {
   inventoryDrag.targetId = null;
   const source = managedInventory.find(item => item.id === inventoryDrag.id);
   const target = managedInventory.find(item => item.id === Number(row?.dataset.inventoryRow));
-  if (!source || !target || target.removed || target.id === source.id || target.category !== source.category) return;
+  if (!source || !target || target.removed || target.id === source.id || target.category !== source.category || target.itemType !== source.itemType) return;
   inventoryDrag.targetId = target.id;
   const bounds = row.getBoundingClientRect();
   inventoryDrag.position = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
@@ -1146,7 +1161,7 @@ $('#inventory-management-list').addEventListener('keydown', async event => {
   event.preventDefault();
   const item = managedInventory.find(item => item.id === Number(handle.dataset.inventoryDrag));
   if (!item) return;
-  const siblings = managedInventory.filter(row => !row.removed && row.category === item.category);
+  const siblings = managedInventory.filter(row => !row.removed && row.category === item.category && row.itemType === item.itemType);
   const target = siblings[siblings.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1)];
   if (target) {
     await saveInventoryChange({ action: 'move', id: item.id, targetId: target.id, position: event.key === 'ArrowUp' ? 'before' : 'after' });
@@ -1162,6 +1177,8 @@ $('#inventory-management-list').addEventListener('click', async event => {
   if (action === 'edit') {
     const form = $('#inventory-item-form');
     for (const field of ['id', 'name', 'category', 'unit', 'onHand', 'reorderPoint', 'usualPrice']) form.elements.namedItem(field).value = item[field];
+    form.elements.namedItem('itemType').value = item.itemType || 'RAW';
+    updateInventoryFields();
     form.elements.namedItem('reason').value = '';
     $('button[type="submit"]', form).textContent = 'Save changes';
     form.elements.namedItem('name').focus();
