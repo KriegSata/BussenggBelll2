@@ -5,7 +5,7 @@ const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 
 const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
-const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form' };
+const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
 const store = {
   memory: new Map(),
   get(key, fallback = null) { try { return JSON.parse(localStorage.getItem(`tong:${key}`)) ?? this.memory.get(key) ?? fallback; } catch { return this.memory.get(key) ?? fallback; } },
@@ -135,9 +135,10 @@ function restoreForm(task) {
 function lockForm(task, sending) {
   const form = document.getElementById(forms[task]);
   const pending = store.get(key('pending', task));
-  $$('input, select, textarea, button', form).forEach((control) => { control.disabled = sending || Boolean(pending); });
+  const unavailable = task === 'display' && !cookedBatchesAvailable;
+  $$('input, select, textarea, button', form).forEach((control) => { control.disabled = sending || Boolean(pending) || unavailable; });
   const submit = $('button[type="submit"]', form);
-  submit.disabled = sending;
+  submit.disabled = sending || unavailable;
   submit.textContent = sending ? 'Saving…' : pending ? 'Retry save safely' : submit.dataset.label;
   form.setAttribute('aria-busy', String(sending));
   if (pending && !sending) formError(form, 'This entry is awaiting confirmation. Retry save safely before editing it.');
@@ -243,11 +244,54 @@ async function saveInventoryChange(body) {
     $$('[data-boundary]', $('#inventory-management-list')).forEach(button => { button.disabled = true; });
   }
 }
+let cookedBatches = [];
+let cookedBatchesAvailable = false;
+function displayAllocation() {
+  const batch = cookedBatches.find(batch => batch.id === Number($('#display-batch').value));
+  const text = $('#display-kilos').value.trim();
+  const kilos = Number(text);
+  const valid = Boolean(batch && /^\d+(\.\d+)?$/.test(text) && Number.isFinite(kilos) && kilos > 0 && kilos <= batch.standby);
+  return { batch, kilos, valid };
+}
+async function loadCookedBatches() {
+  const userId = state.user.id;
+  let batches;
+  try {
+    ({ batches } = await api('/api/cooked-batches'));
+  } catch (error) {
+    if (state.user.id !== userId) return;
+    cookedBatchesAvailable = false;
+    cookedBatches = [];
+    $('#cooked-batches').textContent = error.status === 404
+      ? 'Restart the Tong server in its original PowerShell window (Ctrl+C, then npm start), then click Refresh batches to enable cooked batch allocation.'
+      : `Cooked batches could not load. Click Refresh batches to retry. ${error.message}`;
+    $('#display-batch').innerHTML = '<option value="">Cooked batches unavailable</option>';
+    $('#display-input').textContent = 'Cooked batch allocation is unavailable until the server reconnects.';
+    lockForm('display', false);
+    return;
+  }
+  if (state.user.id !== userId) return;
+  cookedBatchesAvailable = true;
+  cookedBatches = batches;
+  const select = $('#display-batch');
+  const previous = select.value || store.get(key('draft', 'display'), {})['display-batch'];
+  select.innerHTML = '<option value="">Choose a cooked batch</option>' + batches.filter(batch => batch.standby > 0).map(batch => `<option value="${batch.id}">${escapeHTML(batch.reference)} · ${escapeHTML(batch.name)} · ${escapeHTML(batch.service)} · ${kg(batch.standby)} standby</option>`).join('');
+  if (previous) select.value = previous;
+  $('#cooked-batches').innerHTML = batches.length ? `<table><thead><tr><th>Batch / Dish</th><th>Service</th><th>Cooked (kg)</th><th>Display (kg)</th><th>Standby (kg)</th><th>Freezer (kg)</th><th>Valid</th></tr></thead><tbody>${batches.map(batch => `<tr><td>${escapeHTML(batch.reference)} · ${escapeHTML(batch.name)}</td><td>${escapeHTML(batch.service)}</td><td>${kg(batch.cooked)}</td><td>${kg(batch.display)}</td><td>${kg(batch.standby)}</td><td>${kg(batch.freezer)}</td><td>${batch.standby >= 0 && Math.abs(batch.cooked - batch.display - batch.standby - batch.freezer) < 1e-8 ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No cooked batches yet. Kitchen cooking logs will appear here.</p>';
+  updateSummary('display');
+  lockForm('display', false);
+}
 function updateSummary(task) {
   availableHints();
   const form = document.getElementById(forms[task]);
   if (!form) return;
   if (task === 'request') return updateRequestSummary();
+  if (task === 'display') {
+    const { batch, kilos, valid } = displayAllocation();
+    $('#display-input').textContent = batch ? `Cooked input: ${kg(batch.cooked)} · Already displayed: ${kg(batch.display)} · Standby: ${kg(batch.standby)} · Freezer: ${kg(batch.freezer)}` : 'Choose a batch logged by Kitchen.';
+    $('.entry-summary', form).textContent = batch && valid ? `Display ${kg(kilos)} more · Total display: ${kg(batch.display + kilos)} · Standby: ${kg(batch.standby - kilos)} · Valid: Yes` : 'Valid: No · Choose a batch and enter positive display kilos within its standby quantity.';
+    return;
+  }
   if (task === 'service') {
     const leftover = $('input[name="event-kind"]:checked').value === 'LEFTOVER';
     $('#leftover-fields').hidden = !leftover;
@@ -280,6 +324,7 @@ async function setTask(task, focus = true) {
   try {
     if (task === 'activity') await loadActivity();
     if (task === 'request') await loadRequests();
+    if (task === 'service') await loadCookedBatches();
     if (task === 'overview') await loadOverview();
     if (task === 'payments') await loadPayments();
     if (task === 'approvals') await loadApprovals();
@@ -299,6 +344,11 @@ function confirmAction(message, label = 'Confirm') {
 }
 function payload(task) {
   const service = $('#current-service').value;
+  if (task === 'display') {
+    const { batch, kilos, valid } = displayAllocation();
+    if (!valid) throw new Error('Choose a cooked batch and enter positive display kilos within its standby quantity.');
+    return { path: `/api/batches/${batch.id}/display`, body: { kilos } };
+  }
   if (task === 'request') return { path: '/api/requests', body: { service, notes: $('#request-notes').value, items: requestItemsPayload() } };
   if (task === 'delivery') {
     const names = new Set();
@@ -331,6 +381,7 @@ async function refreshStock() {
   populateStockOptions();
   availableHints();
   renderStockOverview();
+  if (state.user && ['KITCHEN', 'WAITER', 'MANAGER', 'OWNER'].includes(state.user.role)) await loadCookedBatches();
 }
 async function submitEntry(event, task) {
   event.preventDefault();
@@ -718,6 +769,11 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  cookedBatches = [];
+  cookedBatchesAvailable = false;
+  $('#cooked-batches').innerHTML = '';
+  $('#display-batch').innerHTML = '<option value="">Choose a cooked batch</option>';
+  $('#display-form').hidden = !['WAITER', 'MANAGER', 'OWNER'].includes(user.role);
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
@@ -786,6 +842,14 @@ $('#station-select').addEventListener('change', (event) => useStation(state.boot
 $('#current-service').addEventListener('change', () => { store.set('service', $('#current-service').value); Object.keys(forms).forEach(updateSummary); });
 $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.undo, $('#undo-button')));
 $('#print-custody').addEventListener('click', () => window.print());
+$('#refresh-cooked').addEventListener('click', () => { if (!state.busy) loadCookedBatches().catch(error => feedback(error.message, true)); });
+$('#display-all').addEventListener('click', () => {
+  if (state.busy || store.get(key('pending', 'display'))) return;
+  const { batch } = displayAllocation();
+  if (batch) $('#display-kilos').value = batch.standby;
+  saveDraft($('#display-form'), 'display');
+  updateSummary('display');
+});
 $('#activity-filter').addEventListener('submit', (event) => {
   event.preventDefault();
   renderActivity();

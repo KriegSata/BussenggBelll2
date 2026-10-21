@@ -55,6 +55,13 @@ the inventory preferences table automatically.
   keyboard focus. Use Tab to move between fields and Enter to submit the form.
 - Quantities start blank. Dish selection and service context stay ready for the
   next entry; unsaved drafts are kept separately for each station and task.
+- In Log service, Waiter, Manager, and Owner can select a kitchen cooked batch
+  and display all or part of its standby quantity. Cooked batches shows cumulative
+  display, remaining standby, freezer, and validity (cooked = display + standby +
+  freezer). Display all standby fills the amount; Save display records it. Use
+  Refresh batches to see another station's latest entries. Undo restores standby.
+  Legacy service logs without a batch link do not change batch allocation totals.
+  Restart the server after this update to add the service-log batch link.
 - Receiving uses a food field with dropdown suggestions and manual typing. Add
   rows for mixed deliveries. Unlisted names create stock items in the Other
   category when the delivery is saved; existing names are matched without case

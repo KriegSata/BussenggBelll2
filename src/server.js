@@ -12,6 +12,7 @@ const { listInventory, changeInventory } = require("./inventory-management");
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
 const staticRoot = fs.existsSync(path.join(root, "dist")) ? path.join(root, "dist") : path.join(root, "public");
+const { listCookedBatches, displayCookedBatch } = require('./cooked-batches');
 const PAYMENT_ALLOWANCE_RATE = 0.05;
 
 function reportDays(url) {
@@ -714,6 +715,32 @@ async function route(req, res) {
         return await json(res, 201, { batch: await db.prepare("SELECT * FROM batches WHERE id = ?").get(result.lastInsertRowid), receipt });
       } catch (error) {
         await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        throw error;
+      }
+    }
+    if (req.method === 'GET' && pathname === '/api/cooked-batches') {
+      const user = await requireUser(req, res, ['KITCHEN', 'WAITER', 'MANAGER', 'OWNER']);
+      if (!user) return;
+      return await json(res, 200, { batches: await listCookedBatches(db) });
+    }
+    const batchDisplay = pathname.match(/^\/api\/batches\/(\d+)\/display$/);
+    if (req.method === 'POST' && batchDisplay) {
+      const user = await requireUser(req, res, ['WAITER', 'MANAGER', 'OWNER']);
+      if (!user) return;
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        const { batch, kilos, logId } = await displayCookedBatch(db, Number(batchDisplay[1]), req.parsedBody.kilos, user.id, now());
+        const receipt = await createCustodyReceipt(user, {
+          sourceType: 'SERVICE_LOG', sourceReference: `SERVICE-${logId}`, action: 'DISPLAY', kilos,
+          items: [{ stockItemId: batch.stockItemId, batchId: batch.id, kilos }],
+          condition: `Displayed from ${batch.reference}; standby: ${Number((batch.standby - kilos).toFixed(6))} kg`, deviceId: req.parsedBody.deviceId
+        });
+        await db.prepare('INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)').run(receipt.id, receipt.source_type, receipt.source_reference);
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, 201, { receipt });
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        if (error.status) return await json(res, error.status, { error: error.message });
         throw error;
       }
     }

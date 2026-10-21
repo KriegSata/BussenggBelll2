@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS deliveries (id SERIAL PRIMARY KEY, reference TEXT NOT
 CREATE TABLE IF NOT EXISTS delivery_items (id SERIAL PRIMARY KEY, delivery_id INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), ordered_kilos DOUBLE PRECISION NOT NULL, accepted_kilos DOUBLE PRECISION NOT NULL DEFAULT 0, rejected_kilos DOUBLE PRECISION NOT NULL DEFAULT 0, condition TEXT NOT NULL DEFAULT 'PENDING');
 CREATE TABLE IF NOT EXISTS inventory_ledger (id SERIAL PRIMARY KEY, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), action TEXT NOT NULL, kilos DOUBLE PRECISION NOT NULL, reference TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS batches (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), raw_kilos DOUBLE PRECISION NOT NULL, cooked_kilos DOUBLE PRECISION NOT NULL, freezer_kilos DOUBLE PRECISION NOT NULL DEFAULT 0, service TEXT NOT NULL, created_by TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL);
-CREATE TABLE IF NOT EXISTS service_logs (id SERIAL PRIMARY KEY, kind TEXT NOT NULL, stock_item_id INTEGER REFERENCES stock_items(id), kilos DOUBLE PRECISION NOT NULL DEFAULT 0, service TEXT, decision TEXT, reason TEXT, actor_id TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE IF NOT EXISTS service_logs (id SERIAL PRIMARY KEY, kind TEXT NOT NULL, stock_item_id INTEGER REFERENCES stock_items(id), kilos DOUBLE PRECISION NOT NULL DEFAULT 0, service TEXT, decision TEXT, reason TEXT, actor_id TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL, batch_id INTEGER REFERENCES batches(id));
 CREATE TABLE IF NOT EXISTS bookings (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, customer_name TEXT NOT NULL, headcount INTEGER NOT NULL, service_date TEXT NOT NULL, discount DOUBLE PRECISION NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'BOOKED', created_by TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS custody_receipts (id SERIAL PRIMARY KEY, receipt_number TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_reference TEXT NOT NULL, action TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES users(id), actor_role TEXT NOT NULL, station TEXT NOT NULL, device_id TEXT NOT NULL, items_json TEXT NOT NULL DEFAULT '[]', kilos DOUBLE PRECISION NOT NULL DEFAULT 0, condition TEXT, photo_path TEXT, correction_of INTEGER REFERENCES custody_receipts(id), created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS reversals (receipt_id INTEGER PRIMARY KEY REFERENCES custody_receipts(id), created_at TIMESTAMPTZ NOT NULL);
@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS audit_log (id SERIAL PRIMARY KEY, actor_id TEXT NOT N
 async function initialize() {
   applyPendingRestore();
   await db.exec(schema);
+  await db.exec('ALTER TABLE service_logs ADD COLUMN IF NOT EXISTS batch_id INTEGER REFERENCES batches(id)');
   await db.exec(`ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(16,2) CHECK (unit_price >= 0);
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit TEXT;`);

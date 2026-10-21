@@ -36,6 +36,29 @@ async function request(path, options = {}) {
   return { response, body: await response.json() };
 }
 
+test('waiter batch displays persist, retry safely, undo, and serialize competing allocations', async () => {
+  const stock = await request('/api/inventory/manage', { method: 'POST', body: JSON.stringify({ action: 'add', name: 'Allocation test dish', category: 'raw food', unit: 'kg', onHand: 20, reorderPoint: 0, usualPrice: 10, reason: 'Test opening count' }) });
+  assert.equal(stock.response.status, 200);
+  const cooked = await request('/api/batches', { method: 'POST', headers: { 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ stockItemId: stock.body.item.id, rawKilos: 10, cookedKilos: 8, freezerKilos: 2, service: 'DINNER' }) });
+  assert.equal(cooked.response.status, 201);
+  const batchId = cooked.body.batch.id;
+  const endpoint = `/api/batches/${batchId}/display`;
+  const batch = async () => (await request('/api/cooked-batches', { headers: { 'x-user-id': 'waiter-1' } })).body.batches.find(row => row.id === batchId);
+  assert.equal((await batch()).standby, 6);
+  const options = { method: 'POST', headers: { 'x-user-id': 'waiter-1', 'idempotency-key': 'batch-display-retry' }, body: JSON.stringify({ kilos: 3 }) };
+  const displayed = await request(endpoint, options);
+  assert.equal(displayed.response.status, 201);
+  assert.equal((await request(endpoint, options)).body.receipt.id, displayed.body.receipt.id);
+  assert.deepEqual([(await batch()).display, (await batch()).standby], [3, 3]);
+  assert.equal((await request(`/api/custody/${displayed.body.receipt.id}/undo`, { method: 'POST', headers: { 'x-user-id': 'waiter-1' } })).response.status, 200);
+  assert.equal((await batch()).standby, 6);
+  const competing = await Promise.all(['display-a', 'display-b'].map(key => request(endpoint, { method: 'POST', headers: { 'x-user-id': 'waiter-1', 'idempotency-key': key }, body: JSON.stringify({ kilos: 4 }) })));
+  assert.deepEqual(competing.map(result => result.response.status).sort(), [201, 409]);
+  assert.equal((await batch()).standby, 2);
+  assert.equal((await request(endpoint, { method: 'POST', headers: { 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ kilos: 1 }) })).response.status, 403);
+  assert.equal((await request('/api/cooked-batches', { headers: { 'x-user-id': 'accountant-1' } })).response.status, 403);
+});
+
 test("health endpoint responds", async () => {
   const { response, body } = await request("/api/health");
   assert.equal(response.status, 200);
