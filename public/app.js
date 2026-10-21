@@ -206,11 +206,12 @@ async function loadInventoryManager() {
   if (!inventoryManagementAvailable) $('#inventory-management-status').textContent = '';
   inventoryManagementAvailable = true;
   managedInventory = items;
-  const button = (item, action, label, content = label) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" title="${escapeHTML(label)}" aria-label="${escapeHTML(label + ' ' + item.name)}">${content}</button>`;
+  const descriptions = { edit: 'Load this item into the form below to change its name or details.', hide: 'Hide this item from the stock overview. It stays available for operations.', show: 'Show this item in the stock overview again.', remove: 'Remove this item from active lists while keeping its history. You can restore it later.', restore: 'Return this removed item to active inventory.' };
+  const button = (item, action, label, content = label) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" title="${escapeHTML(descriptions[action])}" aria-label="${escapeHTML(label + ' ' + item.name)}">${content}</button>`;
   const eye = visible => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${visible ? '' : '<path d="m3 3 18 18"/>'}</svg>`;
   $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr><th>Order</th><th>Item</th><th>Bucket</th><th>Display</th><th>Actions</th></tr></thead><tbody>' + items.map(item => {
     const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show', eye(item.visible)) + button(item, 'remove', 'Remove');
-    const handle = item.removed ? '' : `<button type="button" class="inventory-drag secondary" data-inventory-drag="${item.id}" aria-label="Reorder ${escapeHTML(item.name)}. Drag or use Up and Down arrow keys." title="Drag to reorder within this bucket">⠿</button>`;
+    const handle = item.removed ? '' : `<button type="button" class="inventory-drag secondary" data-inventory-drag="${item.id}" aria-label="Reorder ${escapeHTML(item.name)}. Drag or use Up and Down arrow keys." title="Drag up or down to reorder within this bucket. You can also focus this grip and use the Up/Down arrow keys.">⠿</button>`;
     return `<tr data-inventory-row="${item.id}"><td>${handle}</td><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.category)}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
   }).join('') + '</tbody></table>' : '<p class="muted">Add your first inventory item above.</p>';
   lockInventoryManager();
@@ -315,6 +316,7 @@ async function setTask(task, focus = true) {
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
   $('#task-title').textContent = titles[task];
+  $('#manage-inventory').textContent = task === 'inventory' ? 'Back to overview' : 'Manage inventory';
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
   if (forms[task] && focus) $('select, input:not([type=radio]), button', document.getElementById(forms[task]))?.focus();
@@ -942,7 +944,7 @@ $('#refresh-approvals').addEventListener('click', () => {
 });
 $('#manage-inventory').addEventListener('click', () => {
   if (state.busy || !oversightRoles.includes(state.user.role)) return;
-  setTask('inventory');
+  setTask(state.task === 'inventory' ? 'overview' : 'inventory');
 });
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');

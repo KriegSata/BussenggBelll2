@@ -174,7 +174,7 @@
       </section>
       <section class="view" data-panel="inventory">
         <article id="inventory-management" class="card" hidden>
-            <div class="section-heading"><h3>Manage inventory</h3><button type="button" class="secondary" data-task="overview">Back to overview</button></div>
+            <div class="section-heading"><h3>Manage inventory</h3></div>
             <p class="muted">Hidden items stay available for operations. Removed items leave active lists; history is retained.</p>
             <p class="muted">Drag the grip to reorder within a bucket, or focus it and use the Up/Down arrow keys. Use the eye to hide or show an item.</p>
             <div id="inventory-management-list" class="inventory-management-list"></div>
@@ -190,7 +190,7 @@
                 <label>Usual price<input name="usualPrice" type="number" min="0" step="any" value="0" required></label>
               </div>
               <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label>
-              <div class="form-actions"><button type="submit" class="primary">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary">Clear form</button></div>
+              <div class="form-actions"><button type="submit" class="primary" title="Save the new inventory item or the changes to the item you are editing.">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary" title="Clear the form and return to adding a new item. Saved items are unchanged.">Clear form</button></div>
               <p id="inventory-management-status" role="status" aria-live="polite"></p>
             </form>
         </article>

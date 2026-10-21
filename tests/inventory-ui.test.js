@@ -128,5 +128,5 @@ test('inventory editor is on its own page and absent from Overview', () => {
   assert.ok(!overview.includes('id="inventory-item-form"'));
   const inventory = html.slice(html.indexOf('data-panel="inventory"'), html.indexOf('data-panel="dishes"'));
   assert.ok(inventory.includes('id="inventory-item-form"'));
-  assert.ok(inventory.includes('Back to overview'));
+  assert.ok(!inventory.includes('Back to overview'));
 });
