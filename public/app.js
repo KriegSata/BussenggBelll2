@@ -546,24 +546,67 @@ async function loadApprovals() {
     }
   }));
 }
-async function loadPayments() {
-  const [{ payments }, { purchases }] = await Promise.all([api('/api/payments'), api('/api/purchases')]);
-  const approvedPurchases = purchases.filter((purchase) => purchase.status === 'APPROVED');
-  $('#payment-form').hidden = state.user.role !== 'ACCOUNTANT';
-  $('#payment-purchase').innerHTML = '<option value="" disabled selected>Choose an approved purchase</option>' +
-    approvedPurchases.map((purchase) => `<option value="${purchase.id}">${escapeHTML(purchase.reference)} · Authorized up to ${Number(purchase.authorization_limit || purchase.total_estimate || 0).toFixed(2)}</option>`).join('');
+let approvedPaymentPurchases = [];
+let paymentPage = 1;
+let paymentLoad = 0;
+function setPaymentFormOpen(open) {
+  const visible = open && state.user.role === 'ACCOUNTANT';
+  $('#payment-form').hidden = !visible;
+  $('#toggle-payment-form').setAttribute('aria-expanded', String(visible));
+  $('#toggle-payment-form').textContent = visible ? 'Close payment form' : 'Record payment';
+  if (visible) $('#payment-purchase').focus();
+}
+function paymentPurchaseMatches(value) {
+  const query = value.trim().toLowerCase();
+  return approvedPaymentPurchases.filter(purchase => `${purchase.reference} ${purchase.supplier_name || ''}`.toLowerCase().includes(query))
+    .sort((a, b) => Number(b.reference.toLowerCase().startsWith(query)) - Number(a.reference.toLowerCase().startsWith(query)) || a.reference.localeCompare(b.reference));
+}
+function updatePaymentPurchaseMatches() {
+  const input = $('#payment-purchase');
+  const matches = paymentPurchaseMatches(input.value);
+  input.setCustomValidity('');
+  $('#payment-purchase-options').innerHTML = matches.map(purchase => `<option value="${escapeHTML(purchase.reference)}">${escapeHTML(purchase.supplier_name || '')} · Authorized up to ${Number(purchase.authorization_limit ?? purchase.total_estimate ?? 0).toFixed(2)}</option>`).join('');
+  const exact = matches.find(purchase => purchase.reference.toLowerCase() === input.value.trim().toLowerCase());
+  $('#payment-purchase-match').textContent = exact ? `Selected: ${exact.reference} · ${exact.supplier_name || ''}` : input.value.trim() && matches.length ? `Closest match: ${matches[0].reference} · ${matches[0].supplier_name || ''}. Select a suggested purchase to confirm.` : matches.length ? 'Type a purchase reference or supplier to find a match.' : 'No approved purchases match.';
+}
+async function loadPayments(page = paymentPage) {
+  const load = ++paymentLoad;
+  const userId = state.user.id;
+  const from = $('#payment-from').value, to = $('#payment-to').value;
+  const amount = $('#payment-filter-amount').value, method = $('#payment-filter-method').value;
+  if (from && to && from > to) { $('#payments').innerHTML = ''; $('#payments-previous').disabled = true; $('#payments-next').disabled = true; $('#payments-page').textContent = ''; $('#payment-filter-status').textContent = 'From must be on or before To.'; return; }
+  $('#payments-previous').disabled = true;
+  $('#payments-next').disabled = true;
+  $('#payments').innerHTML = '';
+  $('#payments-page').textContent = 'Loading…';
+  const query = new URLSearchParams({ page: String(page) });
+  if (from) query.set('from', from);
+  if (to) query.set('to', to);
+  if (amount !== '') query.set('amount', amount);
+  if (method) query.set('method', method);
+  const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=APPROVED')]);
+  if (state.user.id !== userId || load !== paymentLoad) return;
+  paymentPage = currentPage;
+  $('#payments-page').textContent = `Page ${currentPage} of ${totalPages}`;
+  $('#payments-previous').disabled = currentPage <= 1;
+  $('#payments-next').disabled = currentPage >= totalPages;
+  approvedPaymentPurchases = purchases.filter(purchase => purchase.status === 'APPROVED');
+  $('#toggle-payment-form').hidden = state.user.role !== 'ACCOUNTANT';
+  if (state.user.role !== 'ACCOUNTANT') setPaymentFormOpen(false);
+  updatePaymentPurchaseMatches();
+  $('#payment-filter-status').textContent = `${payments.length} of ${total} payment records shown. Dates use Asia/Manila.`;
   if (state.user.role === 'ACCOUNTANT') {
     $('#payment-form h3').textContent = `Record payment (5% allowance included)`;
   }
-  $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Purchase</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
+  $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
     const action = payment.status === 'PENDING_APPROVAL' && ['MANAGER', 'OWNER'].includes(state.user.role)
       ? `<button class="secondary" data-payment="${payment.id}" data-action="approve">Approve payment</button>`
       : payment.status === 'APPROVED' && state.user.role === 'ACCOUNTANT'
         ? `<button class="secondary" data-payment="${payment.id}" data-action="release">Release money</button>`
         : '';
     const remaining = Math.max(0, Number(payment.authorization_limit || 0) - Number(payment.payment_total || 0));
-    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
-  }).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>';
+    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
+  }).join('')}</tbody></table>` : `<p class="muted">${from || to || amount !== '' || method ? 'No payments match these filters.' : 'No payments recorded yet.'}</p>`;
   $$('[data-payment]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
     state.busy = true;
@@ -585,18 +628,21 @@ $('#payment-form').addEventListener('submit', async (event) => {
   const button = $('button[type="submit"]', event.target);
   button.disabled = true;
   try {
+    const purchase = approvedPaymentPurchases.find(purchase => purchase.reference.toLowerCase() === $('#payment-purchase').value.trim().toLowerCase());
+    if (!purchase) throw new Error('Choose an approved purchase from the matching suggestions.');
     await api('/api/payments', {
       method: 'POST',
       body: JSON.stringify({
-        purchaseRequestId: Number($('#payment-purchase').value),
+        purchaseRequestId: purchase.id,
         amount: Number($('#payment-amount').value),
         method: $('#payment-method').value,
         proofPhoto: $('#payment-proof').value.trim()
       })
     });
     event.target.reset();
+    setPaymentFormOpen(false);
     feedback('Payment recorded and sent for approval.');
-    await loadPayments();
+    await loadPayments(1);
   } catch (apiError) {
     error.textContent = apiError.message;
     error.classList.remove('hidden');
@@ -605,6 +651,24 @@ $('#payment-form').addEventListener('submit', async (event) => {
     button.disabled = false;
   }
 });
+$('#payment-purchase').addEventListener('input', updatePaymentPurchaseMatches);
+$('#toggle-payment-form').addEventListener('click', () => { if (!state.busy) setPaymentFormOpen($('#payment-form').hidden); });
+$('#toggle-payment-filter').addEventListener('click', () => {
+  const filter = $('#payment-filter');
+  filter.hidden = !filter.hidden;
+  $('#toggle-payment-filter').setAttribute('aria-expanded', String(!filter.hidden));
+  $('#toggle-payment-filter').textContent = filter.hidden ? 'Filter payments' : 'Hide filters';
+});
+$('#payment-filter').addEventListener('submit', event => {
+  event.preventDefault();
+  loadPayments(1).catch(error => { $('#payments').innerHTML = ''; $('#payment-filter-status').textContent = error.message; });
+});
+$('#clear-payment-filter').addEventListener('click', () => {
+  $('#payment-filter').reset();
+  loadPayments(1).catch(error => { $('#payments').innerHTML = ''; $('#payment-filter-status').textContent = error.message; });
+});
+$('#payments-previous').addEventListener('click', () => { if (!state.busy && paymentPage > 1) loadPayments(paymentPage - 1).catch(error => feedback(error.message, true)); });
+$('#payments-next').addEventListener('click', () => { if (!state.busy) loadPayments(paymentPage + 1).catch(error => feedback(error.message, true)); });
 function populateActivityFilters() {
   const receipts = state.activityReceipts;
   const person = $('#activity-person').value;
@@ -793,6 +857,8 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  setPaymentFormOpen(false);
+  $('#toggle-payment-form').hidden = user.role !== 'ACCOUNTANT';
   cookedBatches = [];
   cookedBatchesAvailable = false;
   $('#cooked-batches').innerHTML = '';

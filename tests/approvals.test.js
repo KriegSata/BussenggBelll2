@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
-const approvalCode = source.slice(source.indexOf('let approvalLoad ='), source.indexOf('async function loadPayments()'));
+const approvalCode = source.slice(source.indexOf('let approvalLoad ='), source.indexOf('async function loadPayments('));
 
 function harness(role, confirm = true) {
   const nodes = new Map();

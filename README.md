@@ -111,6 +111,14 @@ source and backup directory.
 
 ## Reports and exports
 
+Payments supports inclusive From/To date filters in Asia/Manila, an exact amount
+filter, and a Cash/Bank/GCash method filter. It displays five records per page
+with Previous/Next buttons. Accountant opens the entry form using Record payment;
+the form starts closed. The Approved purchase field
+accepts typing to match a purchase reference or supplier; reference prefixes rank
+first. Select a suggested reference before recording a payment. Date filtering
+runs before pagination, so older matching payments remain accessible.
+
 Owner, Manager, and Accountant stations have a **Reports** tab using the existing
 workspace layout. Choose a period and select **Apply period**. Daily means today,
 weekly means the last 7 calendar days, and monthly means the last 30 calendar days,

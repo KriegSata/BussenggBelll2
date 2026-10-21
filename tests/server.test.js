@@ -582,3 +582,23 @@ test("backup routes are restricted and reject path traversal", async () => {
   const missing = await request('/api/backups/restore', { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ name: 'does-not-exist.dump' }) });
   assert.equal(missing.response.status, 404);
 });
+
+test('payments filter inclusive Manila dates before returning five records per page', async () => {
+  const purchase = await request('/api/purchases', { method: 'POST', body: JSON.stringify({ items: [{ stockItemId: 1, kilos: 1, estimatedPrice: 100 }] }) });
+  assert.equal(purchase.response.status, 201);
+  const dates = ['2000-12-31T15:59:59Z', '2000-12-31T16:00:00Z', '2001-01-01T01:00:00Z', '2001-01-01T02:00:00Z', '2001-01-01T03:00:00Z', '2001-01-01T04:00:00Z', '2001-01-01T15:59:59Z', '2001-01-01T16:00:00Z'];
+  for (const [index, date] of dates.entries()) {
+    await db.prepare("INSERT INTO payments (reference, purchase_request_id, amount, method, status, prepared_by, created_at) VALUES (?, ?, 1, 'CASH', 'APPROVED', 'accountant-1', ?)").run(`DATE-PAY-${index}`, purchase.body.purchase.id, date);
+  }
+  const first = await request('/api/payments?from=2001-01-01&to=2001-01-01&page=1');
+  assert.equal(first.response.status, 200);
+  assert.equal(first.body.total, 6);
+  assert.equal(first.body.payments.length, 5);
+  assert.equal(first.body.totalPages, 2);
+  const last = await request('/api/payments?from=2001-01-01&to=2001-01-01&page=2');
+  assert.equal(last.body.payments.length, 1);
+  const references = [...first.body.payments, ...last.body.payments].map(payment => payment.reference);
+  assert.equal(new Set(references).size, 6);
+  assert.ok(!references.includes('DATE-PAY-0') && !references.includes('DATE-PAY-7'));
+  assert.equal((await request('/api/payments?from=2001-02-30&page=1')).response.status, 400);
+});

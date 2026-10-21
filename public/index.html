@@ -58,11 +58,14 @@
         <div id="approvals-list" class="stack"></div>
       </section>
       <section class="view" data-panel="payments">
-        <form id="payment-form" class="card entry-form">
+        <div class="section-heading"><button type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button></div>
+        <form id="payment-form" class="card entry-form" hidden>
           <h3>Record payment</h3>
           <label>Approved purchase
-            <select id="payment-purchase" required></select>
+            <input id="payment-purchase" list="payment-purchase-options" required autocomplete="off" placeholder="Type purchase reference or supplier">
+            <datalist id="payment-purchase-options"></datalist>
           </label>
+          <p id="payment-purchase-match" class="muted" role="status"></p>
           <div class="form-grid">
             <label>Amount<input id="payment-amount" type="number" min="0" step="0.01" required placeholder="Enter amount"></label>
             <label>Payment method
@@ -77,7 +80,14 @@
           <p class="form-error hidden" id="payment-error" role="alert"></p>
           <div class="form-actions"><button class="primary" type="submit">Record payment</button></div>
         </form>
-        <div class="card table-card"><h3>Payments</h3><div id="payments"></div></div>
+        <div class="section-heading"><button type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter">Filter payments</button></div>
+        <form id="payment-filter" class="card activity-filter" hidden>
+          <h3>Filter payments</h3>
+          <div class="form-grid"><label>From<input id="payment-from" type="date"></label><label>To<input id="payment-to" type="date"></label><label>Amount (₱)<input id="payment-filter-amount" type="number" min="0" step="0.01" placeholder="Any amount"></label><label>Payment method<select id="payment-filter-method"><option value="">All methods</option><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="GCASH">GCash</option></select></label></div>
+          <div class="form-actions"><button type="button" id="clear-payment-filter" class="secondary">Clear filter</button><button type="submit" class="primary">Apply filter</button></div>
+          <p id="payment-filter-status" class="muted" role="status"></p>
+        </form>
+        <div class="card table-card"><h3>Payments</h3><div id="payments"></div><div class="form-actions"><button type="button" id="payments-previous" class="secondary" disabled>Previous</button><span id="payments-page" role="status"></span><button type="button" id="payments-next" class="secondary" disabled>Next</button></div></div>
       </section>
       <section class="view" data-panel="request">
         <form id="request-form" class="card entry-form">

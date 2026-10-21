@@ -431,6 +431,7 @@ async function route(req, res) {
     if (req.method === "GET" && pathname === "/api/purchases") {
       const user = await requireUser(req, res);
       if (!user) return;
+      const approvedOnly = url.searchParams.get('status') === 'APPROVED';
       return await json(res, 200, { purchases: await db.prepare(`
         SELECT p.*, u.name AS prepared_by_name, a.name AS approved_by_name, s.name AS supplier_name,
           ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
@@ -439,13 +440,38 @@ async function route(req, res) {
         JOIN users u ON u.id = p.prepared_by
         LEFT JOIN users a ON a.id = p.approved_by
         LEFT JOIN suppliers s ON s.id = p.supplier_id
-        ORDER BY p.id DESC LIMIT 100
+        ${approvedOnly ? "WHERE p.status = 'APPROVED'" : ''}
+        ORDER BY p.id DESC ${approvedOnly ? '' : 'LIMIT 100'}
       `).all(PAYMENT_ALLOWANCE_RATE) });
     }
     if (req.method === "GET" && pathname === "/api/payments") {
       const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
       if (!user) return;
-      return await json(res, 200, { payments: await db.prepare(`
+      const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+      for (const date of [from, to].filter(Boolean)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000') || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return await json(res, 400, { error: 'A valid payment date is required.' });
+      }
+      if (from && to && from > to) return await json(res, 400, { error: 'From must be on or before To.' });
+      const requestedPage = Number(url.searchParams.get('page') || 1);
+      if (!Number.isSafeInteger(requestedPage) || requestedPage < 1 || !Number.isSafeInteger((requestedPage - 1) * 5)) return await json(res, 400, { error: 'A valid payment page is required.' });
+      const clauses = [], params = [];
+      if (from) { clauses.push("(p.created_at AT TIME ZONE 'Asia/Manila')::date >= ?::date"); params.push(from); }
+      if (to) { clauses.push("(p.created_at AT TIME ZONE 'Asia/Manila')::date <= ?::date"); params.push(to); }
+      const amount = url.searchParams.get('amount'), method = url.searchParams.get('method');
+      if (amount !== null && amount !== '') {
+        if (!/^\d+(\.\d{1,2})?$/.test(amount) || !Number.isSafeInteger(Math.round(Number(amount) * 100))) return await json(res, 400, { error: 'A valid nonnegative amount with up to two decimal places is required.' });
+        clauses.push('p.amount::numeric = ?::numeric'); params.push(amount);
+      }
+      if (method) {
+        if (!['CASH', 'BANK', 'GCASH'].includes(method)) return await json(res, 400, { error: 'A valid payment method is required.' });
+        clauses.push('p.method = ?'); params.push(method);
+      }
+      const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+      const total = (await db.prepare(`SELECT COUNT(*) AS count FROM payments p ${where}`).get(...params)).count;
+      const limit = url.searchParams.has('page') ? 5 : 100;
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      const page = Math.min(requestedPage, totalPages);
+      return await json(res, 200, { page, total, totalPages, payments: await db.prepare(`
         SELECT p.*, pr.reference AS purchase_reference, u.name AS prepared_by_name,
           a.name AS approved_by_name, r.name AS released_by_name,
           pr.total_estimate, ROUND((pr.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
@@ -455,8 +481,8 @@ async function route(req, res) {
         JOIN users u ON u.id = p.prepared_by
         LEFT JOIN users a ON a.id = p.approved_by
         LEFT JOIN users r ON r.id = p.released_by
-        ORDER BY p.id DESC LIMIT 100
-      `).all(PAYMENT_ALLOWANCE_RATE) });
+        ${where} ORDER BY p.id DESC LIMIT ? OFFSET ?
+      `).all(PAYMENT_ALLOWANCE_RATE, ...params, limit, (page - 1) * limit) });
     }
     const purchaseAction = pathname.match(/^\/api\/purchases\/(\d+)\/(approve|hold)$/);
     if (req.method === "POST" && purchaseAction) {
