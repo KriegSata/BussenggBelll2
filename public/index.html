@@ -28,6 +28,7 @@
       <button data-task="override" hidden>Overide</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
+      <button data-task="dishes" hidden>Dish status</button>
       <button data-task="approvals" hidden>Approvals</button>
       <button data-task="reports" hidden>Reports</button>
       <button data-task="backup" hidden>Backups</button>
@@ -188,6 +189,14 @@
             </form>
             <div id="inventory-management-list" class="inventory-management-list"></div>
           </details>
+        </article>
+      </section>
+      <section class="view" data-panel="dishes">
+        <article class="card">
+          <div class="section-heading"><h3>Displayed dishes, standby &amp; freezer</h3><button type="button" id="refresh-dishes" class="secondary">Refresh dishes</button></div>
+          <p class="muted">Each row shows a kitchen batch and its saved allocation. Display is the total sent to service; standby is the cooked quantity remaining outside the freezer.</p>
+          <p id="dish-status-message" class="muted" role="status"></p>
+          <div id="dish-status-table" class="table-card"></div>
         </article>
       </section>
       <section class="view" data-panel="reports">

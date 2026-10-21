@@ -62,6 +62,11 @@ the inventory preferences table automatically.
   Refresh batches to see another station's latest entries. Undo restores standby.
   Legacy service logs without a batch link do not change batch allocation totals.
   Restart the server after this update to add the service-log batch link.
+- Admin (Owner) and Manager have a **Dish status** page with separate Display,
+  Standby, and Freezer columns for each cooked batch, alongside dish, service,
+  batch reference, and cooking time. Refresh dishes loads the latest saved
+  allocations, including display reversals. Display is cumulative food sent to
+  service, rather than a live measurement of food remaining on the buffet.
 - Receiving uses a food field with dropdown suggestions and manual typing. Add
   rows for mixed deliveries. Unlisted names create stock items in the Other
   category when the delivery is saved; existing names are matched without case

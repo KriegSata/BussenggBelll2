@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups' };
 const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -275,9 +275,9 @@ async function loadCookedBatches() {
   cookedBatches = batches;
   const select = $('#display-batch');
   const previous = select.value || store.get(key('draft', 'display'), {})['display-batch'];
-  select.innerHTML = '<option value="">Choose a cooked batch</option>' + batches.filter(batch => batch.standby > 0).map(batch => `<option value="${batch.id}">${escapeHTML(batch.reference)} · ${escapeHTML(batch.name)} · ${escapeHTML(batch.service)} · ${kg(batch.standby)} standby</option>`).join('');
+  select.innerHTML = '<option value="">Choose a cooked batch</option>' + batches.filter(batch => batch.standby > 0).map(batch => `<option value="${batch.id}">${batchCode(batch.id)} · ${escapeHTML(batch.name)} · ${escapeHTML(batch.service)} · ${kg(batch.standby)} standby</option>`).join('');
   if (previous) select.value = previous;
-  $('#cooked-batches').innerHTML = batches.length ? `<table><thead><tr><th>Batch / Dish</th><th>Service</th><th>Cooked (kg)</th><th>Display (kg)</th><th>Standby (kg)</th><th>Freezer (kg)</th><th>Valid</th></tr></thead><tbody>${batches.map(batch => `<tr><td>${escapeHTML(batch.reference)} · ${escapeHTML(batch.name)}</td><td>${escapeHTML(batch.service)}</td><td>${kg(batch.cooked)}</td><td>${kg(batch.display)}</td><td>${kg(batch.standby)}</td><td>${kg(batch.freezer)}</td><td>${batch.standby >= 0 && Math.abs(batch.cooked - batch.display - batch.standby - batch.freezer) < 1e-8 ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No cooked batches yet. Kitchen cooking logs will appear here.</p>';
+  $('#cooked-batches').innerHTML = batches.length ? `<table><thead><tr><th>Batch / Dish</th><th>Service</th><th>Cooked (kg)</th><th>Display (kg)</th><th>Standby (kg)</th><th>Freezer (kg)</th><th>Valid</th></tr></thead><tbody>${batches.map(batch => `<tr><td>${batchCode(batch.id)} · ${escapeHTML(batch.name)}</td><td>${escapeHTML(batch.service)}</td><td>${kg(batch.cooked)}</td><td>${kg(batch.display)}</td><td>${kg(batch.standby)}</td><td>${kg(batch.freezer)}</td><td>${batch.standby >= 0 && Math.abs(batch.cooked - batch.display - batch.standby - batch.freezer) < 1e-8 ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No cooked batches yet. Kitchen cooking logs will appear here.</p>';
   updateSummary('display');
   lockForm('display', false);
 }
@@ -308,7 +308,7 @@ function updateSummary(task) {
 }
 async function setTask(task, focus = true) {
   if (state.busy) return;
-  if (task === 'request' && !oversightRoles.includes(state.user.role)) return;
+  if (['request', 'dishes'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   state.task = task;
   store.set(`task:${state.user.id}`, task);
   const inOversight = task === 'override' || oversightTasks.includes(task);
@@ -326,6 +326,7 @@ async function setTask(task, focus = true) {
     if (task === 'request') await loadRequests();
     if (task === 'service') await loadCookedBatches();
     if (task === 'overview') await loadOverview();
+    if (task === 'dishes') await loadDishStatus();
     if (task === 'payments') await loadPayments();
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadReports();
@@ -381,7 +382,8 @@ async function refreshStock() {
   populateStockOptions();
   availableHints();
   renderStockOverview();
-  if (state.user && ['KITCHEN', 'WAITER', 'MANAGER', 'OWNER'].includes(state.user.role)) await loadCookedBatches();
+  if (state.task === 'dishes') await loadDishStatus();
+  else if (state.user && ['KITCHEN', 'WAITER', 'MANAGER', 'OWNER'].includes(state.user.role)) await loadCookedBatches();
 }
 async function submitEntry(event, task) {
   event.preventDefault();
@@ -672,6 +674,29 @@ async function loadOverview() {
   renderStockOverview();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
 }
+function batchCode(batchId) {
+  return `B-${Number(batchId).toString(36).toUpperCase().padStart(4, '0')}`;
+}
+async function loadDishStatus() {
+  if (!oversightRoles.includes(state.user.role)) return;
+  const userId = state.user.id;
+  $('#dish-status-message').textContent = 'Loading dish allocations…';
+  $('#dish-status-table').innerHTML = '';
+  try {
+    const { batches } = await api('/api/cooked-batches');
+    if (state.user.id !== userId) return;
+    $('#dish-status-table').innerHTML = reportTable(batches, [
+      ['Dish', 'name'], ['Batch', 'id', batchCode], ['Cooked at', 'created_at', value => new Date(value).toLocaleString()],
+      ['Service', 'service'], ['Display', 'display', kg], ['Standby', 'standby', kg], ['Freezer', 'freezer', kg]
+    ], 'No cooked batches yet. Kitchen cooking logs will appear here.');
+    $('#dish-status-message').textContent = `${batches.length} batch${batches.length === 1 ? '' : 'es'} shown. Quantities are in kilograms.`;
+  } catch (error) {
+    if (state.user.id !== userId) return;
+    $('#dish-status-message').textContent = error.status === 404
+      ? 'Restart the Tong server in its original PowerShell window (Ctrl+C, then npm start), then click Refresh dishes.'
+      : `Dish allocations could not load. Click Refresh dishes to retry. ${error.message}`;
+  }
+}
 function reportTable(rows, columns, emptyText = 'No data for this period.') {
   if (!rows.length) return `<p class="muted">${emptyText}</p>`;
   return `<table><thead><tr>${columns.map(([label]) => `<th>${escapeHTML(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map(([, key, format]) => `<td>${escapeHTML(format ? format(row[key], row) : row[key] ?? '—')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -772,12 +797,14 @@ function useStation(user, initial = false) {
   cookedBatches = [];
   cookedBatchesAvailable = false;
   $('#cooked-batches').innerHTML = '';
+  $('#dish-status-table').innerHTML = '';
+  $('#dish-status-message').textContent = '';
   $('#display-batch').innerHTML = '<option value="">Choose a cooked batch</option>';
   $('#display-form').hidden = !['WAITER', 'MANAGER', 'OWNER'].includes(user.role);
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
+  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
@@ -843,6 +870,7 @@ $('#current-service').addEventListener('change', () => { store.set('service', $(
 $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.undo, $('#undo-button')));
 $('#print-custody').addEventListener('click', () => window.print());
 $('#refresh-cooked').addEventListener('click', () => { if (!state.busy) loadCookedBatches().catch(error => feedback(error.message, true)); });
+$('#refresh-dishes').addEventListener('click', () => { if (!state.busy) loadDishStatus(); });
 $('#display-all').addEventListener('click', () => {
   if (state.busy || store.get(key('pending', 'display'))) return;
   const { batch } = displayAllocation();
