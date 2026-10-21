@@ -806,3 +806,8 @@ dialog p {
     box-shadow:none
   }
 }
+
+.section-heading > button:only-child,
+.section-heading > div:only-child {
+  margin-inline-start:auto;
+}

@@ -318,6 +318,9 @@ async function setTask(task, focus = true) {
   $('#task-title').textContent = titles[task];
   $('#refresh-stock').hidden = task !== 'overview';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
+  $$('[data-page-action]').forEach(button => {
+    button.hidden = button.dataset.pageAction !== task || (button.id === 'toggle-payment-form' && state.user.role !== 'ACCOUNTANT');
+  });
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
   if (forms[task] && focus) $('select, input:not([type=radio]), button', document.getElementById(forms[task]))?.focus();
@@ -592,7 +595,7 @@ async function loadPayments(page = paymentPage) {
   $('#payments-previous').disabled = currentPage <= 1;
   $('#payments-next').disabled = currentPage >= totalPages;
   approvedPaymentPurchases = purchases.filter(purchase => purchase.status === 'APPROVED');
-  $('#toggle-payment-form').hidden = state.user.role !== 'ACCOUNTANT';
+  $('#toggle-payment-form').hidden = state.task !== 'payments' || state.user.role !== 'ACCOUNTANT';
   if (state.user.role !== 'ACCOUNTANT') setPaymentFormOpen(false);
   updatePaymentPurchaseMatches();
   $('#payment-filter-status').textContent = `${payments.length} of ${total} payment records shown. Dates use Asia/Manila.`;
