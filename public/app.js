@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -403,6 +403,7 @@ async function setTask(task, focus = true) {
   $('#task-title').textContent = titles[task];
   $('#refresh-stock').hidden = task !== 'overview';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
+  $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => {
     button.hidden = button.dataset.pageAction !== task || (button.id === 'toggle-payment-form' && state.user.role !== 'ACCOUNTANT');
   });
@@ -418,8 +419,10 @@ async function setTask(task, focus = true) {
     if (task === 'dishes') await loadDishStatus();
     if (task === 'payments') await loadPayments();
     if (task === 'approvals') await loadApprovals();
+    if (task === 'reports') await loadEodInbox();
     if (task === 'reports') await loadReports();
     if (task === 'backup') await loadBackups();
+    if (task === 'eod') resetEodPreview();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -857,6 +860,149 @@ async function loadActivity() {
   populateActivityFilters();
   renderActivity();
 }
+function resetEodPreview() {
+  $('#eod-results').hidden = true;
+  $('#eod-results').classList.remove('eod-appear');
+  $('#eod-submit-form').hidden = true;
+  $('#eod-submit-form').classList.remove('eod-appear');
+  $('#print-eod').hidden = true;
+  $('#eod-status').textContent = '';
+}
+function updateAccountantPaymentMethods(restore = null) {
+  const fieldset = $('fieldset[data-eod-role="ACCOUNTANT"]');
+  const buttons = $$('[data-eod-method]', fieldset);
+  const activeMethod = restore === null
+    ? buttons.find(button => button.getAttribute('aria-selected') === 'true')?.dataset.eodMethod || ''
+    : String(restore || '');
+  for (const button of buttons) {
+    const active = activeMethod === button.dataset.eodMethod;
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+    button.classList.toggle('selected', active);
+    const panel = $(`[data-eod-method-panel="${button.dataset.eodMethod}"]`, fieldset);
+    panel.hidden = !active;
+    panel.classList.toggle('eod-appear', active);
+    const input = $('[name]', panel);
+    if (input) {
+      input.disabled = !active || fieldset.hidden;
+      input.required = active && !fieldset.hidden;
+    }
+  }
+  $('#eod-active-payment-method').value = activeMethod;
+}
+function renderEod(report) {
+  const accountant = report.role === 'ACCOUNTANT';
+  const description = {
+    WAITER: 'Your recorded service and handoff activity for this date and service.',
+    KITCHEN: 'Your cooking batches, service logs, and handoffs for this date and service.',
+    ACCOUNTANT: 'Your payments and their approval and release status for this date.'
+  }[report.role];
+  $('#eod-description').textContent = description;
+  const totals = accountant
+    ? `<div class="metrics eod-metrics"><div class="metric"><strong>${report.totals.count}</strong><span>Payments entered</span></div><div class="metric"><strong>${requestMoney(report.totals.amount)}</strong><span>Total amount</span></div><div class="metric"><strong>${report.totals.released}</strong><span>Released</span></div><div class="metric"><strong>${report.totals.pending}</strong><span>Awaiting approval</span></div></div>`
+    : `<div class="metrics eod-metrics"><div class="metric"><strong>${report.totals.count}</strong><span>Entries</span></div><div class="metric"><strong>${kg(report.totals.kilos)}</strong><span>Recorded quantity</span></div><div class="metric"><strong>${report.totals.reversed}</strong><span>Reversed</span></div>${report.role === 'KITCHEN' ? `<div class="metric"><strong>${kg(report.kitchen.used_today)}</strong><span>Raw stock used</span></div><div class="metric"><strong>${kg(report.kitchen.balance_left)}</strong><span>Raw stock balance left</span></div><div class="metric"><strong>${kg(report.kitchen.cooked_today)}</strong><span>Cooked today</span></div><div class="metric"><strong>${kg(report.kitchen.displayed_today)}</strong><span>Displayed today</span></div><div class="metric"><strong>${kg(report.kitchen.freezer_balance)}</strong><span>Freezer balance</span></div><div class="metric"><strong>${report.kitchen.dishes_made}</strong><span>Dishes cooked</span></div><div class="metric"><strong>${report.kitchen.batches_made}</strong><span>Batches made</span></div>` : ''}</div>`;
+  const rows = accountant
+    ? reportTable(report.entries, [['Time', 'created_at', value => new Date(value).toLocaleTimeString()], ['Payment', 'reference'], ['Purchase', 'purchase_reference'], ['Supplier', 'supplier_name'], ['Amount', 'amount', requestMoney], ['Method', 'method'], ['Status', 'status'], ['Approved by', 'approved_by_name'], ['Released by', 'released_by_name']])
+    : reportTable(report.entries, [['Time', 'created_at', value => new Date(value).toLocaleTimeString()], ['Activity', 'action', value => String(value || '').replaceAll('_', ' ')], ['Items', 'items', items => (items || []).map(item => `${item.name || 'Item'} ${kg(item.kilos)}`).join(', ') || '—'], ['Source', 'source_reference'], ['Service', 'service'], ['Quantity', 'kilos', kg], ['Details', 'condition'], ['Status', 'reversed', value => value ? 'Reversed' : 'Recorded']]);
+  const deliveries = accountant && report.deliveries?.length ? `<h3>Deliveries received</h3><div class="table-card eod-table">${reportTable(report.deliveries, [['Time', 'created_at', value => new Date(value).toLocaleTimeString()], ['Supplier', 'supplier_name'], ['Reference', 'source_reference'], ['Accepted quantity', 'kilos', kg], ['Condition', 'condition']])}</div>` : '';
+  $('#eod-results').innerHTML = `<div class="card"><div class="section-heading"><div><h3>${escapeHTML(report.role)} EOD</h3><p class="muted">${escapeHTML(report.date)} · ${escapeHTML(report.service)} · ${escapeHTML(state.user.name)}</p></div></div>${totals}<div class="table-card eod-table">${rows}</div>${deliveries}<p class="muted eod-note">Generated from records entered on your station. EOD does not replace or submit operational records.</p></div>`;
+  $('#eod-results').hidden = false;
+  $('#eod-results').classList.remove('eod-appear');
+  void $('#eod-results').offsetWidth;
+  $('#eod-results').classList.add('eod-appear');
+  $('#print-eod').hidden = false;
+  const form = $('#eod-submit-form');
+  form.hidden = false;
+  form.classList.remove('eod-appear');
+  void form.offsetWidth;
+  form.classList.add('eod-appear');
+  form.querySelectorAll('[data-eod-role]').forEach(fieldset => {
+    fieldset.hidden = fieldset.dataset.eodRole !== report.role;
+    fieldset.querySelectorAll('[name]').forEach(field => {
+      field.disabled = fieldset.hidden;
+      field.required = !fieldset.hidden && (report.role === 'WAITER' && ['clockIn','clockOut'].includes(field.name) || report.role === 'ACCOUNTANT' && field.name === 'variance');
+      field.value = report.submission?.payload?.[field.name] ?? '';
+    });
+  });
+  updateAccountantPaymentMethods(report.role === 'ACCOUNTANT' ? report.submission?.payload?.activePaymentMethod || report.submission?.payload?.paymentMethods?.split(',').at(-1) || '' : '');
+  const submitted = report.submission && report.submission.status !== 'CORRECTION_REQUESTED';
+  form.querySelector('button[type="submit"]').hidden = Boolean(submitted);
+  form.querySelectorAll('[name]').forEach(field => { if (submitted && !field.closest('fieldset').hidden) field.disabled = true; });
+  $$('[data-eod-method]', form).forEach(button => { button.disabled = Boolean(submitted); });
+  $('#eod-review-note').hidden = !report.submission?.reviewer_note;
+  $('#eod-review-note').textContent = report.submission?.reviewer_note ? `Correction requested by ${report.submission.reviewer_name || 'Manager/Owner'}: ${report.submission.reviewer_note}` : '';
+  $('#eod-submit-status').textContent = report.submission ? `Report ${report.submission.reference} · ${report.submission.status.replaceAll('_', ' ')}${submitted ? '. You can submit a correction after a reviewer requests one.' : '. Please update the requested fields and resubmit.'}` : 'Complete the role specific fields below, then submit for management review.';
+}
+async function loadEod() {
+  if (!['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(state.user.role)) return;
+  const date = $('#eod-date').value;
+  const service = $('#eod-service').value;
+  $('#eod-status').textContent = 'Generating your EOD…';
+  $('#eod-results').hidden = true;
+  $('#eod-submit-form').hidden = true;
+  $('#print-eod').hidden = true;
+  try {
+    const report = await api(`/api/eod?date=${encodeURIComponent(date)}&service=${encodeURIComponent(service)}`);
+    renderEod(report);
+    $('#eod-status').textContent = `${report.totals.count} recorded entr${report.totals.count === 1 ? 'y' : 'ies'}.`;
+  } catch (error) { $('#eod-status').textContent = error.status === 404 ? 'EOD API is missing from the running TONG server. Stop the server, run npm start, then refresh the page.' : `Could not generate EOD. ${error.message}`; }
+}
+async function submitEod(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (state.busy) return;
+  const payload = Object.fromEntries(new FormData(form).entries());
+  if (state.user.role === 'ACCOUNTANT') {
+    const active = $('#eod-active-payment-method').value;
+    if (!active) { $('#eod-submit-status').textContent = 'Choose a payment type or No payments before submitting.'; return; }
+    const amountFields = { CASH: 'cashCount', BANK: 'bankTotal', GCASH: 'gcashTotal', OTHER: 'otherTotal' };
+    const methods = active === 'NONE' ? ['NONE'] : Object.entries(amountFields).filter(([method, name]) => form.elements.namedItem(name).value !== '' || method === active).map(([method]) => method);
+    payload.paymentMethods = methods.join(',');
+    payload.activePaymentMethod = active;
+    for (const name of Object.values(amountFields)) payload[name] = active === 'NONE' ? '' : form.elements.namedItem(name).value;
+  }
+  state.busy = true;
+  $('#station-select').disabled = true;
+  const button = $('button[type="submit"]', form);
+  button.disabled = true;
+  $('#eod-submit-status').textContent = 'Submitting EOD…';
+  try {
+    const result = await api('/api/eod', { method: 'POST', body: JSON.stringify({ date: $('#eod-date').value, service: $('#eod-service').value, payload }) });
+    $('#eod-submit-status').textContent = `${result.report.reference} submitted to Manager and Owner for review.`;
+    await loadEod();
+  } catch (error) { $('#eod-submit-status').textContent = `EOD was not submitted. ${error.message}`; }
+  finally { state.busy = false; $('#station-select').disabled = false; button.disabled = false; }
+}
+function renderEodInbox(reports) {
+  const list = $('#eod-inbox-list');
+  list.innerHTML = reports.length ? reports.map(report => {
+    const payload = report.payload || {};
+    const details = Object.entries(payload).map(([key, value]) => `<p><strong>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}:</strong> ${escapeHTML(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '—')}</p>`).join('');
+    return `<article class="receipt"><h3>${escapeHTML(report.role)} EOD · ${escapeHTML(report.reference)}</h3><p>${escapeHTML(report.submitted_by_name)} · ${escapeHTML(report.report_date)} · ${escapeHTML(report.service)} · ${escapeHTML(report.status.replaceAll('_', ' '))}</p>${details}${report.reviewer_note ? `<p><strong>Previous review note:</strong> ${escapeHTML(report.reviewer_note)}</p>` : ''}${report.status === 'REVIEWED' ? '' : `<label>Review note<textarea data-eod-note="${report.id}" rows="2" maxlength="2000" placeholder="Required when requesting a correction"></textarea></label><div class="actions"><button type="button" class="secondary" data-eod-correction="${report.id}">Request correction</button><button type="button" class="primary" data-eod-review="${report.id}">Mark reviewed</button></div>`}</article>`;
+  }).join('') : '<p class="muted">No EOD reports have been submitted yet.</p>';
+  $$('[data-eod-correction]', list).forEach(button => button.addEventListener('click', () => reviewEod(button.dataset.eodCorrection, 'correction')));
+  $$('[data-eod-review]', list).forEach(button => button.addEventListener('click', () => reviewEod(button.dataset.eodReview, 'review')));
+}
+async function loadEodInbox() {
+  const panel = $('#eod-inbox');
+  if (!['OWNER', 'MANAGER'].includes(state.user.role)) { panel.hidden = true; return; }
+  panel.hidden = false;
+  $('#eod-inbox-status').textContent = 'Loading staff EODs…';
+  try {
+    const { reports } = await api('/api/eod/submissions');
+    renderEodInbox(reports);
+    $('#eod-inbox-status').textContent = `${reports.filter(report => ['SUBMITTED', 'RESUBMITTED'].includes(report.status)).length} awaiting review · ${reports.length} total.`;
+  } catch (error) { $('#eod-inbox-status').textContent = error.status === 404 ? 'EOD review API is missing from the running server. Restart TONG using npm start.' : `Could not load EOD reports. ${error.message}`; }
+}
+async function reviewEod(reportId, action) {
+  const note = $(`[data-eod-note="${reportId}"]`)?.value.trim() || '';
+  if (action === 'correction' && !note) { $('#eod-inbox-status').textContent = 'Add a review note explaining what needs correction.'; return; }
+  try {
+    await api(`/api/eod/submissions/${reportId}/${action}`, { method: 'POST', body: JSON.stringify({ note }) });
+    $('#eod-inbox-status').textContent = action === 'correction' ? 'Correction requested; the staff member can revise and resubmit.' : 'EOD marked reviewed.';
+    await loadEodInbox();
+  } catch (error) { $('#eod-inbox-status').textContent = `Review action failed. ${error.message}`; }
+}
 async function loadOverview() {
   const data = await api('/api/dashboard');
   await refreshStock();
@@ -995,7 +1141,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : [])];
+  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory'] : []), ...(['OWNER', 'MANAGER', 'ACCOUNTANT'].includes(user.role) ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
@@ -1016,6 +1162,11 @@ function useStation(user, initial = false) {
   if (lastUndo) feedback('Your last saved entry can be undone or reviewed in Recent activity.', false, lastUndo);
   const last = store.get(`task:${user.id}`);
   const startingTask = ['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : (allowed.includes(last) ? last : tasks[user.role][0]);
+  $('#eod-date').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  $('#eod-service').value = store.get('eod-service', 'ALL');
+  $('#eod-results').hidden = true;
+  $('#print-eod').hidden = true;
+  $('#eod-status').textContent = '';
   setTask(startingTask, !initial);
 }
 async function start() {
@@ -1067,6 +1218,15 @@ $$('[data-task]').forEach((button) => button.addEventListener('click', () => {
   if (button.dataset.task === 'override') return setTask('override');
   setTask(button.dataset.task);
 }));
+$('#eod-filter').addEventListener('submit', (event) => { event.preventDefault(); loadEod(); });
+$('#eod-submit-form').addEventListener('submit', submitEod);
+$$('[data-eod-method]').forEach(button => button.addEventListener('click', () => {
+  updateAccountantPaymentMethods(button.dataset.eodMethod);
+}));
+$('#eod-service').addEventListener('change', () => { store.set('eod-service', $('#eod-service').value); resetEodPreview(); });
+$('#eod-date').addEventListener('change', resetEodPreview);
+$('#print-eod').addEventListener('click', () => window.print());
+$('#refresh-eod-inbox').addEventListener('click', loadEodInbox);
 $('#override-task').addEventListener('change', (event) => setTask(event.target.value));
 $('#return-to-override').addEventListener('click', () => setTask('override'));
 $('#station-select').addEventListener('change', (event) => useStation(state.bootstrap.users.find((user) => user.id === event.target.value)));

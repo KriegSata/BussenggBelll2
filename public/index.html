@@ -33,6 +33,7 @@
       <button data-task="reports" hidden>Reports</button>
       <button data-task="backup" hidden>Backups</button>
       <button data-task="payments" hidden>Payments</button>
+      <button data-task="eod" class="eod-tab" hidden>EOD</button>
     </nav>
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
     <aside id="sync-status" class="card" hidden aria-label="Offline uploads"><p id="sync-message" role="status" aria-live="polite"></p><p class="muted">Cached entries stay on this device. Keep the app open or reopen it to upload after reconnecting.</p><button id="retry-sync" type="button" class="secondary">Retry upload</button></aside>
@@ -86,6 +87,27 @@
           <p id="payment-filter-status" class="muted" role="status"></p>
         </form>
         <div class="card table-card"><h3>Payments</h3><div id="payments"></div><div class="form-actions"><button type="button" id="payments-previous" class="secondary" disabled>Previous</button><span id="payments-page" role="status"></span><button type="button" id="payments-next" class="secondary" disabled>Next</button></div></div>
+      </section>
+      <section class="view" data-panel="eod">
+        <div class="card eod-controls">
+          <div><h3>End of day</h3><p id="eod-description" class="muted">A summary of your recorded shift activity.</p></div>
+          <form id="eod-filter" class="eod-filter">
+            <label>Date<input id="eod-date" type="date" required></label>
+            <label>Service<select id="eod-service"><option value="ALL">All services</option><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option><option value="CATERING">Catering</option></select></label>
+            <button type="submit" class="primary">Generate EOD</button>
+          </form>
+        </div>
+        <p id="eod-status" role="status" class="muted"></p>
+        <div id="eod-results" class="eod-results" hidden></div>
+        <form id="eod-submit-form" class="card eod-entry-form" hidden>
+          <h3>Complete and submit your shift EOD</h3>
+          <fieldset data-eod-role="WAITER" hidden><legend>Waiter attendance and service</legend><div class="form-grid"><label>Clock in<input name="clockIn" type="time" required></label><label>Clock out<input name="clockOut" type="time" required></label><label>Spoiled / wasted food (kg)<input name="spoiledKilos" type="number" min="0" step="0.1"></label></div><label>Freezer food taken (kg)<textarea name="freezerFoodTaken" maxlength="2000" rows="2" placeholder="Ex: Humba 4kg. List each dish and the kilograms taken."></textarea></label><label>Refill dishes (kg)<textarea name="refillDishes" maxlength="2000" rows="2" placeholder="Baked Talaba 3kg, Fried Chicken 5kg. Record each dish refill to be displayed."></textarea></label><label>Waste details<textarea name="wasteNotes" maxlength="2000" rows="2" placeholder="Item, quantity, and reason"></textarea></label><label>Handover notes<textarea name="handoverNotes" maxlength="2000" rows="2"></textarea></label></fieldset>
+          <fieldset data-eod-role="KITCHEN" hidden><legend>Kitchen production and spoilage</legend><label>Spoiled / wasted food (kg)<input name="spoiledKilos" type="number" min="0" step="0.1"></label><label>Freezer food taken (kg)<textarea name="freezerFoodTaken" maxlength="2000" rows="2" placeholder="Ex: Humba 4kg. List each dish removed from the freezer."></textarea></label><label>Cook dish (kg)<textarea name="cookedDishes" maxlength="2000" rows="2" placeholder="Ex: Sinigang 8kg, Humba 4kg. Record each dish cooked and its cooked weight."></textarea></label><label>Reheat food (kg)<textarea name="reheatedFood" maxlength="2000" rows="2" placeholder="Ex: Humba 2kg. List each leftover dish and weight being reheated."></textarea></label><label>Reheat for<input name="reheatFor" type="text" maxlength="100" placeholder="Enter service or time, e.g. upcoming dinner or tomorrow lunch"></label><label>Waste details<textarea name="wasteNotes" maxlength="2000" rows="2" placeholder="Dish or ingredient, quantity, and reason"></textarea></label><label>Handover notes<textarea name="handoverNotes" maxlength="2000" rows="2"></textarea></label></fieldset>
+          <fieldset data-eod-role="ACCOUNTANT" hidden><legend>Accountant reconciliation</legend><p class="muted">Choose a payment type to show its total. You can switch types; previously entered totals are kept.</p><input id="eod-payment-methods" name="paymentMethods" type="hidden"><input id="eod-active-payment-method" name="activePaymentMethod" type="hidden"><div class="eod-method-options" role="tablist" aria-label="Payment type"><button type="button" role="tab" class="secondary" data-eod-method="CASH" aria-selected="false">Cash</button><button type="button" role="tab" class="secondary" data-eod-method="BANK" aria-selected="false">Bank</button><button type="button" role="tab" class="secondary" data-eod-method="GCASH" aria-selected="false">GCash</button><button type="button" role="tab" class="secondary" data-eod-method="OTHER" aria-selected="false">Other</button><button type="button" role="tab" class="secondary" data-eod-method="NONE" aria-selected="false">No payments</button></div><div class="eod-method-panels"><div class="eod-method-panel" data-eod-method-panel="CASH" role="tabpanel" hidden><label>Cash total<input name="cashCount" type="number" min="0" step="0.01" disabled></label></div><div class="eod-method-panel" data-eod-method-panel="BANK" role="tabpanel" hidden><label>Bank total<input name="bankTotal" type="number" min="0" step="0.01" disabled></label></div><div class="eod-method-panel" data-eod-method-panel="GCASH" role="tabpanel" hidden><label>GCash total<input name="gcashTotal" type="number" min="0" step="0.01" disabled></label></div><div class="eod-method-panel" data-eod-method-panel="OTHER" role="tabpanel" hidden><label>Other payment total<input name="otherTotal" type="number" min="0" step="0.01" placeholder="Enter total for another payment type" disabled></label></div><div class="eod-method-panel" data-eod-method-panel="NONE" role="tabpanel" hidden><p class="muted">No payment activity to report for this shift.</p></div></div><label>Variance (enter 0 if balanced; negative means short)<input name="variance" type="number" step="0.01" required></label><label>Reconciliation notes<textarea name="reconciliationNotes" maxlength="2000" rows="3" placeholder="Explain totals, receipts, or discrepancies"></textarea></label><label>Pending items for next shift<textarea name="pendingItems" maxlength="2000" rows="2"></textarea></label></fieldset>
+          <p id="eod-review-note" class="muted" hidden></p><p id="eod-submit-status" class="muted" role="status"></p>
+          <div class="form-actions"><button type="submit" class="primary">Submit EOD to Manager and Owner</button></div>
+        </form>
+        <button type="button" id="print-eod" class="secondary" hidden>Print EOD</button>
       </section>
       <section class="view" data-panel="request">
         <form id="request-form" class="card entry-form">
@@ -212,6 +234,7 @@
         </article>
       </section>
       <section class="view" data-panel="reports">
+        <section id="eod-inbox" class="card" hidden><div class="section-heading"><div><h3>Staff EOD submissions</h3><p class="muted">Review Waiter, Kitchen, and Accountant shift reports. Request a correction with a note or mark the report reviewed.</p></div><button type="button" id="refresh-eod-inbox" class="secondary">Refresh EODs</button></div><p id="eod-inbox-status" class="muted" role="status"></p><div id="eod-inbox-list" class="stack"></div></section>
         <form id="reports-filter" class="card activity-filter">
           <h3>Reporting period</h3>
           <div class="form-grid"><label>Period<select id="reports-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option></select></label><label>Export<select id="reports-export"><option value="">Choose export type</option><option value="waste">Waste (CSV)</option><option value="inventory">Inventory (CSV)</option><option value="purchases">Purchases (CSV)</option><option value="payments">Payments (CSV)</option></select></label></div>

@@ -343,6 +343,172 @@ async function route(req, res) {
         `).all(...params)
       });
     }
+    if (req.method === "GET" && pathname === "/api/eod") {
+      const user = await requireUser(req, res, ["WAITER", "KITCHEN", "ACCOUNTANT"]);
+      if (!user) return;
+      const date = url.searchParams.get("date");
+      const service = url.searchParams.get("service");
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith("0000") || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+        return await json(res, 400, { error: "A valid EOD date is required." });
+      }
+      if (!service || !["ALL", "LUNCH", "DINNER", "CATERING"].includes(service)) return await json(res, 400, { error: "A valid service period is required." });
+      const receiptDateClause = "(c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date";
+      const paymentDateClause = "(p.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date";
+      const summary = { role: user.role, date, service, entries: [] };
+      summary.submission = await db.prepare('SELECT e.*, r.name AS reviewer_name FROM eod_reports e LEFT JOIN users r ON r.id = e.reviewer_id WHERE e.submitted_by = ? AND e.report_date = ?::date AND e.service = ?').get(user.id, date, service) || null;
+      if (user.role === "WAITER" || user.role === "KITCHEN") {
+        summary.entries = await db.prepare(`
+          SELECT c.id, c.receipt_number AS reference, c.source_type AS type, c.action,
+            c.source_reference, c.station, c.kilos, c.condition, c.created_at,
+            c.correction_of, EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id) AS reversed,
+            COALESCE((SELECT s.service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
+              (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) AS service,
+            COALESCE((SELECT json_agg(json_build_object('name', COALESCE(d.name, raw.name), 'kilos', (item->>'kilos')::numeric) ORDER BY d.name, raw.name)
+              FROM json_array_elements(c.items_json::json) item
+              LEFT JOIN stock_items raw ON raw.id = (item->>'stockItemId')::integer
+              LEFT JOIN stock_items d ON d.id = (item->>'dishId')::integer), '[]'::json) AS items
+          FROM custody_receipts c
+          WHERE c.actor_id = ? AND c.actor_role = ? AND ${receiptDateClause}
+            AND c.source_type IN ('SERVICE_LOG', 'BATCH')
+            AND (? = 'ALL' OR COALESCE((SELECT s.service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
+              (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) = ?)
+          ORDER BY c.created_at, c.id
+        `).all(user.id, user.role, date, service, service);
+      } else {
+        summary.entries = await db.prepare(`
+          SELECT p.id, p.reference, p.amount, p.method, p.status, p.proof_photo,
+            p.created_at, p.approved_at, p.released_at,
+            pr.reference AS purchase_reference, s.name AS supplier_name,
+            COALESCE(a.name, '') AS approved_by_name, COALESCE(r.name, '') AS released_by_name
+          FROM payments p
+          JOIN purchase_requests pr ON pr.id = p.purchase_request_id
+          LEFT JOIN suppliers s ON s.id = pr.supplier_id
+          LEFT JOIN users a ON a.id = p.approved_by
+          LEFT JOIN users r ON r.id = p.released_by
+          WHERE p.prepared_by = ? AND ${paymentDateClause}
+          ORDER BY p.created_at, p.id
+        `).all(user.id, date);
+        summary.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
+          FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
+          WHERE c.actor_id = ? AND c.actor_role = 'ACCOUNTANT' AND c.source_type = 'DELIVERY'
+            AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY c.created_at`).all(user.id, date);
+      }
+      summary.totals = user.role === "ACCOUNTANT"
+        ? { count: summary.entries.length, amount: summary.entries.reduce((total, entry) => total + Number(entry.amount || 0), 0), released: summary.entries.filter(entry => entry.status === "RELEASED").length, pending: summary.entries.filter(entry => entry.status === "PENDING_APPROVAL").length }
+        : { count: summary.entries.length, kilos: summary.entries.reduce((total, entry) => total + Number(entry.kilos || 0), 0), reversed: summary.entries.filter(entry => entry.reversed).length };
+      if (user.role === "KITCHEN") {
+        summary.kitchen = await db.prepare(`
+          SELECT COALESCE(SUM(b.raw_kilos), 0) AS used_today,
+            COALESCE(SUM(b.cooked_kilos), 0) AS cooked_today,
+            COALESCE(SUM(b.freezer_kilos), 0) AS freezer_added,
+            COUNT(DISTINCT b.dish_id) AS dishes_made,
+            COUNT(DISTINCT b.id) AS batches_made
+          FROM batches b
+          WHERE b.created_by = ? AND (b.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
+            AND (? = 'ALL' OR b.service = ?)
+            AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)
+        `).get(user.id, date, service, service);
+        summary.kitchen.displayed_today = (await db.prepare(`SELECT COALESCE(SUM(sl.kilos),0) AS kilos FROM service_logs sl
+          WHERE sl.actor_id = ? AND sl.kind = 'DISPLAY' AND (sl.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
+            AND (? = 'ALL' OR sl.service = ?)
+            AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || sl.id)`)
+          .get(user.id, date, service, service)).kilos;
+        summary.kitchen.freezer_balance = (await db.prepare(`SELECT COALESCE((SELECT SUM(freezer) FROM stock_items),0) + COALESCE((SELECT SUM(b.freezer_kilos) FROM batches b WHERE b.dish_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)),0) AS kilos`).get()).kilos;
+        summary.kitchen.balance_left = (await db.prepare("SELECT COALESCE(SUM(on_hand - reserved),0) AS kilos FROM stock_items WHERE item_type = 'RAW' AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)").get()).kilos;
+      }
+      return await json(res, 200, summary);
+    }
+    if (req.method === "POST" && pathname === "/api/eod") {
+      const user = await requireUser(req, res, ["WAITER", "KITCHEN", "ACCOUNTANT"]);
+      if (!user) return;
+      const { date, service, payload } = req.parsedBody || {};
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return await json(res, 400, { error: "A valid EOD date is required." });
+      if (!['ALL','LUNCH','DINNER','CATERING'].includes(service) || !payload || typeof payload !== 'object' || Array.isArray(payload)) return await json(res, 400, { error: "A valid service and EOD details are required." });
+      const allowedFields = {
+        WAITER: ['clockIn','clockOut','spoiledKilos','freezerFoodTaken','refillDishes','wasteNotes','handoverNotes'],
+        KITCHEN: ['spoiledKilos','freezerFoodTaken','cookedDishes','reheatedFood','reheatFor','wasteNotes','handoverNotes'],
+        ACCOUNTANT: ['paymentMethods','activePaymentMethod','cashCount','bankTotal','gcashTotal','otherTotal','variance','reconciliationNotes','pendingItems']
+      }[user.role];
+      if (user.role === 'WAITER' && (!/^\d{2}:\d{2}$/.test(String(payload.clockIn || '')) || !/^\d{2}:\d{2}$/.test(String(payload.clockOut || '')))) return await json(res, 400, { error: 'Clock-in and clock-out attendance times are required.' });
+      if (user.role === 'ACCOUNTANT' && (payload.variance === undefined || payload.variance === '')) return await json(res, 400, { error: 'Enter the variance (use 0 when balanced).' });
+      const clean = {};
+      for (const field of allowedFields) {
+        const value = payload[field];
+        if (['spoiledKilos','cashCount','bankTotal','gcashTotal','otherTotal','variance'].includes(field)) {
+          if (value !== undefined && value !== '' && (!Number.isFinite(Number(value)) || field !== 'variance' && Number(value) < 0)) return await json(res, 400, { error: `Enter a valid ${field} value.` });
+          clean[field] = value === '' || value === undefined ? null : Number(value);
+        } else {
+          if (value !== undefined && (typeof value !== 'string' || value.length > 2000)) return await json(res, 400, { error: `EOD field ${field} must be text up to 2,000 characters.` });
+          clean[field] = String(value || '').trim();
+        }
+      }
+      if (user.role === 'ACCOUNTANT') {
+        const methods = clean.paymentMethods ? clean.paymentMethods.split(',').filter(Boolean) : [];
+        if (!methods.length || methods.some(method => !['CASH','BANK','GCASH','OTHER','NONE'].includes(method)) || new Set(methods).size !== methods.length || methods.includes('NONE') && methods.length > 1) return await json(res, 400, { error: 'Choose one or more valid payment types, or select No payments.' });
+        if (!['CASH','BANK','GCASH','OTHER','NONE'].includes(clean.activePaymentMethod) || !methods.includes(clean.activePaymentMethod)) return await json(res, 400, { error: 'Choose the payment type currently being entered.' });
+        const amountFields = { CASH: 'cashCount', BANK: 'bankTotal', GCASH: 'gcashTotal', OTHER: 'otherTotal' };
+        for (const method of methods) if (method !== 'NONE' && clean[amountFields[method]] === null) return await json(res, 400, { error: `Enter the ${method === 'GCASH' ? 'GCash' : method.toLowerCase()} total you handled.` });
+      }
+      if (Number(clean.spoiledKilos) > 0 && !clean.wasteNotes) return await json(res, 400, { error: 'Describe the spoiled or wasted food when its quantity is greater than zero.' });
+      if (user.role === 'KITCHEN' && clean.reheatedFood && !clean.reheatFor) return await json(res, 400, { error: 'Enter which service the reheated food is for.' });
+      if (user.role === 'WAITER' || user.role === 'KITCHEN') {
+        clean.activity = await db.prepare(`SELECT c.receipt_number AS reference, c.action, c.source_reference, c.kilos, c.condition, c.created_at,
+          COALESCE((SELECT s.service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
+            (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) AS service
+          FROM custody_receipts c WHERE c.actor_id = ? AND c.actor_role = ? AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
+            AND c.source_type IN ('SERVICE_LOG','BATCH') AND (? = 'ALL' OR COALESCE((SELECT s.service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
+              (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) = ?)
+          ORDER BY c.created_at, c.id`).all(user.id, user.role, date, service, service);
+      } else {
+        clean.activity = await db.prepare(`SELECT p.reference, p.amount, p.method, p.status, pr.reference AS purchase_reference,
+          s.name AS supplier_name, p.created_at, p.approved_at, p.released_at
+          FROM payments p JOIN purchase_requests pr ON pr.id = p.purchase_request_id LEFT JOIN suppliers s ON s.id = pr.supplier_id
+          WHERE p.prepared_by = ? AND (p.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY p.created_at, p.id`).all(user.id, date);
+        clean.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
+          FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
+          WHERE c.actor_id = ? AND c.actor_role = 'ACCOUNTANT' AND c.source_type = 'DELIVERY'
+            AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY c.created_at`).all(user.id, date);
+      }
+      const existing = await db.prepare('SELECT * FROM eod_reports WHERE submitted_by = ? AND role = ? AND report_date = ? AND service = ?').get(user.id, user.role, date, service);
+      if (existing && existing.status !== 'CORRECTION_REQUESTED') return await json(res, 409, { error: 'An EOD for this date and service has already been submitted. Ask a Manager or Owner to request a correction first.' });
+      const reference = existing?.reference || `EOD-${date.replaceAll('-', '')}-${user.id}-${service}`;
+      const report = await db.prepare(`INSERT INTO eod_reports (reference, submitted_by, role, report_date, service, payload, status, reviewer_id, reviewer_note, created_at, reviewed_at, updated_at)
+        VALUES (?, ?, ?, ?::date, ?, ?::jsonb, 'SUBMITTED', NULL, NULL, ?, NULL, ?)
+        ON CONFLICT (submitted_by, role, report_date, service) DO UPDATE SET payload = EXCLUDED.payload, status = 'RESUBMITTED', reviewer_id = NULL, reviewer_note = NULL, reviewed_at = NULL, updated_at = EXCLUDED.updated_at
+        RETURNING *`).get(reference, user.id, user.role, date, service, JSON.stringify(clean), now(), now());
+      await audit(user, existing ? 'EOD_RESUBMITTED' : 'EOD_SUBMITTED', 'eod_report', report.id, { reference });
+      return await json(res, existing ? 200 : 201, { report });
+    }
+    if (req.method === "GET" && pathname === "/api/eod/submissions") {
+      const user = await requireUser(req, res, ['MANAGER', 'OWNER']);
+      if (!user) return;
+      const status = url.searchParams.get('status');
+      const where = status && ['SUBMITTED','CORRECTION_REQUESTED','RESUBMITTED','REVIEWED'].includes(status) ? 'WHERE e.status = ?' : '';
+      const params = where ? [status] : [];
+      const reports = await db.prepare(`SELECT e.*, u.name AS submitted_by_name, r.name AS reviewer_name
+        FROM eod_reports e JOIN users u ON u.id = e.submitted_by LEFT JOIN users r ON r.id = e.reviewer_id
+        ${where} ORDER BY CASE WHEN e.status IN ('SUBMITTED','RESUBMITTED') THEN 0 ELSE 1 END, e.report_date DESC, e.created_at DESC LIMIT 300`).all(...params);
+      return await json(res, 200, { reports });
+    }
+    const eodReview = pathname.match(/^\/api\/eod\/submissions\/(\d+)\/(correction|review)$/);
+    if (req.method === "POST" && eodReview) {
+      const user = await requireUser(req, res, ['MANAGER', 'OWNER']);
+      if (!user) return;
+      const report = await db.prepare('SELECT * FROM eod_reports WHERE id = ?').get(Number(eodReview[1]));
+      if (!report) return await json(res, 404, { error: 'EOD report not found.' });
+      if (!['SUBMITTED', 'RESUBMITTED'].includes(report.status)) return await json(res, 409, { error: `This EOD is ${report.status.toLowerCase().replaceAll('_', ' ')} and cannot be reviewed again.` });
+      const note = String(req.parsedBody?.note || '').trim();
+      if (note.length > 2000) return await json(res, 400, { error: 'Review note must be 2,000 characters or less.' });
+      if (eodReview[2] === 'correction') {
+        if (!note) return await json(res, 400, { error: 'Add a correction note so the staff member knows what to fix.' });
+        if (report.status === 'REVIEWED') return await json(res, 409, { error: 'This EOD was already reviewed.' });
+        await db.prepare("UPDATE eod_reports SET status = 'CORRECTION_REQUESTED', reviewer_id = ?, reviewer_note = ?, updated_at = ? WHERE id = ?").run(user.id, note, now(), report.id);
+      } else {
+        await db.prepare("UPDATE eod_reports SET status = 'REVIEWED', reviewer_id = ?, reviewer_note = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").run(user.id, note || null, now(), now(), report.id);
+      }
+      await audit(user, eodReview[2] === 'correction' ? 'EOD_CORRECTION_REQUESTED' : 'EOD_REVIEWED', 'eod_report', report.id, { reference: report.reference });
+      return await json(res, 200, { report: await db.prepare('SELECT * FROM eod_reports WHERE id = ?').get(report.id) });
+    }
     if (req.method === "GET" && pathname === "/api/alerts") {
       const user = await requireUser(req, res);
       if (!user) return;

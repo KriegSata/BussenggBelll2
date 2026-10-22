@@ -182,6 +182,100 @@ h3 {
   background:var(--teal-dark);
   color:white
 }
+.tabs .eod-tab {
+  order:100;
+  margin-left:auto;
+  background:var(--teal);
+  color:white;
+  padding-inline:24px;
+  font-weight:800
+}
+.tabs .eod-tab:hover {
+  background:var(--teal-dark)
+}
+.eod-controls {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:20px
+}
+.eod-controls .muted {
+  margin:6px 0 0
+}
+.eod-filter {
+  display:flex;
+  align-items:end;
+  gap:10px
+}
+.eod-filter label {
+  display:grid;
+  gap:4px;
+  font-size:.8rem;
+  font-weight:700
+}
+.eod-filter input,.eod-filter select {
+  min-width:145px
+}
+.eod-method-options {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:10px 0 14px
+}
+.eod-method-options button[aria-pressed="true"] {
+  background:var(--teal-dark);
+  color:#fff
+}
+.eod-method-panels {
+  display:grid;
+  gap:12px;
+  margin-bottom:14px
+}
+.eod-method-panel {
+  padding:14px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--soft)
+}
+.eod-method-panel label {
+  display:grid;
+  gap:6px;
+  font-weight:700
+}
+.eod-metrics {
+  margin:20px 0
+}
+.eod-table {
+  overflow:auto
+}
+.eod-note {
+  margin:16px 0 0
+}
+.eod-appear {
+  animation:eod-reveal 260ms ease-out both
+}
+@keyframes eod-reveal {
+  from { opacity:0; transform:translateY(10px) }
+  to { opacity:1; transform:translateY(0) }
+}
+@media(prefers-reduced-motion:reduce) {
+  .eod-appear { animation:none }
+}
+@media print {
+  body:has([data-panel="eod"].active) #workspace-content > :not([data-panel="eod"]) {
+    display:none!important
+  }
+  body:has([data-panel="eod"].active) [data-panel="eod"] > :not(#eod-results) {
+    display:none!important
+  }
+  body:has([data-panel="eod"].active) #eod-results,
+  body:has([data-panel="eod"].active) #eod-results .card {
+    display:block!important
+  }
+  body:has([data-panel="eod"].active) #eod-results [hidden] {
+    display:none!important
+  }
+}
 .owner-nav [data-task="overview"] {
   order:-2
 }
@@ -642,6 +736,16 @@ dialog p {
     flex-wrap:wrap;
     gap:10px;
     width:100%
+  }
+  .eod-controls {
+    align-items:stretch;
+    flex-direction:column
+  }
+  .eod-filter {
+    flex-wrap:wrap
+  }
+  .eod-filter label {
+    flex:1 1 130px
   }
   .station-controls label {
     flex:1;

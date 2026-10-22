@@ -96,6 +96,16 @@ CREATE TABLE IF NOT EXISTS reversals (receipt_id INTEGER PRIMARY KEY REFERENCES 
 CREATE TABLE IF NOT EXISTS reversible_entries (receipt_id INTEGER PRIMARY KEY REFERENCES custody_receipts(id), source_type TEXT NOT NULL, source_reference TEXT NOT NULL, UNIQUE (source_type, source_reference));
 CREATE TABLE IF NOT EXISTS alerts (id SERIAL PRIMARY KEY, type TEXT NOT NULL, message TEXT NOT NULL, target_role TEXT NOT NULL, source_reference TEXT, status TEXT NOT NULL DEFAULT 'OPEN', created_at TIMESTAMPTZ NOT NULL, acknowledged_by TEXT REFERENCES users(id), acknowledged_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS audit_log (id SERIAL PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE IF NOT EXISTS eod_reports (
+  id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, submitted_by TEXT NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL CHECK (role IN ('WAITER','KITCHEN','ACCOUNTANT')), report_date DATE NOT NULL,
+  service TEXT NOT NULL CHECK (service IN ('ALL','LUNCH','DINNER','CATERING')),
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb, status TEXT NOT NULL DEFAULT 'SUBMITTED'
+    CHECK (status IN ('SUBMITTED','CORRECTION_REQUESTED','RESUBMITTED','REVIEWED')),
+  reviewer_id TEXT REFERENCES users(id), reviewer_note TEXT, created_at TIMESTAMPTZ NOT NULL,
+  reviewed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL,
+  UNIQUE (submitted_by, role, report_date, service)
+);
 `;
 
 async function initialize() {
