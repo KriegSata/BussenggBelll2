@@ -425,8 +425,8 @@ async function route(req, res) {
       if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return await json(res, 400, { error: "A valid EOD date is required." });
       if (!['ALL','LUNCH','DINNER','CATERING'].includes(service) || !payload || typeof payload !== 'object' || Array.isArray(payload)) return await json(res, 400, { error: "A valid service and EOD details are required." });
       const allowedFields = {
-        WAITER: ['clockIn','clockOut','spoiledKilos','freezerFoodTaken','refillDishes','wasteNotes','handoverNotes'],
-        KITCHEN: ['spoiledKilos','freezerFoodTaken','cookedDishes','reheatedFood','reheatFor','wasteNotes','handoverNotes'],
+        WAITER: ['clockIn','clockOut','spoiledFood','freezerFoodTaken','refillDishes','wasteNotes','handoverNotes'],
+        KITCHEN: ['spoiledFood','freezerFoodTaken','cookedDishes','reheatedFood','reheatFor','wasteNotes','handoverNotes'],
         ACCOUNTANT: ['paymentMethods','activePaymentMethod','cashCount','bankTotal','gcashTotal','otherTotal','variance','reconciliationNotes','pendingItems']
       }[user.role];
       if (user.role === 'WAITER' && (!/^\d{2}:\d{2}$/.test(String(payload.clockIn || '')) || !/^\d{2}:\d{2}$/.test(String(payload.clockOut || '')))) return await json(res, 400, { error: 'Clock-in and clock-out attendance times are required.' });
@@ -434,7 +434,7 @@ async function route(req, res) {
       const clean = {};
       for (const field of allowedFields) {
         const value = payload[field];
-        if (['spoiledKilos','cashCount','bankTotal','gcashTotal','otherTotal','variance'].includes(field)) {
+        if (['cashCount','bankTotal','gcashTotal','otherTotal','variance'].includes(field)) {
           if (value !== undefined && value !== '' && (!Number.isFinite(Number(value)) || field !== 'variance' && Number(value) < 0)) return await json(res, 400, { error: `Enter a valid ${field} value.` });
           clean[field] = value === '' || value === undefined ? null : Number(value);
         } else {
@@ -449,7 +449,7 @@ async function route(req, res) {
         const amountFields = { CASH: 'cashCount', BANK: 'bankTotal', GCASH: 'gcashTotal', OTHER: 'otherTotal' };
         for (const method of methods) if (method !== 'NONE' && clean[amountFields[method]] === null) return await json(res, 400, { error: `Enter the ${method === 'GCASH' ? 'GCash' : method.toLowerCase()} total you handled.` });
       }
-      if (Number(clean.spoiledKilos) > 0 && !clean.wasteNotes) return await json(res, 400, { error: 'Describe the spoiled or wasted food when its quantity is greater than zero.' });
+      if (clean.spoiledFood && !clean.wasteNotes) return await json(res, 400, { error: 'Add the reason for spoiled food in Waste details.' });
       if (user.role === 'KITCHEN' && clean.reheatedFood && !clean.reheatFor) return await json(res, 400, { error: 'Enter which service the reheated food is for.' });
       if (user.role === 'WAITER' || user.role === 'KITCHEN') {
         clean.activity = await db.prepare(`SELECT c.receipt_number AS reference, c.action, c.source_reference, c.kilos, c.condition, c.created_at,

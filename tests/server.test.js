@@ -619,13 +619,13 @@ test('EOD summaries are role scoped and include same-day activity for the select
   assert.equal((await request(`/api/eod?date=${today}&service=ALL`, { headers: { 'x-user-id': 'owner-1' } })).response.status, 403);
   assert.equal((await request(`/api/eod?date=${today}&service=ALL`, { headers: { 'x-user-id': 'manager-1' } })).response.status, 403);
   assert.equal((await request(`/api/eod?date=${today}&service=ALL`, { headers: { 'x-user-id': 'waiter-1' } })).response.status, 200);
-  const submitted = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ date: today, service: 'DINNER', payload: { clockIn: '15:00', clockOut: '23:00', guestCount: 40, freezerFoodTaken: 'Humba 4kg', refillDishes: 'Sinigang 3kg', spoiledKilos: 0, wasteNotes: '', handoverNotes: 'Buffet reset' } }) });
+  const submitted = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ date: today, service: 'DINNER', payload: { clockIn: '15:00', clockOut: '23:00', guestCount: 40, freezerFoodTaken: 'Humba 4kg', refillDishes: 'Sinigang 3kg', spoiledFood: '', wasteNotes: '', handoverNotes: 'Buffet reset' } }) });
   assert.equal(submitted.response.status, 201);
   assert.ok(Array.isArray(submitted.body.report.payload.activity));
   assert.equal(submitted.body.report.payload.freezerFoodTaken, 'Humba 4kg');
   assert.equal(submitted.body.report.payload.refillDishes, 'Sinigang 3kg');
   assert.equal(Object.hasOwn(submitted.body.report.payload, 'guestCount'), false);
-  const kitchenSubmitted = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ date: today, service: 'LUNCH', payload: { spoiledKilos: 0, freezerFoodTaken: 'Humba 4kg', cookedDishes: 'Sinigang 8kg', reheatedFood: 'Humba 2kg', reheatFor: 'DINNER', wasteNotes: '', handoverNotes: '' } }) });
+  const kitchenSubmitted = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ date: today, service: 'LUNCH', payload: { spoiledFood: '', freezerFoodTaken: 'Humba 4kg', cookedDishes: 'Sinigang 8kg', reheatedFood: 'Humba 2kg', reheatFor: 'DINNER', wasteNotes: '', handoverNotes: '' } }) });
   assert.equal(kitchenSubmitted.response.status, 201);
   assert.equal(kitchenSubmitted.body.report.payload.reheatedFood, 'Humba 2kg');
   assert.equal(kitchenSubmitted.body.report.payload.reheatFor, 'DINNER');
@@ -634,7 +634,7 @@ test('EOD summaries are role scoped and include same-day activity for the select
   const correction = await request(`/api/eod/submissions/${submitted.body.report.id}/correction`, { method: 'POST', headers: { 'x-user-id': 'manager-1' }, body: JSON.stringify({ note: 'Please confirm the guest count.' }) });
   assert.equal(correction.response.status, 200);
   assert.equal(correction.body.report.status, 'CORRECTION_REQUESTED');
-  const revised = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ date: today, service: 'DINNER', payload: { clockIn: '15:00', clockOut: '23:00', freezerFoodTaken: 'Humba 4kg', refillDishes: 'Sinigang 3kg', spoiledKilos: 0, wasteNotes: '', handoverNotes: 'Buffet reset' } }) });
+  const revised = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ date: today, service: 'DINNER', payload: { clockIn: '15:00', clockOut: '23:00', freezerFoodTaken: 'Humba 4kg', refillDishes: 'Sinigang 3kg', spoiledFood: '', wasteNotes: '', handoverNotes: 'Buffet reset' } }) });
   assert.equal(revised.body.report.status, 'RESUBMITTED');
   const reviewed = await request(`/api/eod/submissions/${submitted.body.report.id}/review`, { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ note: 'Checked against service log.' }) });
   assert.equal(reviewed.body.report.status, 'REVIEWED');

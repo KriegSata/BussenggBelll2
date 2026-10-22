@@ -52,6 +52,10 @@ test('Waiter has no guest count and Kitchen records reheating destination', () =
   assert.match(waiter, /name="refillDishes"/);
   assert.match(waiter, /name="clockIn"/);
   assert.match(waiter, /name="clockOut"/);
+  assert.match(waiter, /name="spoiledFood" type="text"/);
+  assert.match(kitchen, /name="spoiledFood" type="text"/);
+  assert.doesNotMatch(waiter, /name="spoiledKilos"/);
+  assert.doesNotMatch(kitchen, /name="spoiledKilos"/);
   assert.match(kitchen, /name="reheatedFood"/);
   assert.match(kitchen, /name="reheatFor"/);
   assert.match(kitchen, /tomorrow lunch/i);

@@ -921,7 +921,8 @@ function renderEod(report) {
     fieldset.querySelectorAll('[name]').forEach(field => {
       field.disabled = fieldset.hidden;
       field.required = !fieldset.hidden && (report.role === 'WAITER' && ['clockIn','clockOut'].includes(field.name) || report.role === 'ACCOUNTANT' && field.name === 'variance');
-      field.value = report.submission?.payload?.[field.name] ?? '';
+      const saved = report.submission?.payload?.[field.name];
+      field.value = saved ?? (field.name === 'spoiledFood' && Number(report.submission?.payload?.spoiledKilos) > 0 ? `${report.submission.payload.spoiledKilos} kg` : '');
     });
   });
   updateAccountantPaymentMethods(report.role === 'ACCOUNTANT' ? report.submission?.payload?.activePaymentMethod || report.submission?.payload?.paymentMethods?.split(',').at(-1) || '' : '');
