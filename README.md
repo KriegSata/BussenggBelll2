@@ -202,6 +202,44 @@ This process must stay running for scheduled backups to occur.
 - Audit trail, dashboard summaries, reports, backups, and a printable
   custody history.
 
+## EOD spoilage links
+
+Waiter and Kitchen stations can generate EOD for a Manila calendar date and service,
+then select their recorded spoilage entries. Record new waste in **Log service →
+Leftover → Discard**, with the dish, kilograms and reason, before generating EOD.
+Only your non-reversed discard logs for that date and service are selectable.
+All services includes every service on that date.
+
+Existing spoilage descriptions and waste notes remain available. They are never
+automatically converted into quantities. Linked waste entries show their dish,
+quantity, reason and source reference in staff EOD, printed submitted EOD, and the
+Manager/Owner review inbox. If an entry is subsequently undone, the saved report
+marks it reversed; a correction excludes that unavailable entry.
+
+EOD links reference operational waste already counted by the waste report. Linking
+the same event to both Lunch and All services does not count it twice or change
+stock balances. A correction can replace or clear the selected links. Earlier
+submission revisions are not yet retained; that is the next integration phase.
+
+Server startup adds `eod_spoilage_entries` to PostgreSQL without rewriting existing
+reports. Before deploying, create a backup, stop the server, update the code and
+restart with `npm start`. Existing `pg_dump`/`pg_restore` backups include the table.
+Restoring a PostgreSQL archive from before this table was added also needs `psql`
+on PATH; its cleanup and restore run in one transaction. Failed restores preserve
+the live data and the staged archive, and a pre-restore safety backup is retained.
+
+`GET /api/eod?date=YYYY-MM-DD&service=LUNCH` returns `spoilageOptions` and
+`submission.spoilage` when a saved report exists. `POST /api/eod` accepts
+`{ date, service, payload, spoilageLogIds: [12, 15] }`. Send only service-log IDs;
+the server derives item, quantity and reason. An explicit empty list clears links
+on an approved correction; omitting the list preserves existing links for older
+clients. Invalid IDs or duplicates return 400; unavailable or mismatched logs
+return 409. Accountant EOD cannot link spoilage.
+
+Report, links, audit entry and keyed response are saved together. The browser
+reuses the same submission key for unchanged retries while the page remains open.
+Automatic offline EOD queuing and persistence across reloads remain a later phase.
+
 ## Optional Telegram alerts
 
 Set both variables before starting the server to forward newly-created
@@ -251,3 +289,23 @@ preserving edited inventory, settings, IDs, and recorded data. It verifies row
 counts and resets numeric ID sequences. Inserts run in one transaction; any error
 rolls them back. A nonempty target is rejected rather than silently skipping rows.
 The SQLite source is opened read-only and is retained after import.
+
+
+Phase 4 adds immutable EOD revisions and review history in PostgreSQL. Existing
+reports are captured once as labeled legacy baselines, preserving their payloads
+and known reviewer fields without inventing earlier versions. Subsequent
+submissions and correction requests/reviews save history atomically. The station
+EOD and Manager/Owner inbox display the saved versions and review notes.
+
+Reports dated today in Manila capture per-item stock quantities and units at
+submission time. These are system snapshots, not verified physical closing
+counts. Freezer figures remain recorded allocations until Phase 5. Backdated,
+future-dated, and legacy reports have no stock snapshot; current stock is never
+used as their historical balance. Inventory and payment behavior is unchanged.
+
+`submission.history` and each inbox report's `history` contain `revisions` and
+`reviews`. The updated review UI supplies `revisionId` to reject stale reviews.
+PostgreSQL rejects updates, deletes, and truncation of saved history. Keep the
+additive tables when rolling back application code and freeze EOD writes until a
+history-aware version is running again. Old PostgreSQL backups remain restorable
+with a safety backup and transactional removal of tables absent from the archive.

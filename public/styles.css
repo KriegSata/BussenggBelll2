@@ -24,7 +24,13 @@ body {
   background:var(--wash);
   color:var(--ink);
   font-size:15px;
-  line-height:1.5
+  line-height:1.5;
+  -webkit-user-select:none;
+  user-select:none
+}
+input,textarea,[contenteditable=true] {
+  -webkit-user-select:text;
+  user-select:text
 }
 button,input,select,textarea {
   font:inherit
@@ -60,7 +66,14 @@ input,select,textarea {
   min-width:0
 }
 input[type=number] {
-  font-variant-numeric:tabular-nums
+  font-variant-numeric:tabular-nums;
+  -moz-appearance:textfield;
+  appearance:textfield
+}
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {
+  -webkit-appearance:none;
+  margin:0
 }
 input::placeholder,textarea::placeholder {
   color:#6a7e79;
@@ -195,6 +208,7 @@ h3 {
 }
 .eod-controls {
   display:flex;
+  flex-wrap:wrap;
   align-items:center;
   justify-content:space-between;
   gap:20px
@@ -203,18 +217,25 @@ h3 {
   margin:6px 0 0
 }
 .eod-filter {
-  display:flex;
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr)) auto;
+  flex:0 1 500px;
   align-items:end;
   gap:10px
 }
 .eod-filter label {
   display:grid;
+  margin:0;
+  min-width:0;
   gap:4px;
   font-size:.8rem;
   font-weight:700
 }
 .eod-filter input,.eod-filter select {
-  min-width:145px
+  min-width:0
+}
+.eod-filter button[type=submit] {
+  white-space:nowrap
 }
 .eod-method-options {
   display:flex;
@@ -742,10 +763,7 @@ dialog p {
     flex-direction:column
   }
   .eod-filter {
-    flex-wrap:wrap
-  }
-  .eod-filter label {
-    flex:1 1 130px
+    flex:none
   }
   .station-controls label {
     flex:1;
@@ -762,6 +780,12 @@ dialog p {
   }
 }
 @media(max-width:480px) {
+  .eod-filter {
+    grid-template-columns:minmax(0,1fr)
+  }
+  .eod-filter button[type=submit] {
+    width:100%
+  }
   .app-shell {
     padding:12px 12px 145px
   }
@@ -831,6 +855,17 @@ dialog p {
   button {
     transition:background-color .12s
   }
+}
+.eod-spoilage-option {
+  display:flex;
+  align-items:flex-start;
+  gap:12px;
+  overflow-wrap:anywhere;
+}
+.eod-spoilage-option input[type=checkbox] {
+  width:auto;
+  flex-shrink:0;
+  margin-top:5px;
 }
 .bar-chart {
   display:grid;
@@ -908,7 +943,54 @@ dialog p {
   }
 }
 
-.section-heading > button:only-child,
-.section-heading > div:only-child {
+.section-heading > button:only-child {
   margin-inline-start:auto;
 }
+
+.eod-title {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.eod-title h3 { margin:0 }
+.eod-info {
+  position:relative;
+  display:inline-flex;
+  vertical-align:middle;
+}
+.eod-info > button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:20px;
+  min-height:20px;
+  height:20px;
+  padding:0;
+  border:1px solid var(--line);
+  border-radius:50%;
+  background:var(--surface);
+  color:var(--teal-dark);
+  font-size:11px;
+  cursor:help;
+}
+.eod-tooltip {
+  visibility:hidden;
+  position:absolute;
+  z-index:5;
+  top:100%;
+  left:0;
+  width:min(280px,60vw);
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--surface);
+  box-shadow:var(--shadow);
+  font-size:.85rem;
+  font-weight:400;
+  line-height:1.5;
+}
+.eod-info:hover > .eod-tooltip,
+.eod-info:focus-within > .eod-tooltip {
+  visibility:visible;
+}
+@media print { .eod-info { display:none } }

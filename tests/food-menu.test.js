@@ -10,7 +10,7 @@ function database(t) {
   t.after(() => sqlite.close());
   const source = fs.readFileSync(path.join(__dirname, '../src/db.js'), 'utf8');
   const schema = source.match(/const schema = `([\s\S]*?)`;/)[1].replaceAll('SERIAL PRIMARY KEY', 'INTEGER PRIMARY KEY AUTOINCREMENT').replaceAll('TIMESTAMPTZ', 'TEXT').replaceAll('DOUBLE PRECISION', 'REAL');
-  sqlite.exec(schema);
+  sqlite.exec(schema.replaceAll("'{}'::jsonb", "'{}'"));
   sqlite.exec(`INSERT INTO stock_items (id, name, category, on_hand, reserved, freezer) VALUES
     (1, 'Shrimp', 'raw food', 30, 2, 0), (2, 'Fish', 'raw food', 15, 10, 0),
     (3, 'Vegetables', 'raw food', 25, 0, 0), (4, 'Humba men', 'raw food', 18, 0, 12),

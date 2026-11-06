@@ -13,6 +13,8 @@ const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
 const staticRoot = fs.existsSync(path.join(root, "dist")) ? path.join(root, "dist") : path.join(root, "public");
 const { listCookedBatches, displayCookedBatch } = require('./cooked-batches');
+const { appendRevision, ensureBaseline, historyFor } = require('./eod-history');
+const { eligibleSpoilage, linkedSpoilage } = require('./eod-spoilage');
 const PAYMENT_ALLOWANCE_RATE = 0.05;
 
 function reportDays(url) {
@@ -356,6 +358,11 @@ async function route(req, res) {
       const paymentDateClause = "(p.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date";
       const summary = { role: user.role, date, service, entries: [] };
       summary.submission = await db.prepare('SELECT e.*, r.name AS reviewer_name FROM eod_reports e LEFT JOIN users r ON r.id = e.reviewer_id WHERE e.submitted_by = ? AND e.report_date = ?::date AND e.service = ?').get(user.id, date, service) || null;
+      summary.spoilageOptions = user.role === 'ACCOUNTANT' ? [] : await eligibleSpoilage(db, user.id, date, service);
+      if (summary.submission) {
+        summary.submission.spoilage = await linkedSpoilage(db, [summary.submission.id]);
+        summary.submission.history = await historyFor(db, summary.submission.id);
+      }
       if (user.role === "WAITER" || user.role === "KITCHEN") {
         summary.entries = await db.prepare(`
           SELECT c.id, c.receipt_number AS reference, c.source_type AS type, c.action,
@@ -395,7 +402,7 @@ async function route(req, res) {
       }
       summary.totals = user.role === "ACCOUNTANT"
         ? { count: summary.entries.length, amount: summary.entries.reduce((total, entry) => total + Number(entry.amount || 0), 0), released: summary.entries.filter(entry => entry.status === "RELEASED").length, pending: summary.entries.filter(entry => entry.status === "PENDING_APPROVAL").length }
-        : { count: summary.entries.length, kilos: summary.entries.reduce((total, entry) => total + Number(entry.kilos || 0), 0), reversed: summary.entries.filter(entry => entry.reversed).length };
+        : { count: summary.entries.length, kilos: summary.entries.filter(entry => !entry.reversed && !entry.correction_of).reduce((total, entry) => total + Number(entry.kilos || 0), 0), reversed: summary.entries.filter(entry => entry.reversed).length };
       if (user.role === "KITCHEN") {
         summary.kitchen = await db.prepare(`
           SELECT COALESCE(SUM(b.raw_kilos), 0) AS used_today,
@@ -413,23 +420,27 @@ async function route(req, res) {
             AND (? = 'ALL' OR sl.service = ?)
             AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || sl.id)`)
           .get(user.id, date, service, service)).kilos;
-        summary.kitchen.freezer_balance = (await db.prepare(`SELECT COALESCE((SELECT SUM(freezer) FROM stock_items),0) + COALESCE((SELECT SUM(b.freezer_kilos) FROM batches b WHERE b.dish_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)),0) AS kilos`).get()).kilos;
-        summary.kitchen.balance_left = (await db.prepare("SELECT COALESCE(SUM(on_hand - reserved),0) AS kilos FROM stock_items WHERE item_type = 'RAW' AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)").get()).kilos;
+        summary.kitchen.freezer_balance = null;
+        summary.kitchen.balance_left = null;
       }
       return await json(res, 200, summary);
     }
     if (req.method === "POST" && pathname === "/api/eod") {
       const user = await requireUser(req, res, ["WAITER", "KITCHEN", "ACCOUNTANT"]);
       if (!user) return;
-      const { date, service, payload } = req.parsedBody || {};
-      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return await json(res, 400, { error: "A valid EOD date is required." });
+      const { date, service, payload, spoilageLogIds } = req.parsedBody || {};
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000') || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return await json(res, 400, { error: "A valid EOD date is required." });
       if (!['ALL','LUNCH','DINNER','CATERING'].includes(service) || !payload || typeof payload !== 'object' || Array.isArray(payload)) return await json(res, 400, { error: "A valid service and EOD details are required." });
+      if (spoilageLogIds !== undefined && (!Array.isArray(spoilageLogIds)
+          || spoilageLogIds.some(id => !Number.isInteger(id) || id <= 0 || id > 2147483647)
+          || new Set(spoilageLogIds).size !== spoilageLogIds.length)) return await json(res, 400, { error: 'Choose each valid spoilage log only once.' });
+      if (user.role === 'ACCOUNTANT' && spoilageLogIds?.length) return await json(res, 403, { error: 'Only Waiter and Kitchen EODs can link spoilage logs.' });
       const allowedFields = {
         WAITER: ['clockIn','clockOut','spoiledFood','freezerFoodTaken','refillDishes','wasteNotes','handoverNotes'],
         KITCHEN: ['spoiledFood','freezerFoodTaken','cookedDishes','reheatedFood','reheatFor','wasteNotes','handoverNotes'],
         ACCOUNTANT: ['paymentMethods','activePaymentMethod','cashCount','bankTotal','gcashTotal','otherTotal','variance','reconciliationNotes','pendingItems']
       }[user.role];
-      if (user.role === 'WAITER' && (!/^\d{2}:\d{2}$/.test(String(payload.clockIn || '')) || !/^\d{2}:\d{2}$/.test(String(payload.clockOut || '')))) return await json(res, 400, { error: 'Clock-in and clock-out attendance times are required.' });
+      if (user.role === 'WAITER' && !['clockIn', 'clockOut'].every(field => typeof payload[field] === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(payload[field]))) return await json(res, 400, { error: 'Valid clock-in and clock-out attendance times are required (00:00–23:59).' });
       if (user.role === 'ACCOUNTANT' && (payload.variance === undefined || payload.variance === '')) return await json(res, 400, { error: 'Enter the variance (use 0 when balanced).' });
       const clean = {};
       for (const field of allowedFields) {
@@ -453,6 +464,7 @@ async function route(req, res) {
       if (user.role === 'KITCHEN' && clean.reheatedFood && !clean.reheatFor) return await json(res, 400, { error: 'Enter which service the reheated food is for.' });
       if (user.role === 'WAITER' || user.role === 'KITCHEN') {
         clean.activity = await db.prepare(`SELECT c.receipt_number AS reference, c.action, c.source_reference, c.kilos, c.condition, c.created_at,
+          c.correction_of, EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id) AS reversed,
           COALESCE((SELECT s.service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
             (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) AS service
           FROM custody_receipts c WHERE c.actor_id = ? AND c.actor_role = ? AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
@@ -471,13 +483,32 @@ async function route(req, res) {
       }
       const existing = await db.prepare('SELECT * FROM eod_reports WHERE submitted_by = ? AND role = ? AND report_date = ? AND service = ?').get(user.id, user.role, date, service);
       if (existing && existing.status !== 'CORRECTION_REQUESTED') return await json(res, 409, { error: 'An EOD for this date and service has already been submitted. Ask a Manager or Owner to request a correction first.' });
+      // Older clients omit the selection; keep their existing links rather than silently clearing them.
+      const selectedIds = spoilageLogIds ?? (existing ? (await linkedSpoilage(db, [existing.id])).map(row => row.service_log_id) : []);
+      const eligible = selectedIds.length ? await eligibleSpoilage(db, user.id, date, service) : [];
+      const selected = selectedIds.map(id => eligible.find(row => row.service_log_id === id));
+      if (selected.some(row => !row)) return await json(res, 409, { error: 'A selected spoilage log is unavailable, reversed, or outside your station, date or service. Generate EOD again and review the selection.' });
       const reference = existing?.reference || `EOD-${date.replaceAll('-', '')}-${user.id}-${service}`;
-      const report = await db.prepare(`INSERT INTO eod_reports (reference, submitted_by, role, report_date, service, payload, status, reviewer_id, reviewer_note, created_at, reviewed_at, updated_at)
-        VALUES (?, ?, ?, ?::date, ?, ?::jsonb, 'SUBMITTED', NULL, NULL, ?, NULL, ?)
-        ON CONFLICT (submitted_by, role, report_date, service) DO UPDATE SET payload = EXCLUDED.payload, status = 'RESUBMITTED', reviewer_id = NULL, reviewer_note = NULL, reviewed_at = NULL, updated_at = EXCLUDED.updated_at
-        RETURNING *`).get(reference, user.id, user.role, date, service, JSON.stringify(clean), now(), now());
-      await audit(user, existing ? 'EOD_RESUBMITTED' : 'EOD_SUBMITTED', 'eod_report', report.id, { reference });
-      return await json(res, existing ? 200 : 201, { report });
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        if (existing) await ensureBaseline(db, existing);
+        const report = await db.prepare(`INSERT INTO eod_reports (reference, submitted_by, role, report_date, service, payload, status, reviewer_id, reviewer_note, created_at, reviewed_at, updated_at)
+          VALUES (?, ?, ?, ?::date, ?, ?::jsonb, 'SUBMITTED', NULL, NULL, ?, NULL, ?)
+          ON CONFLICT (submitted_by, role, report_date, service) DO UPDATE SET payload = EXCLUDED.payload, status = 'RESUBMITTED', reviewer_id = NULL, reviewer_note = NULL, reviewed_at = NULL, updated_at = EXCLUDED.updated_at
+          RETURNING *`).get(reference, user.id, user.role, date, service, JSON.stringify(clean), now(), now());
+        await db.prepare('DELETE FROM eod_spoilage_entries WHERE eod_report_id = ?').run(report.id);
+        for (const row of selected) await db.prepare(`INSERT INTO eod_spoilage_entries
+          (eod_report_id, service_log_id, stock_item_id, kilos, reason, created_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(report.id, row.service_log_id, row.stock_item_id, row.kilos, row.reason, user.id, now());
+        await appendRevision(db, report);
+        report.spoilage = await linkedSpoilage(db, [report.id]);
+        await audit(user, existing ? 'EOD_RESUBMITTED' : 'EOD_SUBMITTED', 'eod_report', report.id, { reference });
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, existing ? 200 : 201, { report });
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        throw error;
+      }
     }
     if (req.method === "GET" && pathname === "/api/eod/submissions") {
       const user = await requireUser(req, res, ['MANAGER', 'OWNER']);
@@ -488,6 +519,11 @@ async function route(req, res) {
       const reports = await db.prepare(`SELECT e.*, u.name AS submitted_by_name, r.name AS reviewer_name
         FROM eod_reports e JOIN users u ON u.id = e.submitted_by LEFT JOIN users r ON r.id = e.reviewer_id
         ${where} ORDER BY CASE WHEN e.status IN ('SUBMITTED','RESUBMITTED') THEN 0 ELSE 1 END, e.report_date DESC, e.created_at DESC LIMIT 300`).all(...params);
+      const spoilage = await linkedSpoilage(db, reports.map(report => report.id));
+      for (const report of reports) {
+        report.spoilage = spoilage.filter(row => row.eod_report_id === report.id);
+        report.history = await historyFor(db, report.id);
+      }
       return await json(res, 200, { reports });
     }
     const eodReview = pathname.match(/^\/api\/eod\/submissions\/(\d+)\/(correction|review)$/);
@@ -499,15 +535,28 @@ async function route(req, res) {
       if (!['SUBMITTED', 'RESUBMITTED'].includes(report.status)) return await json(res, 409, { error: `This EOD is ${report.status.toLowerCase().replaceAll('_', ' ')} and cannot be reviewed again.` });
       const note = String(req.parsedBody?.note || '').trim();
       if (note.length > 2000) return await json(res, 400, { error: 'Review note must be 2,000 characters or less.' });
-      if (eodReview[2] === 'correction') {
-        if (!note) return await json(res, 400, { error: 'Add a correction note so the staff member knows what to fix.' });
-        if (report.status === 'REVIEWED') return await json(res, 409, { error: 'This EOD was already reviewed.' });
-        await db.prepare("UPDATE eod_reports SET status = 'CORRECTION_REQUESTED', reviewer_id = ?, reviewer_note = ?, updated_at = ? WHERE id = ?").run(user.id, note, now(), report.id);
-      } else {
-        await db.prepare("UPDATE eod_reports SET status = 'REVIEWED', reviewer_id = ?, reviewer_note = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").run(user.id, note || null, now(), now(), report.id);
+      if (eodReview[2] === 'correction' && !note) return await json(res, 400, { error: 'Add a correction note so the staff member knows what to fix.' });
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        const revision = await ensureBaseline(db, report);
+        if (req.parsedBody?.revisionId !== undefined && req.parsedBody.revisionId !== revision.id) {
+          await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+          return await json(res, 409, { error: 'The EOD revision changed. Reload before reviewing.' });
+        }
+        if (eodReview[2] === 'correction') {
+          await db.prepare("UPDATE eod_reports SET status = 'CORRECTION_REQUESTED', reviewer_id = ?, reviewer_note = ?, updated_at = ? WHERE id = ?").run(user.id, note, now(), report.id);
+        } else {
+          await db.prepare("UPDATE eod_reports SET status = 'REVIEWED', reviewer_id = ?, reviewer_note = ?, reviewed_at = ?, updated_at = ? WHERE id = ?").run(user.id, note || null, now(), now(), report.id);
+        }
+        await db.prepare(`INSERT INTO eod_review_events (eod_report_id, revision_id, action, reviewer_id, note, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)`).run(report.id, revision.id, eodReview[2], user.id, note, now());
+        await audit(user, eodReview[2] === 'correction' ? 'EOD_CORRECTION_REQUESTED' : 'EOD_REVIEWED', 'eod_report', report.id, { reference: report.reference });
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, 200, { report: await db.prepare('SELECT * FROM eod_reports WHERE id = ?').get(report.id) });
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        throw error;
       }
-      await audit(user, eodReview[2] === 'correction' ? 'EOD_CORRECTION_REQUESTED' : 'EOD_REVIEWED', 'eod_report', report.id, { reference: report.reference });
-      return await json(res, 200, { report: await db.prepare('SELECT * FROM eod_reports WHERE id = ?').get(report.id) });
     }
     if (req.method === "GET" && pathname === "/api/alerts") {
       const user = await requireUser(req, res);

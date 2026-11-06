@@ -640,6 +640,46 @@ test('EOD summaries are role scoped and include same-day activity for the select
   assert.equal(reviewed.body.report.status, 'REVIEWED');
 });
 
+test('EOD keeps reversed receipts in history without counting originals or undo receipts', async () => {
+  const today = (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS date").get()).date;
+  const headers = { 'x-user-id': 'waiter-1' };
+  const eodPath = `/api/eod?date=${today}&service=CATERING`;
+  const before = (await request(eodPath, { headers })).body;
+  const entry = await request('/api/service-logs', { method: 'POST', headers, body: JSON.stringify({ kind: 'REFILL', stockItemId: 5, kilos: 3, service: 'CATERING' }) });
+  assert.equal(entry.response.status, 201);
+  assert.equal((await request(eodPath, { headers })).body.totals.kilos, before.totals.kilos + 3);
+  const undone = await request(`/api/custody/${entry.body.receipt.id}/undo`, { method: 'POST', headers });
+  assert.equal(undone.response.status, 200);
+  const after = (await request(eodPath, { headers })).body;
+  assert.equal(after.totals.kilos, before.totals.kilos);
+  assert.equal(after.entries.find(row => row.id === entry.body.receipt.id).reversed, true);
+  assert.equal(after.entries.find(row => row.id === undone.body.receipt.id).correction_of, entry.body.receipt.id);
+  assert.equal(after.totals.reversed, before.totals.reversed + 1);
+  const submitted = await request('/api/eod', { method: 'POST', headers, body: JSON.stringify({ date: today, service: 'CATERING', payload: { clockIn: '23:59', clockOut: '00:00' } }) });
+  assert.equal(submitted.response.status, 201);
+  const activity = submitted.body.report.payload.activity;
+  assert.equal(activity.find(row => row.reference === entry.body.receipt.receipt_number).reversed, true);
+  assert.equal(activity.find(row => row.reference === undone.body.receipt.receipt_number).correction_of, entry.body.receipt.id);
+});
+
+test('EOD rejects impossible attendance and invalid dates before saving reports', async () => {
+  const headers = { 'x-user-id': 'waiter-1' };
+  const countBefore = (await db.prepare('SELECT COUNT(*) AS count FROM eod_reports').get()).count;
+  for (const field of ['clockIn', 'clockOut']) {
+    for (const value of ['24:00', '12:60', '99:99', '8:00', '', null, 800]) {
+      const payload = { clockIn: '08:00', clockOut: '17:00', [field]: value };
+      const result = await request('/api/eod', { method: 'POST', headers, body: JSON.stringify({ date: '2026-11-01', service: 'ALL', payload }) });
+      assert.equal(result.response.status, 400, `${field}: ${value}`);
+      assert.match(result.body.error, /attendance times/);
+    }
+  }
+  for (const date of ['0000-01-01', '2026-02-30', '', null, ['2026-11-01']]) {
+    const result = await request('/api/eod', { method: 'POST', headers, body: JSON.stringify({ date, service: 'ALL', payload: { clockIn: '08:00', clockOut: '17:00' } }) });
+    assert.equal(result.response.status, 400);
+  }
+  assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM eod_reports').get()).count, countBefore);
+});
+
 test('accountant EOD only requires totals for selected payment methods', async () => {
   const today = (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS date").get()).date;
   const missingCashTotal = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'accountant-1' }, body: JSON.stringify({ date: today, service: 'ALL', payload: { paymentMethods: 'CASH,BANK', activePaymentMethod: 'CASH', cashCount: '', bankTotal: 1250, variance: 0 } }) });

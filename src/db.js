@@ -106,6 +106,29 @@ CREATE TABLE IF NOT EXISTS eod_reports (
   reviewed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL,
   UNIQUE (submitted_by, role, report_date, service)
 );
+CREATE TABLE IF NOT EXISTS eod_spoilage_entries (
+  id SERIAL PRIMARY KEY,
+  eod_report_id INTEGER NOT NULL REFERENCES eod_reports(id),
+  service_log_id INTEGER NOT NULL REFERENCES service_logs(id),
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  kilos DOUBLE PRECISION NOT NULL CHECK (kilos > 0 AND kilos < 'Infinity'),
+  reason TEXT NOT NULL CHECK (trim(reason) <> ''),
+  created_by TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL,
+  UNIQUE (eod_report_id, service_log_id)
+);
+CREATE TABLE IF NOT EXISTS eod_report_revisions (
+  id SERIAL PRIMARY KEY, eod_report_id INTEGER NOT NULL REFERENCES eod_reports(id),
+  revision_number INTEGER NOT NULL CHECK (revision_number > 0), legacy_baseline BOOLEAN NOT NULL,
+  report_snapshot JSONB NOT NULL, spoilage_snapshot JSONB NOT NULL, stock_snapshot JSONB,
+  actor_id TEXT NOT NULL REFERENCES users(id), captured_at TIMESTAMPTZ NOT NULL,
+  UNIQUE (eod_report_id, revision_number), UNIQUE (id, eod_report_id)
+);
+CREATE TABLE IF NOT EXISTS eod_review_events (
+  id SERIAL PRIMARY KEY, eod_report_id INTEGER NOT NULL REFERENCES eod_reports(id),
+  revision_id INTEGER NOT NULL, action TEXT NOT NULL CHECK (action IN ('correction','review')),
+  reviewer_id TEXT NOT NULL REFERENCES users(id), note TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+  FOREIGN KEY (revision_id, eod_report_id) REFERENCES eod_report_revisions(id, eod_report_id)
+);
 `;
 
 async function initialize() {
@@ -116,6 +139,7 @@ async function initialize() {
   await db.exec(`ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(16,2) CHECK (unit_price >= 0);
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit TEXT;`);
+  await require('./eod-history').installHistory(db);
   if (process.env.TONG_SKIP_SEED === "1") return;
   await db.exec(`UPDATE stock_items SET category = CASE WHEN category IN ('Seafood', 'Produce', 'Prepared', 'raw food') THEN 'raw food' ELSE 'grocery (food & non-food)' END WHERE category NOT IN ('raw food', 'grocery (food & non-food)')`);
   const users = [["owner-1","Tong Owner","OWNER","Owner PC"],["manager-1","Operations Manager","MANAGER","Manager PC"],["accountant-1","Receiving Accountant","ACCOUNTANT","Accountant PC"],["kitchen-1","Kitchen Lead","KITCHEN","Kitchen PC"],["waiter-1","Service Waiter","WAITER","Waiter PC"]];
