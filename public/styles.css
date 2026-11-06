@@ -24,7 +24,13 @@ body {
   background:var(--wash);
   color:var(--ink);
   font-size:15px;
-  line-height:1.5
+  line-height:1.5;
+  -webkit-user-select:none;
+  user-select:none
+}
+input,textarea,[contenteditable=true] {
+  -webkit-user-select:text;
+  user-select:text
 }
 button,input,select,textarea {
   font:inherit
@@ -60,7 +66,14 @@ input,select,textarea {
   min-width:0
 }
 input[type=number] {
-  font-variant-numeric:tabular-nums
+  font-variant-numeric:tabular-nums;
+  -moz-appearance:textfield;
+  appearance:textfield
+}
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {
+  -webkit-appearance:none;
+  margin:0
 }
 input::placeholder,textarea::placeholder {
   color:#6a7e79;
@@ -181,6 +194,108 @@ h3 {
 .tabs button[aria-current=page] {
   background:var(--teal-dark);
   color:white
+}
+.tabs .eod-tab {
+  order:100;
+  margin-left:auto;
+  background:var(--teal);
+  color:white;
+  padding-inline:24px;
+  font-weight:800
+}
+.tabs .eod-tab:hover {
+  background:var(--teal-dark)
+}
+.eod-controls {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:20px
+}
+.eod-controls .muted {
+  margin:6px 0 0
+}
+.eod-filter {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr)) auto;
+  flex:0 1 500px;
+  align-items:end;
+  gap:10px
+}
+.eod-filter label {
+  display:grid;
+  margin:0;
+  min-width:0;
+  gap:4px;
+  font-size:.8rem;
+  font-weight:700
+}
+.eod-filter input,.eod-filter select {
+  min-width:0
+}
+.eod-filter button[type=submit] {
+  white-space:nowrap
+}
+.eod-method-options {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin:10px 0 14px
+}
+.eod-method-options button[aria-pressed="true"] {
+  background:var(--teal-dark);
+  color:#fff
+}
+.eod-method-panels {
+  display:grid;
+  gap:12px;
+  margin-bottom:14px
+}
+.eod-method-panel {
+  padding:14px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--soft)
+}
+.eod-method-panel label {
+  display:grid;
+  gap:6px;
+  font-weight:700
+}
+.eod-metrics {
+  margin:20px 0
+}
+.eod-table {
+  overflow:auto
+}
+.eod-note {
+  margin:16px 0 0
+}
+.eod-appear {
+  animation:eod-reveal 260ms ease-out both
+}
+@keyframes eod-reveal {
+  from { opacity:0; transform:translateY(10px) }
+  to { opacity:1; transform:translateY(0) }
+}
+@media(prefers-reduced-motion:reduce) {
+  .eod-appear { animation:none }
+}
+@media print {
+  body:has([data-panel="eod"].active) #workspace-content > :not([data-panel="eod"]) {
+    display:none!important
+  }
+  body:has([data-panel="eod"].active) [data-panel="eod"] > :not(#eod-results) {
+    display:none!important
+  }
+  body:has([data-panel="eod"].active) #eod-results,
+  body:has([data-panel="eod"].active) #eod-results .card {
+    display:block!important
+  }
+  body:has([data-panel="eod"].active) #eod-results [hidden] {
+    display:none!important
+  }
 }
 .owner-nav [data-task="overview"] {
   order:-2
@@ -643,6 +758,13 @@ dialog p {
     gap:10px;
     width:100%
   }
+  .eod-controls {
+    align-items:stretch;
+    flex-direction:column
+  }
+  .eod-filter {
+    flex:none
+  }
   .station-controls label {
     flex:1;
     min-width:0
@@ -658,6 +780,12 @@ dialog p {
   }
 }
 @media(max-width:480px) {
+  .eod-filter {
+    grid-template-columns:minmax(0,1fr)
+  }
+  .eod-filter button[type=submit] {
+    width:100%
+  }
   .app-shell {
     padding:12px 12px 145px
   }
@@ -727,6 +855,17 @@ dialog p {
   button {
     transition:background-color .12s
   }
+}
+.eod-spoilage-option {
+  display:flex;
+  align-items:flex-start;
+  gap:12px;
+  overflow-wrap:anywhere;
+}
+.eod-spoilage-option input[type=checkbox] {
+  width:auto;
+  flex-shrink:0;
+  margin-top:5px;
 }
 .bar-chart {
   display:grid;
@@ -804,7 +943,54 @@ dialog p {
   }
 }
 
-.section-heading > button:only-child,
-.section-heading > div:only-child {
+.section-heading > button:only-child {
   margin-inline-start:auto;
 }
+
+.eod-title {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.eod-title h3 { margin:0 }
+.eod-info {
+  position:relative;
+  display:inline-flex;
+  vertical-align:middle;
+}
+.eod-info > button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:20px;
+  min-height:20px;
+  height:20px;
+  padding:0;
+  border:1px solid var(--line);
+  border-radius:50%;
+  background:var(--surface);
+  color:var(--teal-dark);
+  font-size:11px;
+  cursor:help;
+}
+.eod-tooltip {
+  visibility:hidden;
+  position:absolute;
+  z-index:5;
+  top:100%;
+  left:0;
+  width:min(280px,60vw);
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--surface);
+  box-shadow:var(--shadow);
+  font-size:.85rem;
+  font-weight:400;
+  line-height:1.5;
+}
+.eod-info:hover > .eod-tooltip,
+.eod-info:focus-within > .eod-tooltip {
+  visibility:visible;
+}
+@media print { .eod-info { display:none } }

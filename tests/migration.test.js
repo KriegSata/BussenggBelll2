@@ -18,7 +18,7 @@ test('SQLite import preserves edited data, text IDs, references and sequences; r
     const schema = source.match(/const schema = `([\s\S]*?)`;/)[1]
       .replaceAll('SERIAL PRIMARY KEY', 'INTEGER PRIMARY KEY AUTOINCREMENT')
       .replaceAll('TIMESTAMPTZ', 'TEXT').replaceAll('DOUBLE PRECISION', 'REAL');
-    sqlite.exec(schema);
+    sqlite.exec(schema.replaceAll("'{}'::jsonb", "'{}'"));
     sqlite.exec(`
       INSERT INTO users VALUES ('owner-1', 'Actual Owner', 'OWNER', 'Station');
       INSERT INTO settings VALUES ('purchase_limit', '9876');

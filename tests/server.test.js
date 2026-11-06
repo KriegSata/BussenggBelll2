@@ -603,6 +603,93 @@ test('payments filter inclusive Manila dates before returning five records per p
   assert.equal((await request('/api/payments?from=2001-02-30&page=1')).response.status, 400);
 });
 
+test('EOD summaries are role scoped and include same-day activity for the selected service', async () => {
+  const today = (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS date").get()).date;
+  const waiterEntry = await request('/api/service-logs', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ kind: 'DISPLAY', stockItemId: 5, kilos: 2, service: 'DINNER' }) });
+  assert.equal(waiterEntry.response.status, 201);
+  const waiterEod = await request(`/api/eod?date=${today}&service=DINNER`, { headers: { 'x-user-id': 'waiter-1' } });
+  assert.equal(waiterEod.response.status, 200);
+  assert.equal(waiterEod.body.role, 'WAITER');
+  assert.ok(waiterEod.body.entries.some(entry => entry.source_reference === waiterEntry.body.receipt.source_reference));
+  const emptyLunch = await request(`/api/eod?date=${today}&service=LUNCH`, { headers: { 'x-user-id': 'waiter-1' } });
+  assert.equal(emptyLunch.body.entries.some(entry => entry.source_reference === waiterEntry.body.receipt.source_reference), false);
+  const accountantEod = await request(`/api/eod?date=${today}&service=ALL`, { headers: { 'x-user-id': 'accountant-1' } });
+  assert.equal(accountantEod.response.status, 200);
+  assert.ok(Array.isArray(accountantEod.body.entries));
+  assert.equal((await request(`/api/eod?date=${today}&service=ALL`, { headers: { 'x-user-id': 'owner-1' } })).response.status, 403);
+  assert.equal((await request(`/api/eod?date=${today}&service=ALL`, { headers: { 'x-user-id': 'manager-1' } })).response.status, 403);
+  assert.equal((await request(`/api/eod?date=${today}&service=ALL`, { headers: { 'x-user-id': 'waiter-1' } })).response.status, 200);
+  const submitted = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ date: today, service: 'DINNER', payload: { clockIn: '15:00', clockOut: '23:00', guestCount: 40, freezerFoodTaken: 'Humba 4kg', refillDishes: 'Sinigang 3kg', spoiledFood: '', wasteNotes: '', handoverNotes: 'Buffet reset' } }) });
+  assert.equal(submitted.response.status, 201);
+  assert.ok(Array.isArray(submitted.body.report.payload.activity));
+  assert.equal(submitted.body.report.payload.freezerFoodTaken, 'Humba 4kg');
+  assert.equal(submitted.body.report.payload.refillDishes, 'Sinigang 3kg');
+  assert.equal(Object.hasOwn(submitted.body.report.payload, 'guestCount'), false);
+  const kitchenSubmitted = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ date: today, service: 'LUNCH', payload: { spoiledFood: '', freezerFoodTaken: 'Humba 4kg', cookedDishes: 'Sinigang 8kg', reheatedFood: 'Humba 2kg', reheatFor: 'DINNER', wasteNotes: '', handoverNotes: '' } }) });
+  assert.equal(kitchenSubmitted.response.status, 201);
+  assert.equal(kitchenSubmitted.body.report.payload.reheatedFood, 'Humba 2kg');
+  assert.equal(kitchenSubmitted.body.report.payload.reheatFor, 'DINNER');
+  const inbox = await request('/api/eod/submissions', { headers: { 'x-user-id': 'manager-1' } });
+  assert.ok(inbox.body.reports.some(report => report.id === submitted.body.report.id));
+  const correction = await request(`/api/eod/submissions/${submitted.body.report.id}/correction`, { method: 'POST', headers: { 'x-user-id': 'manager-1' }, body: JSON.stringify({ note: 'Please confirm the guest count.' }) });
+  assert.equal(correction.response.status, 200);
+  assert.equal(correction.body.report.status, 'CORRECTION_REQUESTED');
+  const revised = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'waiter-1' }, body: JSON.stringify({ date: today, service: 'DINNER', payload: { clockIn: '15:00', clockOut: '23:00', freezerFoodTaken: 'Humba 4kg', refillDishes: 'Sinigang 3kg', spoiledFood: '', wasteNotes: '', handoverNotes: 'Buffet reset' } }) });
+  assert.equal(revised.body.report.status, 'RESUBMITTED');
+  const reviewed = await request(`/api/eod/submissions/${submitted.body.report.id}/review`, { method: 'POST', headers: { 'x-user-id': 'owner-1' }, body: JSON.stringify({ note: 'Checked against service log.' }) });
+  assert.equal(reviewed.body.report.status, 'REVIEWED');
+});
+
+test('EOD keeps reversed receipts in history without counting originals or undo receipts', async () => {
+  const today = (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS date").get()).date;
+  const headers = { 'x-user-id': 'waiter-1' };
+  const eodPath = `/api/eod?date=${today}&service=CATERING`;
+  const before = (await request(eodPath, { headers })).body;
+  const entry = await request('/api/service-logs', { method: 'POST', headers, body: JSON.stringify({ kind: 'REFILL', stockItemId: 5, kilos: 3, service: 'CATERING' }) });
+  assert.equal(entry.response.status, 201);
+  assert.equal((await request(eodPath, { headers })).body.totals.kilos, before.totals.kilos + 3);
+  const undone = await request(`/api/custody/${entry.body.receipt.id}/undo`, { method: 'POST', headers });
+  assert.equal(undone.response.status, 200);
+  const after = (await request(eodPath, { headers })).body;
+  assert.equal(after.totals.kilos, before.totals.kilos);
+  assert.equal(after.entries.find(row => row.id === entry.body.receipt.id).reversed, true);
+  assert.equal(after.entries.find(row => row.id === undone.body.receipt.id).correction_of, entry.body.receipt.id);
+  assert.equal(after.totals.reversed, before.totals.reversed + 1);
+  const submitted = await request('/api/eod', { method: 'POST', headers, body: JSON.stringify({ date: today, service: 'CATERING', payload: { clockIn: '23:59', clockOut: '00:00' } }) });
+  assert.equal(submitted.response.status, 201);
+  const activity = submitted.body.report.payload.activity;
+  assert.equal(activity.find(row => row.reference === entry.body.receipt.receipt_number).reversed, true);
+  assert.equal(activity.find(row => row.reference === undone.body.receipt.receipt_number).correction_of, entry.body.receipt.id);
+});
+
+test('EOD rejects impossible attendance and invalid dates before saving reports', async () => {
+  const headers = { 'x-user-id': 'waiter-1' };
+  const countBefore = (await db.prepare('SELECT COUNT(*) AS count FROM eod_reports').get()).count;
+  for (const field of ['clockIn', 'clockOut']) {
+    for (const value of ['24:00', '12:60', '99:99', '8:00', '', null, 800]) {
+      const payload = { clockIn: '08:00', clockOut: '17:00', [field]: value };
+      const result = await request('/api/eod', { method: 'POST', headers, body: JSON.stringify({ date: '2026-11-01', service: 'ALL', payload }) });
+      assert.equal(result.response.status, 400, `${field}: ${value}`);
+      assert.match(result.body.error, /attendance times/);
+    }
+  }
+  for (const date of ['0000-01-01', '2026-02-30', '', null, ['2026-11-01']]) {
+    const result = await request('/api/eod', { method: 'POST', headers, body: JSON.stringify({ date, service: 'ALL', payload: { clockIn: '08:00', clockOut: '17:00' } }) });
+    assert.equal(result.response.status, 400);
+  }
+  assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM eod_reports').get()).count, countBefore);
+});
+
+test('accountant EOD only requires totals for selected payment methods', async () => {
+  const today = (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS date").get()).date;
+  const missingCashTotal = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'accountant-1' }, body: JSON.stringify({ date: today, service: 'ALL', payload: { paymentMethods: 'CASH,BANK', activePaymentMethod: 'CASH', cashCount: '', bankTotal: 1250, variance: 0 } }) });
+  assert.equal(missingCashTotal.response.status, 400);
+  assert.match(missingCashTotal.body.error, /cash total/i);
+  const otherOnly = await request('/api/eod', { method: 'POST', headers: { 'x-user-id': 'accountant-1' }, body: JSON.stringify({ date: today, service: 'ALL', payload: { paymentMethods: 'OTHER', activePaymentMethod: 'OTHER', otherTotal: 1250, variance: -2 } }) });
+  assert.ok([201, 409].includes(otherOnly.response.status));
+  if (otherOnly.response.status === 201) assert.equal(otherOnly.body.report.payload.otherTotal, 1250);
+});
+
 test('prepared menu stays out of raw inventory and cooking links the dish to its raw input', async () => {
   const bootstrap = (await request('/api/bootstrap')).body;
   assert.equal(bootstrap.dishes.length, 20);

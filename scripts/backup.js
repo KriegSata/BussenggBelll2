@@ -52,13 +52,25 @@ function validateBackup(filename) {
   for (const table of ["users", "settings", "stock_items", "custody_receipts", "saved_submissions"]) {
     if (!new RegExp(`TABLE public ${table} `).test(listing)) throw new Error("Backup is not a Tong PostgreSQL database.");
   }
+  return listing;
 }
 function applyPendingRestore() {
   if (!fs.existsSync(pendingPath)) return false;
   requireUrl();
-  validateBackup(pendingPath);
+  const listing = validateBackup(pendingPath);
   createBackup("pre-restore");
-  runTool("pg_restore", ["--clean", "--if-exists", "--no-owner", "--single-transaction", "--exit-on-error", "--dbname", process.env.DATABASE_URL, pendingPath]);
+  const missing = ['eod_review_events', 'eod_report_revisions', 'eod_spoilage_entries'].filter(table => !new RegExp(`TABLE public ${table} `).test(listing));
+  if (!missing.length) {
+    runTool("pg_restore", ["--clean", "--if-exists", "--no-owner", "--single-transaction", "--exit-on-error", "--dbname", process.env.DATABASE_URL, pendingPath]);
+  } else {
+    // Older archives cannot drop this newer table; remove its foreign keys in the same restore transaction.
+    const sqlPath = path.join(dataDir, `restore-${randomUUID()}.sql`);
+    try {
+      runTool("pg_restore", ["--clean", "--if-exists", "--no-owner", "--file", sqlPath, pendingPath]);
+      runTool("psql", ["--no-psqlrc", "--quiet", "--single-transaction", "--set=ON_ERROR_STOP=1", "--dbname", process.env.DATABASE_URL,
+        "--command", `DROP TABLE IF EXISTS ${missing.map(table => `public.${table}`).join(", ")}`, "--file", sqlPath]);
+    } finally { if (fs.existsSync(sqlPath)) fs.unlinkSync(sqlPath); }
+  }
   fs.unlinkSync(pendingPath);
   return true;
 }
