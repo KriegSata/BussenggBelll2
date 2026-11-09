@@ -3,7 +3,7 @@
 What each raw ingredient costs, and how the app uses that number.
 
 Source: `ingredients-prices.sql`, applied to the `tongsbuffet` PostgreSQL database on
-2026-11-05. Regenerate the live sheet any time with `node check-prices.js --csv`,
+2026-11-05. Regenerate the live sheet any time with `node prices/check-prices.js --csv`,
 which writes `price-list.csv`.
 
 ## How a price is stored and used
@@ -98,7 +98,7 @@ so those ingredients are either missing entirely or sitting at a price of zero.
 To finish them:
 
 ```powershell
-node check-prices.js --csv
+node prices/check-prices.js --csv
 ```
 
 `price-list.csv` then lists every raw item with its unit and price. Fill in the zeros,

@@ -28,16 +28,16 @@ cd F:\Projects\BussenggBelll2
 $env:PGSSL = "disable"
 $env:DATABASE_URL = "postgresql://postgres:PASSWORD@localhost:5432/tongsbuffet"
 
-node check-prices.js --csv    # see the current state, write the worksheet
-node run-prices.js            # apply ingredients-prices.sql
-node qa-eod.js                # exercise the EOD flow
+node prices/check-prices.js --csv    # see the current state, write the worksheet
+node prices/run-prices.js            # apply ingredients-prices.sql
+node prices/qa-eod.js                # exercise the EOD flow
 ```
 
 `db-create.js` is the one exception, since it points at the maintenance database first:
 
 ```powershell
 $env:DATABASE_URL = "postgresql://postgres:PASSWORD@localhost:5432/postgres"
-node db-create.js
+node prices/db-create.js
 ```
 
 ## What to keep
