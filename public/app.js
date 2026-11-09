@@ -1118,19 +1118,32 @@ async function loadOverview() {
 function batchCode(batchId) {
   return `B-${Number(batchId).toString(36).toUpperCase().padStart(4, '0')}`;
 }
+function manilaDishDate(value = new Date()) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+}
+let dishStatusDate = '';
+function refreshDishStatusDate() {
+  if (state.task === 'dishes' && dishStatusDate !== manilaDishDate()) loadDishStatus();
+}
 async function loadDishStatus() {
   if (!oversightRoles.includes(state.user.role)) return;
   const userId = state.user.id;
-  $('#dish-status-message').textContent = 'Loading dish allocations…';
+  dishStatusDate = manilaDishDate();
+  $('#dish-status-message').textContent = 'Loading today’s dish allocations…';
   $('#dish-status-table').innerHTML = '';
   try {
-    const { batches } = await api('/api/cooked-batches');
+    const { batches: allBatches } = await api('/api/cooked-batches');
     if (state.user.id !== userId) return;
+    const today = manilaDishDate();
+    dishStatusDate = today;
+    const batches = allBatches.filter(batch => manilaDishDate(batch.created_at) === today);
     $('#dish-status-table').innerHTML = reportTable(batches, [
-      ['Dish', 'name'], ['Batch', 'id', batchCode], ['Cooked at', 'created_at', value => new Date(value).toLocaleString()],
+      ['Dish', 'name'], ['Batch', 'id', batchCode], ['Cooked at', 'created_at', value => new Date(value).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })],
       ['Service', 'service'], ['Display', 'display', kg], ['Standby', 'standby', kg], ['Freezer', 'freezer', kg]
-    ], 'No cooked batches yet. Kitchen cooking logs will appear here.');
-    $('#dish-status-message').textContent = `${batches.length} batch${batches.length === 1 ? '' : 'es'} shown. Quantities are in kilograms.`;
+    ], 'No cooked batches today. Today’s cooking logs will appear here.');
+    $('#dish-status-message').textContent = `${batches.length} batch${batches.length === 1 ? '' : 'es'} shown for today (${today}, Manila). Quantities are in kilograms.`;
   } catch (error) {
     if (state.user.id !== userId) return;
     $('#dish-status-message').textContent = error.status === 404
@@ -1609,6 +1622,9 @@ window.addEventListener('storage', updateSyncStatus);
 window.addEventListener('online', checkConnection);
 window.addEventListener('offline', checkConnection);
 window.setInterval(checkConnection, 30000);
+window.setInterval(refreshDishStatusDate, 1000);
+window.addEventListener('focus', refreshDishStatusDate);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDishStatusDate(); });
 let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });

@@ -14,6 +14,7 @@ function harness(role = 'OWNER') {
     return nodes.get(selector);
   };
   const context = vm.createContext({
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-10-21T04:00:00Z'])); } },
     state: { user: { id: `${role}-1`, role } }, oversightRoles: ['OWNER', 'MANAGER'], $: node,
     kg: value => `${value} kg`, escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     api: async url => {
@@ -62,7 +63,7 @@ test('empty batches and station switches do not display stale dish quantities', 
   const ui = harness();
   ui.context.api = async () => ({ batches: [] });
   await ui.context.loadDishStatus();
-  assert.match(ui.node('#dish-status-table').innerHTML, /No cooked batches yet/);
+  assert.match(ui.node('#dish-status-table').innerHTML, /No cooked batches today/);
   ui.context.api = async () => { ui.context.state.user = { id: 'waiter-1', role: 'WAITER' }; return { batches: [{ name: 'Stale dish' }] }; };
   await ui.context.loadDishStatus();
   assert.ok(!ui.node('#dish-status-table').innerHTML.includes('Stale dish'));
@@ -77,4 +78,30 @@ test('empty batches and station switches do not display stale dish quantities', 
   assert.equal(context.batchCode(36), 'B-0010');
   assert.equal(context.batchCode(1679616), 'B-10000');
   assert.equal(context.batchCode(36), context.batchCode(36));
+});
+
+
+test('dish status uses Manila midnight and excludes previous and future dates', async () => {
+  const ui = harness();
+  ui.context.api = async () => ({ batches: [
+    { id: 1, name: 'Yesterday', created_at: '2026-10-20T15:59:59Z' },
+    { id: 2, name: 'Today start', created_at: '2026-10-20T16:00:00Z' },
+    { id: 3, name: 'Today end', created_at: '2026-10-21T15:59:59Z' },
+    { id: 4, name: 'Tomorrow', created_at: '2026-10-21T16:00:00Z' }
+  ] });
+  await ui.context.loadDishStatus();
+  const html = ui.node('#dish-status-table').innerHTML;
+  assert.ok(html.includes('Today start') && html.includes('Today end'));
+  assert.ok(!html.includes('Yesterday') && !html.includes('Tomorrow'));
+});
+
+test('open dish status clears yesterday when the Manila date rolls over', async () => {
+  const ui = harness();
+  await ui.context.loadDishStatus();
+  ui.context.state.task = 'dishes';
+  ui.context.Date = class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-10-21T16:00:00Z'])); } };
+  ui.context.refreshDishStatusDate();
+  assert.equal(ui.node('#dish-status-table').innerHTML, '');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(ui.node('#dish-status-table').innerHTML, /No cooked batches today/);
 });
