@@ -8,7 +8,7 @@ const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/ba
 const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inventory");
 
 const { listInventory, changeInventory } = require("./inventory-management");
-const { listPeople, changePerson } = require('./people');
+const { listPeople, changePerson, listActivityPeople } = require('./people');
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
@@ -228,10 +228,12 @@ async function route(req, res) {
       const key = req.headers["idempotency-key"];
       if (key) {
         if (key.length > 100) return await json(res, 400, { error: "Invalid submission key." });
-        const fingerprint = JSON.stringify([(await getUser(req))?.id, pathname, req.parsedBody]);
+        const fingerprintInput = JSON.stringify([(await getUser(req))?.id, pathname, req.parsedBody]);
+        // Account payloads contain passwords: persist a digest, never the raw payload.
+        const fingerprint = pathname === '/api/people' ? crypto.createHash('sha256').update(fingerprintInput).digest('hex') : fingerprintInput;
         const previous = await db.prepare("SELECT * FROM saved_submissions WHERE key = ?").get(key);
         if (previous) {
-          if (previous.fingerprint !== fingerprint) return await json(res, 409, { error: "Submission key already used for another entry." });
+          if (previous.fingerprint !== fingerprint && !(pathname === '/api/people' && previous.fingerprint === fingerprintInput)) return await json(res, 409, { error: "Submission key already used for another entry." });
           return await json(res, previous.status, JSON.parse(previous.response));
         }
         await db.exec("BEGIN");
@@ -347,6 +349,7 @@ async function route(req, res) {
       }
       const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
       return await json(res, 200, {
+        people: await listActivityPeople(db),
         receipts: await db.prepare(`
           SELECT c.*, u.name AS actor_name, u.role AS actor_role_name,
             COALESCE(

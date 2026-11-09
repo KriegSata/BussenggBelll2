@@ -276,8 +276,10 @@
           <article class="card people-editor-card"><h3 id="person-form-title">Add person</h3>
             <form id="person-form" class="stack">
               <input type="hidden" name="id">
+              <label>UserID<input id="person-user-id" readonly placeholder="Automatically generated when saved"></label>
               <label>Full name<input name="fullName" maxlength="120" required autocomplete="name"></label>
               <label>Username<input name="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,49}" required autocomplete="off" autocapitalize="none" spellcheck="false" title="3–50 letters, numbers, dots, underscores or hyphens"></label>
+              <label><span id="person-password-label">Password</span><input name="password" id="person-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" title="8–128 characters"></label>
               <fieldset class="people-access"><legend>Access</legend><label>Role<select name="role" id="person-role" required><option value="">Choose a role</option></select></label></fieldset>
               <p id="person-error" class="form-error" role="alert" hidden></p>
               <div class="form-actions"><button type="button" id="person-cancel" class="secondary">Clear form</button><button type="submit" id="person-save" class="primary">Add person</button></div>

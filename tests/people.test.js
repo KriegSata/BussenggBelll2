@@ -17,7 +17,7 @@ after(async () => {
   if (cleanup) await cleanup();
 });
 async function request(actor, body, key) {
-  const response = await fetch(`${base}/api/people`, { method: body ? 'POST' : 'GET', headers: { 'x-user-id': actor, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const response = await fetch(`${base}/api/people`, { method: body ? 'POST' : 'GET', headers: { 'x-user-id': actor, 'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}) }, ...(body ? { body: JSON.stringify(body.action === 'add' ? { password: 'Test-only-password-2026!', ...body } : body) } : {}) });
   return { status: response.status, body: await response.json() };
 }
 test('Owner can create, view, update access and delete a person without creating a station identity', async () => {
@@ -26,6 +26,12 @@ test('Owner can create, view, update access and delete a person without creating
   assert.equal(added.status, 201);
   assert.equal(added.body.person.fullName, 'Maria Cruz');
   assert.equal(added.body.person.username, 'maria.cruz');
+  assert.match(added.body.person.userId, /^USR-\d+$/);
+  assert.ok(!JSON.stringify(added.body).includes('password_hash'));
+  const stored = await db.prepare('SELECT user_id, password_hash FROM people_accounts WHERE id = ?').get(added.body.person.id);
+  assert.equal(stored.user_id, added.body.person.userId);
+  assert.match(stored.password_hash, /^scrypt\$/);
+  assert.ok(!stored.password_hash.includes('Test-only-password-2026!'));
   assert.ok(!('status' in added.body.person) && !('password' in added.body.person));
   const replay = await request('owner-1', { action: 'add', fullName: '  Maria   Cruz ', username: 'MARIA.CRUZ', role: 'KITCHEN' }, 'person-add-1');
   assert.equal(replay.body.person.id, added.body.person.id);
@@ -34,6 +40,8 @@ test('Owner can create, view, update access and delete a person without creating
   assert.equal(list.body.people.find(p => p.id === added.body.person.id).canManage, true);
   const edited = await request('owner-1', { action: 'edit', id: added.body.person.id, fullName: 'Maria Cruz', username: 'maria.cruz', role: 'MANAGER' });
   assert.equal(edited.body.person.role, 'MANAGER');
+  assert.equal(edited.body.person.userId, added.body.person.userId);
+  assert.equal((await db.prepare('SELECT password_hash FROM people_accounts WHERE id = ?').get(added.body.person.id)).password_hash, stored.password_hash);
   assert.equal((await request('owner-1', { action: 'delete', id: added.body.person.id })).status, 200);
   assert.equal((await request('owner-1', { action: 'delete', id: added.body.person.id })).status, 404);
   assert.equal((await db.prepare('SELECT count(*) AS count FROM users').get()).count, before.count);
@@ -69,4 +77,42 @@ test('duplicate usernames, invalid data and non-supervisor requests are rejected
   assert.equal((await request('owner-1', { action: 'delete', id: 'invalid' })).status, 400);
   const audits = await db.prepare("SELECT action FROM audit_log WHERE entity_type = 'people_account'").all();
   for (const action of ['PERSON_ADDED', 'PERSON_UPDATED', 'PERSON_DELETED']) assert.ok(audits.some(a => a.action === action));
+});
+
+
+test('password changes preserve userID and never leak secrets into API responses, audit or retry records', async () => {
+  const crypto = require('node:crypto');
+  const { promisify } = require('node:util');
+  const added = await request('owner-1', { action: 'add', fullName: 'Password Test', username: 'password.test', role: 'WAITER', password: 'Original-test-password!', userId: 'spoofed' }, 'password-create-test');
+  assert.equal(added.status, 201);
+  assert.match(added.body.person.userId, /^USR-\d+$/);
+  const id = added.body.person.id;
+  const original = (await db.prepare('SELECT password_hash FROM people_accounts WHERE id = ?').get(id)).password_hash;
+  const edited = await request('owner-1', { action: 'edit', id, fullName: 'Renamed Person', username: 'password.renamed', role: 'KITCHEN', password: 'Changed-test-password!' }, 'password-update-test');
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.person.userId, added.body.person.userId);
+  const current = (await db.prepare('SELECT password_hash FROM people_accounts WHERE id = ?').get(id)).password_hash;
+  assert.notEqual(current, original);
+  const [algorithm, salt, hash] = current.split('$');
+  assert.equal(algorithm, 'scrypt');
+  assert.equal((await promisify(crypto.scrypt)('Changed-test-password!', salt, 64)).toString('hex'), hash);
+  const blank = await request('owner-1', { action: 'edit', id, fullName: 'Renamed Person', username: 'password.renamed', role: 'KITCHEN', password: '' });
+  assert.equal(blank.status, 200);
+  assert.equal((await db.prepare('SELECT password_hash FROM people_accounts WHERE id = ?').get(id)).password_hash, current);
+  for (const password of ['', 'short', 'x'.repeat(129), 1234]) assert.equal((await request('owner-1', { action: 'add', fullName: 'Invalid', username: 'invalid.password', role: 'WAITER', password })).status, 400);
+  const saved = await db.prepare("SELECT fingerprint, response FROM saved_submissions WHERE key IN ('password-create-test','password-update-test')").all();
+  const audits = await db.prepare("SELECT details_json FROM audit_log WHERE entity_type = 'people_account' AND entity_id = ?").all(String(id));
+  for (const text of [JSON.stringify(saved), JSON.stringify(audits), JSON.stringify((await request('owner-1')).body)]) {
+    assert.ok(!text.includes('Original-test-password!') && !text.includes('Changed-test-password!') && !text.includes(current));
+  }
+  for (const savedSubmission of saved) assert.match(savedSubmission.fingerprint, /^[a-f0-9]{64}$/);
+});
+
+test('Recent activity exposes generated userIDs and names without account credentials', async () => {
+  const added = await request('owner-1', { action: 'add', fullName: 'Activity Reference', username: 'activity.reference', role: 'WAITER' });
+  const response = await fetch(`${base}/api/custody`, { headers: { 'x-user-id': 'owner-1' } });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.people.find(person => person.id === added.body.person.userId), { id: added.body.person.userId, name: 'Activity Reference' });
+  assert.ok(!JSON.stringify(body.people).includes('password'));
 });

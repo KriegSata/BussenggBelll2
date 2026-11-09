@@ -850,7 +850,7 @@ function populateActivityFilters() {
   const receipts = state.activityReceipts;
   const person = $('#activity-person').value;
   const personReceipts = person ? receipts.filter(receipt => receipt.actor_id === person) : receipts;
-  const people = new Map((state.bootstrap?.users || []).map(user => [user.id, user.name]));
+  const people = new Map([...(state.bootstrap?.users || []), ...(state.activityPeople || [])].map(user => [user.id, user.name]));
   receipts.forEach(receipt => { if (!people.has(receipt.actor_id)) people.set(receipt.actor_id, receipt.actor_name || receipt.actor_id); });
   const readable = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
   for (const [selector, all, options] of [
@@ -885,7 +885,7 @@ function renderActivity() {
   $('#activity-filter-status').textContent = `${filtered.length} of ${state.activityReceipts.length} receipt${state.activityReceipts.length === 1 ? '' : 's'} shown.`;
   $('#activity').innerHTML = filtered.length ? filtered.map((receipt) => {
     const eligible = receipt.reversible && !reversed.has(receipt.id) && (receipt.actor_id === state.user.id || ['OWNER', 'MANAGER'].includes(state.user.role));
-    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${kg(receipt.kilos)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
+    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${kg(receipt.kilos)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · UserID: ${escapeHTML(receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
   }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match these filters.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
   $$('[data-undo]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
@@ -902,9 +902,10 @@ function renderActivity() {
 }
 async function loadActivity() {
   const userId = state.user.id;
-  const { receipts } = await api('/api/custody');
+  const { receipts, people = [] } = await api('/api/custody');
   if (state.user.id !== userId) return;
   state.activityReceipts = receipts;
+  state.activityPeople = people;
   populateActivityFilters();
   renderActivity();
 }
@@ -1282,6 +1283,7 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  state.activityPeople = [];
   resetPersonForm();
   peopleRecords = [];
   peopleAvailable = false;
@@ -1526,6 +1528,9 @@ let peopleAttempt = null;
 function resetPersonForm() {
   $('#person-form').reset();
   $('#person-form').elements.namedItem('id').value = '';
+  $('#person-user-id').value = '';
+  $('#person-password').required = true;
+  $('#person-password-label').textContent = 'Password';
   $('#person-form-title').textContent = 'Add person';
   $('#person-save').textContent = 'Add person';
   $('#person-save').formNoValidate = false;
@@ -1548,7 +1553,7 @@ async function loadPeople() {
     const role = $('#person-role').value;
     $('#person-role').innerHTML = '<option value="">Choose a role</option>' + roles.map(value => `<option value="${value}">${personRoleNames[value]}</option>`).join('');
     if (roles.includes(role)) $('#person-role').value = role;
-    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button><button type="button" class="text-button" data-person-delete="${person.id}" aria-label="Delete ${escapeHTML(person.fullName)}">Delete</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No people added yet.</p>';
+    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button><button type="button" class="text-button" data-person-delete="${person.id}" aria-label="Delete ${escapeHTML(person.fullName)}">Delete</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No people added yet.</p>';
     peopleAvailable = true;
     $('#people-message').textContent = `${people.length} ${people.length === 1 ? 'person' : 'people'}`;
   } catch (error) {
@@ -1608,6 +1613,10 @@ $('#people-list').addEventListener('click', async event => {
   if (edit) {
     const form = $('#person-form');
     for (const field of ['id', 'fullName', 'username', 'role']) form.elements.namedItem(field).value = person[field];
+    $('#person-user-id').value = person.userId;
+    $('#person-password').value = '';
+    $('#person-password').required = false;
+    $('#person-password-label').textContent = 'New password (optional)';
     $('#person-form-title').textContent = 'Edit person';
     $('#person-save').textContent = 'Save changes';
     $('#person-error').hidden = true;

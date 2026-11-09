@@ -149,3 +149,17 @@ test('invalid time ranges show an error, and old station responses cannot replac
   await ui.context.loadActivity();
   assert.equal(ui.context.state.activityReceipts.length, 6);
 });
+
+test('generated account userIDs appear in Recent activity without creating fake station activity', async () => {
+  const ui = harness();
+  ui.context.api = async () => ({ receipts: ui.receipts, people: [{ id: 'USR-123', name: '<New person>' }] });
+  await ui.context.loadActivity();
+  assert.ok(ui.node('#activity-user-id').innerHTML.includes('USR-123 (&lt;New person&gt;)'));
+  assert.ok(ui.node('#activity-person').innerHTML.includes('value="USR-123">&lt;New person&gt;'));
+  assert.ok(ui.node('#activity').innerHTML.includes('UserID: alex-1'));
+  ui.node('#activity-user-id').value = 'USR-123';
+  ui.node('#activity-user-id').change();
+  assert.equal(ui.node('#activity-person').value, 'USR-123');
+  assert.match(ui.node('#activity').innerHTML, /No receipts match/);
+  assert.equal(ui.context.state.activityReceipts.length, 6);
+});
