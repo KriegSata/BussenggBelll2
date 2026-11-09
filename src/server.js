@@ -396,6 +396,12 @@ async function route(req, res) {
               (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) = ?)
           ORDER BY c.created_at, c.id
         `).all(user.id, user.role, date, service, service);
+        if (user.role === "KITCHEN") {
+          summary.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
+            FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
+            WHERE c.source_type = 'DELIVERY' AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
+            ORDER BY c.created_at`).all(date);
+        }
       } else {
         summary.entries = await db.prepare(`
           SELECT p.id, p.reference, p.amount, p.method, p.status, p.proof_photo,
@@ -410,10 +416,6 @@ async function route(req, res) {
           WHERE p.prepared_by = ? AND ${paymentDateClause}
           ORDER BY p.created_at, p.id
         `).all(user.id, date);
-        summary.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
-          FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
-          WHERE c.actor_id = ? AND c.actor_role = 'ACCOUNTANT' AND c.source_type = 'DELIVERY'
-            AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY c.created_at`).all(user.id, date);
       }
       summary.totals = user.role === "ACCOUNTANT"
         ? { count: summary.entries.length, amount: summary.entries.reduce((total, entry) => total + Number(entry.amount || 0), 0), released: summary.entries.filter(entry => entry.status === "RELEASED").length, pending: summary.entries.filter(entry => entry.status === "PENDING_APPROVAL").length }
@@ -486,15 +488,17 @@ async function route(req, res) {
             AND c.source_type IN ('SERVICE_LOG','BATCH') AND (? = 'ALL' OR COALESCE((SELECT s.service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
               (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) = ?)
           ORDER BY c.created_at, c.id`).all(user.id, user.role, date, service, service);
+        if (user.role === 'KITCHEN') {
+          clean.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
+            FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
+            WHERE c.source_type = 'DELIVERY' AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
+            ORDER BY c.created_at`).all(date);
+        }
       } else {
         clean.activity = await db.prepare(`SELECT p.reference, p.amount, p.method, p.status, pr.reference AS purchase_reference,
           s.name AS supplier_name, p.created_at, p.approved_at, p.released_at
           FROM payments p JOIN purchase_requests pr ON pr.id = p.purchase_request_id LEFT JOIN suppliers s ON s.id = pr.supplier_id
           WHERE p.prepared_by = ? AND (p.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY p.created_at, p.id`).all(user.id, date);
-        clean.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
-          FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
-          WHERE c.actor_id = ? AND c.actor_role = 'ACCOUNTANT' AND c.source_type = 'DELIVERY'
-            AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY c.created_at`).all(user.id, date);
       }
       const existing = await db.prepare('SELECT * FROM eod_reports WHERE submitted_by = ? AND role = ? AND report_date = ? AND service = ?').get(user.id, user.role, date, service);
       if (existing && existing.status !== 'CORRECTION_REQUESTED') return await json(res, 409, { error: 'An EOD for this date and service has already been submitted. Ask a Manager or Owner to request a correction first.' });
