@@ -60,6 +60,12 @@ Quantity adjustments require a reason, cannot go below reserved stock, and creat
 inventory ledger and audit entries. Restart the server after updating to create
 the inventory preferences table automatically.
 
+Kitchen's **Kitchen stock** tab records tracked raw and grocery items as used,
+transferred out of storage, or returned. Use and transfer out deduct from available
+stock; returns are limited to quantities previously transferred out. Each movement
+updates the inventory ledger and custody history and can be undone while no later
+stock activity depends on it.
+
 - One task at a time, large touch targets, decimal quantity entry, and visible
   keyboard focus. Use Tab to move between fields and Enter to submit the form.
 - Quantities start blank. Dish selection and service context stay ready for the

@@ -260,7 +260,7 @@ async function route(req, res) {
       if (!original) return await json(res, 404, { error: "Receipt not found." });
       if (!await db.prepare("SELECT 1 FROM reversible_entries WHERE receipt_id = ?").get(original.id)) return await json(res, 409, { error: "This receipt has no reversible transaction. Add a correction note instead." });
       if (original.actor_id !== user.id && !["OWNER", "MANAGER"].includes(user.role)) return await json(res, 403, { error: "Switch to the station that recorded this entry." });
-      if (!["DELIVERY", "BATCH", "SERVICE_LOG"].includes(original.source_type) || original.correction_of || original.action === "CORRECTION") return await json(res, 409, { error: "This receipt cannot be undone. Record a correction note instead." });
+      if (!["DELIVERY", "BATCH", "SERVICE_LOG", "INVENTORY_MOVEMENT"].includes(original.source_type) || original.correction_of || original.action === "CORRECTION") return await json(res, 409, { error: "This receipt cannot be undone. Record a correction note instead." });
       if (await db.prepare("SELECT 1 FROM reversals WHERE receipt_id = ?").get(original.id)) return await json(res, 409, { error: "This entry has already been undone." });
       // Conservatively refuse inventory reversal after any later handoff or stock reservation.
       if (original.source_type !== "SERVICE_LOG" && (
@@ -288,6 +288,19 @@ async function route(req, res) {
             const freezerKilos = item.dishId ? 0 : item.freezerKilos;
             if (stock.freezer < freezerKilos) throw new Error("Freezer stock is insufficient for reversal.");
             await db.prepare("UPDATE stock_items SET on_hand = on_hand + ?, freezer = freezer - ? WHERE id = ?").run(item.rawKilos, freezerKilos, item.stockItemId);
+          }
+        }
+        if (original.source_type === "INVENTORY_MOVEMENT") {
+          for (const item of items) {
+            const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ?").get(item.stockItemId);
+            if (item.movement !== "RETURN") {
+              await db.prepare("UPDATE stock_items SET on_hand = on_hand + ? WHERE id = ?").run(item.quantity, item.stockItemId);
+              await db.prepare("INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at) VALUES (?, 'KITCHEN_OUT_REVERSED', ?, ?, ?, ?)").run(item.stockItemId, item.quantity, original.source_reference, user.id, now());
+            } else {
+              if (stock.on_hand - stock.reserved < item.quantity) throw new Error("Available stock is insufficient to undo this return.");
+              await db.prepare("UPDATE stock_items SET on_hand = on_hand - ? WHERE id = ?").run(item.quantity, item.stockItemId);
+              await db.prepare("INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at) VALUES (?, 'KITCHEN_RETURN_REVERSED', ?, ?, ?, ?)").run(item.stockItemId, -item.quantity, original.source_reference, user.id, now());
+            }
           }
         }
         await db.prepare("INSERT INTO reversals (receipt_id, created_at) VALUES (?, ?)").run(original.id, now());
@@ -1036,6 +1049,41 @@ async function route(req, res) {
       });
       await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
       return await json(res, 201, { log: { id: result.lastInsertRowid }, receipt });
+    }
+    if (req.method === "POST" && pathname === "/api/inventory/movements") {
+      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
+      if (!user) return;
+      const body = req.parsedBody;
+      const stockItemId = Number(body.stockItemId), quantity = Number(body.quantity), movement = body.movement;
+      if (!Number.isSafeInteger(stockItemId) || stockItemId <= 0 || !Number.isFinite(quantity) || quantity <= 0 || !["USE", "OUT", "RETURN"].includes(movement)) {
+        return await json(res, 400, { error: "Choose a stock item, movement, and positive quantity." });
+      }
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        const stock = await db.prepare(`SELECT s.* FROM stock_items s WHERE s.id = ? AND s.item_type = 'RAW' AND ${trackedSql('s.')} AND NOT EXISTS (SELECT 1 FROM inventory_preferences p WHERE p.stock_item_id = s.id AND p.removed = 1) FOR UPDATE`).get(stockItemId);
+        if (!stock) throw new Error("Choose an active grocery or raw stock item.");
+        if (movement === "RETURN") {
+          const outstanding = -(await db.prepare("SELECT COALESCE(SUM(kilos), 0) AS quantity FROM inventory_ledger WHERE stock_item_id = ? AND action IN ('KITCHEN_STOCK_OUT', 'KITCHEN_STOCK_RETURNED', 'KITCHEN_OUT_REVERSED', 'KITCHEN_RETURN_REVERSED')").get(stockItemId)).quantity;
+          if (quantity > outstanding) throw new Error("Return quantity exceeds stock currently transferred out.");
+        } else if (stock.on_hand - stock.reserved < quantity) throw new Error("Quantity exceeds available stock. Refresh stock and adjust it.");
+        await db.prepare("UPDATE stock_items SET on_hand = on_hand + ? WHERE id = ?").run(movement === "RETURN" ? quantity : -quantity, stockItemId);
+        const reference = nextReference("KS");
+        const action = movement === "USE" ? "KITCHEN_STOCK_USED" : movement === "OUT" ? "KITCHEN_STOCK_OUT" : "KITCHEN_STOCK_RETURNED";
+        await db.prepare("INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(stockItemId, action, movement === "RETURN" ? quantity : -quantity, reference, user.id, now());
+        const receipt = await createCustodyReceipt(user, {
+          sourceType: "INVENTORY_MOVEMENT", sourceReference: reference, action,
+          items: [{ stockItemId, name: stock.name, quantity, unit: stock.unit, movement }],
+          kilos: quantity, condition: movement === "OUT" ? "USED_OR_TRANSFERRED_OUT" : "RETURNED_TO_STORAGE", deviceId: body.deviceId
+        });
+        await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
+        await audit(user, action, "stock_item", stockItemId, { reference, quantity, unit: stock.unit });
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { receipt, stock: await db.prepare("SELECT id, name, on_hand, reserved FROM stock_items WHERE id = ?").get(stockItemId) });
+      } catch (error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        return await json(res, error.status || 400, { error: error.message });
+      }
     }
     if (req.method === "POST" && pathname.startsWith("/api/alerts/")) {
       const match = pathname.match(/^\/api\/alerts\/(\d+)\/acknowledge$/);
