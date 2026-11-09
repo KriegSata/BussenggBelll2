@@ -142,7 +142,8 @@ is excluded from the public availability view.
 Kitchen opens **For takeout** to prepare food or record servings. Preparation
 records a separate takeout cooking entry: it deducts the selected raw ingredient
 (in kilograms) and increases the ready quantity in the food's own units. Serving
-reduces only ready takeout quantity. Quantities are positive whole units; serving
+reduces only ready takeout quantity and requires the total cooked weight served
+in kilograms for reporting. Quantities are positive whole units; serving
 more than available is rejected. Raw cooking use appears in inventory turnover,
 and both actions have receipts in Recent activity under the Takeout service filter.
 
@@ -162,9 +163,19 @@ first. Select a suggested reference before recording a payment. Date filtering
 runs before pagination, so older matching payments remain accessible.
 
 Owner, Manager, and Accountant stations have a **Reports** tab using the existing
-workspace layout. Choose a period and select **Apply period**. Daily means today,
-weekly means the last 7 calendar days, and monthly means the last 30 calendar days,
-including today in Asia/Manila.
+workspace layout with the blue, white and orange report palette. The **Week / Month /
+Quarter / Custom** toggle applies immediately. Week, Month and Quarter cover the
+last 7, 30 and 90 calendar days including today in Asia/Manila. Custom dates are
+inclusive. Each KPI compares with the immediately preceding equal number of days.
+The dashboard refreshes every minute while visible and shows its update age;
+automatic updates preserve review notes. Waste increases and pending EODs appear
+in the alert banner, with a link to pending reviews for Owner and Manager.
+
+The KPI order is discarded waste, total kilos out, estimated purchases, and payments
+released. Total kilos out sums cooked DISPLAY/REFILL service logs and weighed SERVE
+takeout entries; preparation, raw input, freezer transfers and discarded leftovers
+are excluded. Legacy takeout entries without weights are counted separately and
+identified on the card rather than converting food portions into kilograms.
 
 Reports include waste by dish and date, raw stock used in cooking, supplier delivery
 quality, purchase estimates and released payments, request fulfillment times,
@@ -182,8 +193,9 @@ and refill logs over all 30 days, including days with no entries; freezer transf
 are excluded. Record each serving once to avoid overstating demand. Forecasts use
 logged kilos as a planning estimate without converting cooked kilos to raw stock.
 
-Use **Print reports** to print the displayed report. Choose an export type and
-select **Download CSV** for waste, inventory, purchases, or payments. Inventory
+Use the single **Export** menu for **Print / Save as PDF** or CSV downloads of
+waste, inventory, purchases, or payments. Printing expands the report details and
+restores their previous open state afterwards. Inventory
 exports current stock; the other exports include records created during the
 selected period. Empty exports still contain column headers.
 

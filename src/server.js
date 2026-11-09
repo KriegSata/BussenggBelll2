@@ -19,17 +19,7 @@ const { appendRevision, ensureBaseline, historyFor } = require('./eod-history');
 const { eligibleSpoilage, linkedSpoilage } = require('./eod-spoilage');
 const PAYMENT_ALLOWANCE_RATE = 0.05;
 
-function reportDays(url) {
-  const period = url.searchParams.get('period') || 'monthly';
-  const days = { daily: 1, weekly: 7, monthly: 30 }[period];
-  if (!Number.isInteger(days)) throw new Error('A valid reporting period is required.');
-  return days;
-}
-
-// Reporting days follow the restaurant's Manila timezone, including today.
-function reportDate(column, days) {
-  return `(${column} AT TIME ZONE 'Asia/Manila')::date BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date - INTERVAL '${days - 1} days' AND (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date`;
-}
+const { reportRange, reportDate, reportTotals } = require('./reporting');
 
 const roleNames = {
   OWNER: "Owner / SuperAdmin",
@@ -1077,11 +1067,18 @@ async function route(req, res) {
       await audit(user, "ALERT_ACKNOWLEDGED", "alert", match[1]);
       return await json(res, 200, { ok: true });
     }
+    if (req.method === "GET" && pathname === "/api/reports/summary") {
+      const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
+      if (!user) return;
+      const range = reportRange(url);
+      const [current, previous] = await Promise.all([reportTotals(db, range), reportTotals(db, range.previous)]);
+      return await json(res, 200, { range, current, previous });
+    }
     if (req.method === "GET" && pathname === "/api/reports/waste") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const period = url.searchParams.get("period") || "monthly";
-      const dateFilter = reportDate('si.created_at', reportDays(url));
+      const dateFilter = reportDate('si.created_at', reportRange(url));
       const wasteByDish = await db.prepare(`
       SELECT s.name, si.stock_item_id, SUM(si.kilos) AS total_kilos, COUNT(*) AS occurrences,
           STRING_AGG(DISTINCT si.reason, ',') AS reasons
@@ -1105,16 +1102,17 @@ async function route(req, res) {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const period = url.searchParams.get("period") || "monthly";
-      const days = reportDays(url);
+      const range = reportRange(url);
+      const days = range.days;
       const turnover = await db.prepare(`
         WITH usage AS (
           SELECT s.id, s.name, s.category, s.on_hand, s.reserved, s.freezer,
             COALESCE((SELECT SUM(di.accepted_kilos) FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id
-              WHERE di.stock_item_id = s.id AND ${reportDate('d.created_at', days)}
+              WHERE di.stock_item_id = s.id AND ${reportDate('d.created_at', range)}
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)), 0) AS received,
-            COALESCE((SELECT SUM(b.raw_kilos) FROM batches b WHERE b.stock_item_id = s.id AND ${reportDate('b.created_at', days)}
+            COALESCE((SELECT SUM(b.raw_kilos) FROM batches b WHERE b.stock_item_id = s.id AND ${reportDate('b.created_at', range)}
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0)
-              + COALESCE((SELECT SUM(t.raw_kilos) FROM takeout_movements t WHERE t.raw_stock_item_id=s.id AND t.action='PREPARE' AND ${reportDate('t.created_at', days)}), 0) AS consumed
+              + COALESCE((SELECT SUM(t.raw_kilos) FROM takeout_movements t WHERE t.raw_stock_item_id=s.id AND t.action='PREPARE' AND ${reportDate('t.created_at', range)}), 0) AS consumed
           FROM stock_items s WHERE s.item_type = 'RAW' AND ${trackedSql("s.")} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = s.id AND removed = 1)
         )
         SELECT *, CASE WHEN on_hand > 0 THEN ROUND((consumed / on_hand)::numeric, 2) ELSE NULL END AS turnover_ratio
@@ -1142,19 +1140,20 @@ async function route(req, res) {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const period = url.searchParams.get("period") || "monthly";
-      const days = reportDays(url);
+      const range = reportRange(url);
+      const days = range.days;
       const purchases = await db.prepare(`
      SELECT (approved_at AT TIME ZONE 'Asia/Manila')::date AS date, COUNT(*) AS count,
     SUM(total_estimate) AS estimated, 'PURCHASE' AS type
         FROM purchase_requests
-        WHERE status = 'APPROVED' AND ${reportDate('approved_at', days)}
+        WHERE status = 'APPROVED' AND ${reportDate('approved_at', range)}
      GROUP BY date
       `).all();
       const payments = await db.prepare(`
         SELECT (p.released_at AT TIME ZONE 'Asia/Manila')::date AS date, COUNT(*) AS count,
           SUM(p.amount) AS total, p.method
         FROM payments p
-        WHERE p.status = 'RELEASED' AND ${reportDate('p.released_at', days)}
+        WHERE p.status = 'RELEASED' AND ${reportDate('p.released_at', range)}
         GROUP BY date, p.method
       `).all();
       const variance = await db.prepare(`
@@ -1162,7 +1161,7 @@ async function route(req, res) {
           COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) AS paid,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate)::numeric, 2) AS variance
         FROM purchase_requests pr
-        WHERE pr.status = 'APPROVED' AND ${reportDate('pr.approved_at', days)}
+        WHERE pr.status = 'APPROVED' AND ${reportDate('pr.approved_at', range)}
           AND EXISTS (SELECT 1 FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED')
         ORDER BY ABS(COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate) DESC
       `).all();
@@ -1172,7 +1171,8 @@ async function route(req, res) {
     if (req.method === "GET" && pathname === "/api/reports/fulfillment-times") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
-      const days = reportDays(url);
+      const range = reportRange(url);
+      const days = range.days;
       const requests = await db.prepare(`
         SELECT r.reference, r.service, r.status,
           r.created_at, r.approved_at, r.received_at,
@@ -1183,14 +1183,14 @@ async function route(req, res) {
         FROM requests r
         JOIN users u1 ON u1.id = r.requested_by
         LEFT JOIN users u2 ON u2.id = r.approved_by
-        WHERE r.status IN ('APPROVED', 'PENDING_FULFILLMENT', 'RECEIVED') AND ${reportDate('r.created_at', days)}
+        WHERE r.status IN ('APPROVED', 'PENDING_FULFILLMENT', 'RECEIVED') AND ${reportDate('r.created_at', range)}
         ORDER BY r.created_at DESC
       `).all();
       const avgTimes = await db.prepare(`
         SELECT AVG((EXTRACT(EPOCH FROM (approved_at - created_at)) / 60)) AS avg_approval_minutes,
           AVG((EXTRACT(EPOCH FROM (received_at - approved_at)) / 60)) AS avg_fulfillment_minutes,
           AVG((EXTRACT(EPOCH FROM (received_at - created_at)) / 60)) AS avg_total_minutes
-        FROM requests WHERE status = 'RECEIVED' AND ${reportDate('created_at', days)}
+        FROM requests WHERE status = 'RECEIVED' AND ${reportDate('created_at', range)}
       `).get();
       return await json(res, 200, { requests, averages: avgTimes });
     }
@@ -1233,7 +1233,8 @@ async function route(req, res) {
     if (req.method === "GET" && pathname === "/api/reports/service-cost") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
-      const days = reportDays(url);
+      const range = reportRange(url);
+      const days = range.days;
       const services = await db.prepare(`
         SELECT b.service, COUNT(*) AS batches,
           ROUND((SUM(b.raw_kilos * s.usual_price))::numeric, 2) AS estimated_food_cost,
@@ -1241,7 +1242,7 @@ async function route(req, res) {
           ROUND((SUM(b.cooked_kilos))::numeric, 1) AS cooked_kilos,
           ROUND((SUM(b.cooked_kilos) / SUM(b.raw_kilos))::numeric, 3) AS average_yield
         FROM batches b JOIN stock_items s ON s.id = b.stock_item_id
-        WHERE ${reportDate('b.created_at', days)}
+        WHERE ${reportDate('b.created_at', range)}
           AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)
         GROUP BY b.service ORDER BY estimated_food_cost DESC
       `).all();
@@ -1289,7 +1290,8 @@ async function route(req, res) {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
       const type = url.searchParams.get("type");
-      const days = reportDays(url);
+      const range = reportRange(url);
+      const days = range.days;
       let data, filename;
       if (type === "waste") {
         data = await db.prepare(`
@@ -1298,7 +1300,7 @@ async function route(req, res) {
           JOIN stock_items s ON s.id = si.stock_item_id
           JOIN users u ON u.id = si.actor_id
           WHERE si.kind = 'LEFTOVER' AND si.decision = 'DISCARD'
-            AND ${reportDate('si.created_at', days)}
+            AND ${reportDate('si.created_at', range)}
             AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || si.id)
           ORDER BY si.created_at DESC
         `).all();
@@ -1314,7 +1316,7 @@ async function route(req, res) {
           LEFT JOIN suppliers s ON s.id = pr.supplier_id
           JOIN users u1 ON u1.id = pr.prepared_by
           LEFT JOIN users u2 ON u2.id = pr.approved_by
-          WHERE ${reportDate('pr.created_at', days)}
+          WHERE ${reportDate('pr.created_at', range)}
           ORDER BY pr.created_at DESC
         `).all();
         filename = `purchases-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -1327,7 +1329,7 @@ async function route(req, res) {
           JOIN users u1 ON u1.id = p.prepared_by
           LEFT JOIN users u2 ON u2.id = p.approved_by
           LEFT JOIN users u3 ON u3.id = p.released_by
-          WHERE ${reportDate('p.created_at', days)}
+          WHERE ${reportDate('p.created_at', range)}
           ORDER BY p.created_at DESC
         `).all();
         filename = `payments-${new Date().toISOString().slice(0, 10)}.csv`;

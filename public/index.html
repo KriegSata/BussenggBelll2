@@ -40,7 +40,7 @@
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
     <aside id="sync-status" class="card" hidden aria-label="Offline uploads"><p id="sync-message" role="status" aria-live="polite"></p><p class="muted">Cached entries stay on this device. Keep the app open or reopen it to upload after reconnecting.</p><button id="retry-sync" type="button" class="secondary">Retry upload</button></aside>
     <div id="workspace-content" hidden>
-      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2><span id="people-message" role="status" aria-live="polite" hidden></span></div><div><button id="return-to-override" class="secondary hidden">Return to Override choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="reports" id="refresh-reports" class="secondary" hidden>Refresh reports</button><button data-page-action="reports" id="print-reports" class="secondary" hidden>Print reports</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button data-page-action="payments" type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button><button data-page-action="payments" type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter" hidden>Filter payments</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
+      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2><span id="people-message" role="status" aria-live="polite" hidden></span></div><div><button id="return-to-override" class="secondary hidden">Return to Override choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button data-page-action="payments" type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button><button data-page-action="payments" type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter" hidden>Filter payments</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
       <section class="view" data-panel="override">
         <div class="card override-picker">
           <h2>What do you want to override?</h2>
@@ -182,6 +182,7 @@
           <label>Food<select name="itemId" id="takeout-food" required><option value="">Choose takeout food</option></select></label>
           <label><span id="takeout-quantity-label">Quantity</span><input name="quantity" type="number" min="1" max="1000000" step="1" required inputmode="numeric" placeholder="Enter quantity"></label>
           <fieldset id="takeout-raw-fields"><legend>Raw ingredient used</legend><label>Raw ingredient<select name="rawStockItemId" id="takeout-raw-item" required><option value="">Choose a raw ingredient</option></select></label><label>Raw quantity (kg)<input name="rawKilos" type="number" min="0.01" max="1000000" step="any" required inputmode="decimal" placeholder="Enter kilograms"></label></fieldset>
+          <fieldset id="takeout-weight-fields" hidden disabled><legend>Cooked food served</legend><label>Total cooked weight (kg)<input name="cookedKilos" type="number" min="0.01" max="1000000" step="any" required inputmode="decimal" placeholder="Weigh all portions being served"></label></fieldset>
           <label>Note (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label>
           <p id="takeout-status" role="status" aria-live="polite"></p><button type="button" class="secondary" data-takeout-retry hidden>Retry takeout change</button>
           <div class="form-actions"><button type="submit" class="primary" id="takeout-record-save">Save takeout preparation</button></div>
@@ -258,32 +259,36 @@
           <div id="dish-status-table" class="table-card"></div>
         </article>
       </section>
-      <section class="view reports-dashboard" data-panel="reports">
+      <section class="view reports-dashboard" data-panel="reports" aria-labelledby="reports-title">
+        <div class="reports-heading">
+          <div class="reports-heading-copy"><h2 id="reports-title">Reports</h2><div class="reports-update"><p id="reports-status" class="muted" role="status" aria-live="polite"></p><button type="button" id="reports-retry" class="secondary" hidden>Try again</button><span id="reports-range" class="muted"></span></div></div>
         <form id="reports-filter" class="reports-toolbar">
           <div class="reports-period-group" role="group" aria-label="Reporting period">
-            <button type="button" data-report-period="daily" aria-pressed="false">Day</button>
             <button type="button" data-report-period="weekly" aria-pressed="false">Week</button>
             <button type="button" data-report-period="monthly" aria-pressed="true">Month</button>
+            <button type="button" data-report-period="quarterly" aria-pressed="false">Quarter</button>
+            <button type="button" data-report-period="custom" aria-pressed="false" aria-controls="reports-custom-dates">Custom</button>
           </div>
-          <label class="reports-native-period" hidden>Period<select id="reports-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option></select></label>
-          <div class="reports-export-controls"><label class="reports-export-label"><span class="sr-only">Export report</span><select id="reports-export"><option value="">Choose export</option><option value="waste">Waste (CSV)</option><option value="inventory">Inventory (CSV)</option><option value="purchases">Purchases (CSV)</option><option value="payments">Payments (CSV)</option></select></label><button type="button" id="download-report" class="secondary">Export <span aria-hidden="true">↓</span></button></div>
-          <p id="reports-status" class="muted" role="status" aria-live="polite"></p>
+          <input type="hidden" id="reports-period" value="monthly">
+          <div id="reports-custom-dates" class="reports-custom-dates" hidden><label>From<input type="date" id="reports-start" required disabled></label><label>To<input type="date" id="reports-end" required disabled></label></div>
+          <details id="reports-export-menu" class="reports-export-menu"><summary>Export <span class="reports-export-chevron" aria-hidden="true">⌄</span></summary><div class="reports-export-options" aria-label="Export reports"><button type="button" data-report-export="waste" disabled>Waste · CSV</button><button type="button" data-report-export="inventory" disabled>Inventory · CSV</button><button type="button" data-report-export="purchases" disabled>Purchases · CSV</button><button type="button" data-report-export="payments" disabled>Payments · CSV</button><button type="button" id="print-reports" disabled>Print / Save as PDF</button></div></details>
         </form>
-        <aside id="reports-eod-alert" class="reports-alert" hidden><div><span class="reports-alert-icon" aria-hidden="true">!</span><strong id="reports-eod-alert-text"></strong></div><button type="button" id="review-report-eods">Review EODs</button></aside>
+        </div>
+        <aside id="reports-eod-alert" class="reports-alert" hidden><div><svg class="reports-alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 10 18H2L12 3Z" stroke-linejoin="round"/><path d="M12 9v5m0 3v1"/></svg><span id="reports-eod-alert-text"></span></div><button type="button" id="review-report-eods">Review EODs</button></aside>
         <div id="reports-results" hidden>
           <div id="reports-metrics" class="metrics reports-metrics"></div>
           <div class="reports-chart-grid">
-            <details class="card report-section report-chart-card" open><summary>Waste by dish</summary><div class="section-heading"><span class="muted" id="waste-total"></span></div><div id="waste-chart"></div><details class="report-data"><summary>View all dishes</summary><div id="waste-table" class="table-card"></div></details></details>
-            <details class="card report-section report-chart-card" open><summary>Waste trend</summary><div class="section-heading"><span class="muted">Discarded kilos per day</span></div><div id="waste-trend-chart"></div></details>
+            <details class="card report-section report-chart-card" open><summary><span>Waste by dish</span><span id="waste-dish-summary" class="report-summary-value"></span></summary><span class="sr-only" id="waste-total"></span><div id="waste-chart"></div><details id="waste-detail-data" class="report-data"><summary><span class="report-view-all">View all</span><span class="report-view-less">Hide table</span><span class="sr-only"> dishes </span><span id="waste-table-summary" class="sr-only"></span></summary><div id="waste-table" class="table-card"></div></details></details>
+            <details class="card report-section report-chart-card" open><summary><span>Waste trend</span><span id="waste-trend-summary" class="report-summary-value"></span></summary><span class="report-chart-unit">kg per day</span><div id="waste-trend-chart"></div></details>
           </div>
-          <section id="eod-inbox" class="card reports-eod-card" hidden><div class="section-heading"><div><h3>Staff end-of-day reports</h3></div><button type="button" id="refresh-eod-inbox" class="secondary">Refresh EODs</button></div><p id="eod-inbox-status" class="reports-review-count" role="status"></p><div id="eod-inbox-list" class="stack"></div></section>
+          <section id="eod-inbox" class="card reports-eod-card" tabindex="-1" hidden><div class="section-heading"><h3>Staff end-of-day reports</h3><p id="eod-inbox-status" class="reports-review-count" role="status"></p></div><p id="eod-review-message" class="muted" role="status" hidden></p><div id="eod-inbox-list"></div></section>
           <div class="reports-detail-list">
             <details class="card table-card report-section"><summary><span>Inventory turnover</span><span class="report-summary-value" id="turnover-summary"></span></summary><div id="turnover-table"></div></details>
             <details class="card table-card report-section"><summary><span>Supplier performance</span><span class="report-summary-value" id="supplier-summary"></span></summary><div id="supplier-table"></div></details>
             <details class="card table-card report-section"><summary><span>Cost tracking &amp; variance</span><span class="report-summary-value" id="cost-summary"></span></summary><div id="cost-table"></div></details>
             <details class="card table-card report-section"><summary><span>Request fulfillment times</span><span class="report-summary-value" id="fulfillment-averages"></span></summary><div id="fulfillment-table"></div></details>
             <details class="card table-card report-section"><summary><span>Service food-cost estimate</span><span class="report-summary-value" id="service-cost-summary"></span></summary><div id="service-cost-table"></div></details>
-            <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value">Next 2 weeks</span></summary><div id="forecast-table"></div></details>
+            <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value" id="forecast-summary">Next 2 weeks · Based on 30 days</span></summary><div id="forecast-table"></div></details>
           </div>
         </div>
       </section>

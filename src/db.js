@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS takeout_movements (
   id SERIAL PRIMARY KEY, takeout_item_id INTEGER NOT NULL REFERENCES takeout_items(id),
   action TEXT NOT NULL CHECK (action IN ('PREPARE','SERVE','ADJUSTMENT')), quantity INTEGER NOT NULL CHECK (quantity <> 0), unit TEXT NOT NULL,
   raw_stock_item_id INTEGER REFERENCES stock_items(id), raw_kilos DOUBLE PRECISION NOT NULL DEFAULT 0,
+  cooked_kilos DOUBLE PRECISION CHECK (cooked_kilos > 0 AND cooked_kilos <= 1000000),
   actor_id TEXT NOT NULL REFERENCES users(id), note TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL
 );
 CREATE TABLE IF NOT EXISTS batches (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), dish_id INTEGER REFERENCES stock_items(id), raw_kilos DOUBLE PRECISION NOT NULL, cooked_kilos DOUBLE PRECISION NOT NULL, freezer_kilos DOUBLE PRECISION NOT NULL DEFAULT 0, service TEXT NOT NULL, created_by TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL);
@@ -157,6 +158,7 @@ CREATE TABLE IF NOT EXISTS eod_review_events (
 async function initialize() {
   applyPendingRestore();
   await db.exec(schema);
+  await db.exec('ALTER TABLE takeout_movements ADD COLUMN IF NOT EXISTS cooked_kilos DOUBLE PRECISION CHECK (cooked_kilos > 0 AND cooked_kilos <= 1000000)');
   await db.exec(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
     ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('OWNER','MANAGER','ACCOUNTANT','KITCHEN','WAITER','ONLINE_MARKETING'));
     ALTER TABLE people_accounts DROP CONSTRAINT IF EXISTS people_accounts_role_check;

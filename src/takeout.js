@@ -71,13 +71,15 @@ async function recordTakeout(db, user, body, audit, now, createReceipt) {
     if (item.onHand + quantity > 1000000) throw fail('Available takeout stock cannot exceed 1,000,000.');
     await db.prepare('UPDATE stock_items SET on_hand=on_hand-? WHERE id=?').run(rawKilos, stock.id);
   } else if (quantity > item.onHand) throw fail('Served quantity exceeds available takeout stock.', 409);
+  const cookedKilos = body.action === 'SERVE' ? Number(body.cookedKilos) : null;
+  if (body.action === 'SERVE' && (typeof body.cookedKilos === 'boolean' || !Number.isFinite(cookedKilos) || cookedKilos <= 0 || cookedKilos > 1000000)) throw fail('Enter the cooked food weight served for takeout in kilograms.');
   const delta = body.action === 'PREPARE' ? quantity : -quantity;
   await db.prepare('UPDATE takeout_items SET on_hand=on_hand+?, updated_at=? WHERE id=?').run(delta, now(), item.id);
-  const result = await db.prepare('INSERT INTO takeout_movements (takeout_item_id,action,quantity,unit,raw_stock_item_id,raw_kilos,actor_id,note,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(item.id, body.action, delta, item.unit, rawStockItemId, rawKilos, user.id, String(body.note || '').trim().slice(0, 500), now());
+  const result = await db.prepare('INSERT INTO takeout_movements (takeout_item_id,action,quantity,unit,raw_stock_item_id,raw_kilos,cooked_kilos,actor_id,note,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)').run(item.id, body.action, delta, item.unit, rawStockItemId, rawKilos, cookedKilos, user.id, String(body.note || '').trim().slice(0, 500), now());
   const reference = `TAKEOUT-${result.lastInsertRowid}`;
   if (rawStockItemId) await db.prepare("INSERT INTO inventory_ledger (stock_item_id,action,kilos,reference,actor_id,created_at) VALUES (?,'TAKEOUT_COOKING',?,?,?,?)").run(rawStockItemId, -rawKilos, reference, user.id, now());
-  const receipt = await createReceipt(user, { sourceType: 'TAKEOUT', sourceReference: reference, action: body.action === 'PREPARE' ? 'TAKEOUT_PREPARED' : 'TAKEOUT_SERVED', kilos: 0, deviceId: body.deviceId, items: [{ takeoutItemId: item.id, name: item.name, quantity, unit: item.unit, rawStockItemId, rawKilos }], condition: `${quantity} ${item.unit} · ${item.name}` });
-  await audit(user, `TAKEOUT_${body.action}`, 'takeout_movement', result.lastInsertRowid, { itemId: item.id, quantity, unit: item.unit, rawStockItemId, rawKilos });
+  const receipt = await createReceipt(user, { sourceType: 'TAKEOUT', sourceReference: reference, action: body.action === 'PREPARE' ? 'TAKEOUT_PREPARED' : 'TAKEOUT_SERVED', kilos: cookedKilos || 0, deviceId: body.deviceId, items: [{ takeoutItemId: item.id, name: item.name, quantity, unit: item.unit, rawStockItemId, rawKilos, cookedKilos }], condition: `${quantity} ${item.unit} · ${item.name}` });
+  await audit(user, `TAKEOUT_${body.action}`, 'takeout_movement', result.lastInsertRowid, { itemId: item.id, quantity, unit: item.unit, rawStockItemId, rawKilos, cookedKilos });
   return { receipt, item: { ...item, onHand: item.onHand + delta } };
 }
 module.exports = { listTakeout, changeTakeout, recordTakeout };

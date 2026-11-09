@@ -55,6 +55,8 @@ function createTakeoutUI({ api, state, $, $$, escapeHTML: esc, requestMoney: mon
   function updateRecordFields() {
     const prepare = $('#takeout-action').value === 'PREPARE';
     $('#takeout-raw-fields').hidden = !prepare;
+    $('#takeout-weight-fields').hidden = prepare;
+    $('#takeout-weight-fields').disabled = prepare || state.busy || Boolean(attempt);
     $('#takeout-raw-fields').disabled = !prepare || state.busy || Boolean(attempt);
     const item = items.find(item => String(item.id) === $('#takeout-food').value);
     $('#takeout-quantity-label').textContent = `Quantity${item ? ` (${item.unit})` : ''}`;

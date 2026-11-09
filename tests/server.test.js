@@ -205,7 +205,7 @@ test('ice and water keep delivery history without stock balances, ledger movemen
 test("bootstrap provides all station users and inventory", async () => {
   const { response, body } = await request("/api/bootstrap");
   assert.equal(response.status, 200);
-  assert.equal(body.users.length, 5);
+  assert.equal(body.users.length, 6);
   assert.ok(body.items.some((item) => item.name === "Shrimp"));
 });
 
@@ -310,7 +310,7 @@ test("purchase approval and payment release preserve maker-checker custody", asy
 test("kiosk opens without authentication headers", async () => {
   const response = await fetch(`${baseUrl}/api/bootstrap`);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).users.length, 5);
+  assert.equal((await response.json()).users.length, 6);
 });
 
 test("simultaneous keyed deliveries save once and replay the same receipt", async () => {
