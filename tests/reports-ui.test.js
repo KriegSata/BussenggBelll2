@@ -8,7 +8,7 @@ const code = source.slice(source.indexOf('function reportTable('), source.indexO
 
 test('all report sections collapse independently and printing preserves their open state', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  assert.equal((html.match(/<details class="[^"]*report-section"/g) || []).length, 8);
+  assert.equal((html.match(/<details class="[^"]*\breport-section\b[^"]*"/g) || []).length, 8);
   const sections = [{ open: false }, { open: true }];
   const events = {};
   vm.runInNewContext(source.slice(source.indexOf('let reportPrintState ='), source.indexOf("$('#refresh-backups')")), {
@@ -87,4 +87,17 @@ test('backup list offers download to managers and restore only to owners', async
     assert.ok(markup.includes('data-download-backup'));
     assert.equal(markup.includes('data-restore-backup'), role === 'OWNER');
   }
+});
+
+
+test('waste trend sorts real daily values and escapes chart labels', () => {
+  const ui = harness();
+  const svg = ui.context.wasteTrendChart([{ date: '2026-11-09', total_kilos: 4 }, { date: '2026-11-08', total_kilos: 2 }]);
+  assert.match(svg, /role="img"/);
+  assert.match(svg, /2026-11-08: 2 kg/);
+  assert.match(svg, /2026-11-09: 4 kg/);
+  assert.match(svg, /View daily quantities/);
+  assert.ok(!svg.includes('NaN'));
+  assert.ok(!ui.context.wasteTrendChart([{ date: '<script>', total_kilos: 0 }]).includes('<script>'));
+  assert.match(ui.context.wasteTrendChart([]), /No waste recorded/);
 });

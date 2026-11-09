@@ -1088,6 +1088,12 @@ async function submitEod(event) {
   finally { state.busy = false; $('#station-select').disabled = false; button.disabled = false; filters.forEach(field => { field.disabled = false; }); }
 }
 function renderEodInbox(reports) {
+  const pending = reports.filter(report => ['SUBMITTED', 'RESUBMITTED'].includes(report.status)).length;
+  const alert = $('#reports-eod-alert');
+  if (alert) {
+    alert.hidden = pending === 0;
+    $('#reports-eod-alert-text').textContent = `${pending} staff end-of-day report${pending === 1 ? '' : 's'} awaiting review.`;
+  }
   const list = $('#eod-inbox-list');
   list.innerHTML = reports.length ? reports.map(report => {
     const payload = report.payload || {};
@@ -1175,6 +1181,19 @@ function barChart(rows, labelKey, valueKey, formatter = (value) => kg(value)) {
     return `<div class="bar-row"><span class="bar-label">${escapeHTML(row[labelKey])}</span><span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span><span class="bar-value">${escapeHTML(formatter(value))}</span></div>`;
   }).join('')}</div>`;
 }
+function wasteTrendChart(rows) {
+  if (!rows.length) return '<p class="muted report-empty">No waste recorded for this period.</p>';
+  const sorted = [...rows].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const max = Math.max(1, ...sorted.map(row => Number(row.total_kilos) || 0));
+  const point = (row, i) => [48 + (sorted.length === 1 ? 212 : i * 424 / (sorted.length - 1)), 178 - Number(row.total_kilos || 0) / max * 142];
+  const points = sorted.map((row, i) => point(row, i).join(',')).join(' ');
+  const lines = [0, 0.5, 1].map(fraction => `<line x1="48" x2="472" y1="${178 - fraction * 142}" y2="${178 - fraction * 142}" stroke="#e3e9e7"/><text x="4" y="${182 - fraction * 142}">${escapeHTML(Number(max * fraction).toFixed(1))}</text>`).join('');
+  const dots = sorted.map((row, i) => {
+    const [x, y] = point(row, i);
+    return `<circle cx="${x}" cy="${y}" r="4"><title>${escapeHTML(row.date)}: ${escapeHTML(kg(row.total_kilos))}</title></circle>`;
+  }).join('');
+  return `<svg class="report-trend-svg" viewBox="0 0 500 218" role="img" aria-label="Daily discarded waste in kilograms"><g class="report-axis">${lines}<text x="48" y="208">${escapeHTML(sorted[0].date)}</text><text x="472" y="208" text-anchor="end">${escapeHTML(sorted[sorted.length - 1].date)}</text></g><polyline points="${points}" fill="none" stroke="#0f5c4d" stroke-width="3" stroke-linejoin="round"/><g fill="white" stroke="#0f5c4d" stroke-width="2">${dots}</g></svg><details class="report-data"><summary>View daily quantities</summary>${reportTable(sorted, [['Date', 'date'], ['Discarded', 'total_kilos', kg]])}</details>`;
+}
 let reportLoad = 0;
 async function loadReports() {
   const load = ++reportLoad;
@@ -1182,6 +1201,7 @@ async function loadReports() {
   $('#reports-results').hidden = true;
   $('#print-reports').disabled = true;
   const period = $('#reports-period')?.value || 'monthly';
+  $$('[data-report-period]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.reportPeriod === period)));
   const status = $('#reports-status');
   if (status) status.textContent = 'Loading reports…';
   const query = `?period=${encodeURIComponent(period)}`;
@@ -1199,14 +1219,17 @@ async function loadReports() {
   const [waste, turnover, supplier, costs, fulfillment, serviceCost, forecast] = results;
   const metrics = $('#reports-metrics');
   if (metrics) metrics.innerHTML = [
-    ['Discarded waste', kg(waste.totalWaste)], ['Estimated purchases', Number(costs.summary.totalEstimated || 0).toFixed(2)],
-    ['Payments released', Number(costs.summary.totalPaid || 0).toFixed(2)], ['Suppliers tracked', supplier.suppliers.length]
-  ].map(([label, value]) => `<div class="metric"><strong>${escapeHTML(value)}</strong><span>${escapeHTML(label)}</span></div>`).join('');
+    ['Discarded waste', kg(waste.totalWaste), 'Recorded discarded food'], ['Estimated purchases', `₱${Number(costs.summary.totalEstimated || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Purchase estimates in this period'],
+    ['Payments released', `₱${Number(costs.summary.totalPaid || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Released purchase payments'], ['Suppliers tracked', supplier.suppliers.length, 'Suppliers with deliveries in 90 days']
+  ].map(([label, value, note]) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><small>${escapeHTML(note)}</small></div>`).join('');
   const total = $('#waste-total'); if (total) total.textContent = `${kg(waste.totalWaste)} discarded`;
   const wasteRows = waste.wasteByDish.map((row) => ({ ...row, average: row.occurrences ? Number(row.total_kilos) / Number(row.occurrences) : 0 }));
   const wasteChart = $('#waste-chart'); if (wasteChart) wasteChart.innerHTML = barChart(wasteRows.slice(0, 10), 'name', 'total_kilos');
   const wasteTable = $('#waste-table'); if (wasteTable) wasteTable.innerHTML = reportTable(wasteRows, [['Dish', 'name'], ['Total discarded', 'total_kilos', kg], ['Events', 'occurrences'], ['Average / event', 'average', kg], ['Reasons', 'reasons']]);
-  const trend = $('#waste-trend-chart'); if (trend) trend.innerHTML = barChart([...waste.wasteByTime].reverse(), 'date', 'total_kilos');
+  const trend = $('#waste-trend-chart'); if (trend) trend.innerHTML = wasteTrendChart(waste.wasteByTime);
+  const turnoverSummary = $('#turnover-summary'); if (turnoverSummary) turnoverSummary.textContent = `${turnover.turnover.length} stock items`;
+  const supplierSummary = $('#supplier-summary'); if (supplierSummary) supplierSummary.textContent = `${supplier.suppliers.length} suppliers · Last 90 days`;
+  const serviceSummary = $('#service-cost-summary'); if (serviceSummary) serviceSummary.textContent = `${serviceCost.services.length} services · Estimated cost`;
   const turnoverTable = $('#turnover-table'); if (turnoverTable) turnoverTable.innerHTML = reportTable(turnover.turnover, [['Item', 'name'], ['Category', 'category'], ['Received', 'received', kg], ['Consumed', 'consumed', kg], ['On hand', 'on_hand', kg], ['Turnover ratio', 'turnover_ratio']]);
   const supplierTable = $('#supplier-table'); if (supplierTable) supplierTable.innerHTML = reportTable(supplier.suppliers, [['Supplier', 'supplier_name'], ['Deliveries', 'delivery_count'], ['Accepted', 'total_accepted', kg], ['Rejected', 'total_rejected', kg], ['Quality score', 'quality_score', (value) => `${value}%`], ['Last delivery', 'last_delivery', (value) => value ? new Date(value).toLocaleDateString() : '—']]);
   const costSummary = $('#cost-summary'); if (costSummary) costSummary.textContent = `Estimated ${Number(costs.summary.totalEstimated || 0).toFixed(2)} · Paid ${Number(costs.summary.totalPaid || 0).toFixed(2)}`;
@@ -1217,7 +1240,7 @@ async function loadReports() {
   const fulfillmentTable = $('#fulfillment-table'); if (fulfillmentTable) fulfillmentTable.innerHTML = reportTable(fulfillment.requests, [['Request', 'reference'], ['Service', 'service'], ['Status', 'status'], ['Requested by', 'requested_by_name'], ['Approval', 'approval_minutes', avgText], ['Fulfillment', 'fulfillment_minutes', avgText], ['Total', 'total_minutes', avgText]]);
   const serviceCostTable = $('#service-cost-table'); if (serviceCostTable) serviceCostTable.innerHTML = reportTable(serviceCost.services, [['Service', 'service'], ['Batches', 'batches'], ['Raw input', 'raw_kilos', kg], ['Cooked output', 'cooked_kilos', kg], ['Yield', 'average_yield'], ['Estimated cost', 'estimated_food_cost', (value) => Number(value || 0).toFixed(2)]]);
   const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
-  if (status) status.textContent = 'Reports updated.';
+  if (status) status.textContent = `Updated ${new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' })} · ${ { daily: 'Today', weekly: 'Last 7 days', monthly: 'Last 30 days' }[period]} · Manila`;
   $('#reports-results').hidden = false;
   $('#print-reports').disabled = false;
 }
@@ -1390,6 +1413,15 @@ $('#clear-activity-filter').addEventListener('click', () => {
 $('#reports-filter')?.addEventListener('submit', (event) => {
   event.preventDefault();
   loadReports().catch((error) => feedback(error.message, true));
+});
+$$('[data-report-period]').forEach(button => button.addEventListener('click', () => {
+  if (state.busy) return;
+  $('#reports-period').value = button.dataset.reportPeriod;
+  loadReports().catch(error => feedback(error.message, true));
+}));
+$('#review-report-eods').addEventListener('click', () => {
+  $('#eod-inbox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#refresh-eod-inbox').focus({ preventScroll: true });
 });
 $('#download-report').addEventListener('click', () => {
   const exportType = $('#reports-export')?.value;

@@ -239,24 +239,33 @@
           <div id="dish-status-table" class="table-card"></div>
         </article>
       </section>
-      <section class="view" data-panel="reports">
-        <section id="eod-inbox" class="card" hidden><div class="section-heading"><div><h3>Staff EOD submissions</h3></div><button type="button" id="refresh-eod-inbox" class="secondary">Refresh EODs</button></div><p id="eod-inbox-status" class="muted" role="status"></p><div id="eod-inbox-list" class="stack"></div></section>
-        <form id="reports-filter" class="card activity-filter">
-          <h3>Reporting period</h3>
-          <div class="form-grid"><label>Period<select id="reports-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option></select></label><label>Export<select id="reports-export"><option value="">Choose export type</option><option value="waste">Waste (CSV)</option><option value="inventory">Inventory (CSV)</option><option value="purchases">Purchases (CSV)</option><option value="payments">Payments (CSV)</option></select></label></div>
-          <div class="form-actions"><button type="button" id="download-report" class="secondary">Download CSV</button><button type="submit" class="primary">Apply period</button></div>
-          <p id="reports-status" class="muted" aria-live="polite"></p>
+      <section class="view reports-dashboard" data-panel="reports">
+        <form id="reports-filter" class="reports-toolbar">
+          <div class="reports-period-group" role="group" aria-label="Reporting period">
+            <button type="button" data-report-period="daily" aria-pressed="false">Day</button>
+            <button type="button" data-report-period="weekly" aria-pressed="false">Week</button>
+            <button type="button" data-report-period="monthly" aria-pressed="true">Month</button>
+          </div>
+          <label class="reports-native-period" hidden>Period<select id="reports-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option></select></label>
+          <div class="reports-export-controls"><label class="reports-export-label"><span class="sr-only">Export report</span><select id="reports-export"><option value="">Choose export</option><option value="waste">Waste (CSV)</option><option value="inventory">Inventory (CSV)</option><option value="purchases">Purchases (CSV)</option><option value="payments">Payments (CSV)</option></select></label><button type="button" id="download-report" class="secondary">Export <span aria-hidden="true">↓</span></button></div>
+          <p id="reports-status" class="muted" role="status" aria-live="polite"></p>
         </form>
+        <aside id="reports-eod-alert" class="reports-alert" hidden><div><span class="reports-alert-icon" aria-hidden="true">!</span><strong id="reports-eod-alert-text"></strong></div><button type="button" id="review-report-eods">Review EODs</button></aside>
         <div id="reports-results" hidden>
-        <div id="reports-metrics" class="metrics"></div>
-        <details class="card report-section"><summary>Waste by dish</summary><div class="section-heading"><span class="muted" id="waste-total"></span></div><div id="waste-chart"></div><div id="waste-table" class="table-card"></div></details>
-        <details class="card report-section"><summary>Waste trend</summary><div class="section-heading"><span class="muted">Discarded kilos per day</span></div><div id="waste-trend-chart"></div></details>
-        <details class="card table-card report-section"><summary>Inventory turnover</summary><div class="section-heading"><span class="muted">Consumption vs on-hand</span></div><div id="turnover-table"></div></details>
-        <details class="card table-card report-section"><summary>Supplier performance</summary><div class="section-heading"><span class="muted">Last 90 days</span></div><div id="supplier-table"></div></details>
-        <details class="card table-card report-section"><summary>Cost tracking &amp; variance</summary><div class="section-heading"><span class="muted" id="cost-summary"></span></div><div id="cost-table"></div></details>
-        <details class="card table-card report-section"><summary>Request fulfillment times</summary><div class="section-heading"><span class="muted" id="fulfillment-averages"></span></div><div id="fulfillment-table"></div></details>
-        <details class="card table-card report-section"><summary>Service food-cost estimate</summary><div class="section-heading"><span class="muted">Raw batch kilos × current usual price; estimate only, not accounting profit</span></div><div id="service-cost-table"></div></details>
-        <details class="card table-card report-section"><summary>Demand forecast</summary><div class="section-heading"><span class="muted">Estimates the next 2 weeks from display and refill logs over 30 days, including days with no entries. Log each serving once.</span></div><div id="forecast-table"></div></details>
+          <div id="reports-metrics" class="metrics reports-metrics"></div>
+          <div class="reports-chart-grid">
+            <details class="card report-section report-chart-card" open><summary>Waste by dish</summary><div class="section-heading"><span class="muted" id="waste-total"></span></div><div id="waste-chart"></div><details class="report-data"><summary>View all dishes</summary><div id="waste-table" class="table-card"></div></details></details>
+            <details class="card report-section report-chart-card" open><summary>Waste trend</summary><div class="section-heading"><span class="muted">Discarded kilos per day</span></div><div id="waste-trend-chart"></div></details>
+          </div>
+          <section id="eod-inbox" class="card reports-eod-card" hidden><div class="section-heading"><div><h3>Staff end-of-day reports</h3></div><button type="button" id="refresh-eod-inbox" class="secondary">Refresh EODs</button></div><p id="eod-inbox-status" class="reports-review-count" role="status"></p><div id="eod-inbox-list" class="stack"></div></section>
+          <div class="reports-detail-list">
+            <details class="card table-card report-section"><summary><span>Inventory turnover</span><span class="report-summary-value" id="turnover-summary"></span></summary><div id="turnover-table"></div></details>
+            <details class="card table-card report-section"><summary><span>Supplier performance</span><span class="report-summary-value" id="supplier-summary"></span></summary><div id="supplier-table"></div></details>
+            <details class="card table-card report-section"><summary><span>Cost tracking &amp; variance</span><span class="report-summary-value" id="cost-summary"></span></summary><div id="cost-table"></div></details>
+            <details class="card table-card report-section"><summary><span>Request fulfillment times</span><span class="report-summary-value" id="fulfillment-averages"></span></summary><div id="fulfillment-table"></div></details>
+            <details class="card table-card report-section"><summary><span>Service food-cost estimate</span><span class="report-summary-value" id="service-cost-summary"></span></summary><div id="service-cost-table"></div></details>
+            <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value">Next 2 weeks</span></summary><div id="forecast-table"></div></details>
+          </div>
         </div>
       </section>
       <section class="view" data-panel="backup">
