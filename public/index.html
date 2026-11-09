@@ -242,12 +242,10 @@
         <form id="reports-filter" class="card activity-filter">
           <h3>Reporting period</h3>
           <div class="form-grid"><label>Period<select id="reports-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option></select></label><label>Export<select id="reports-export"><option value="">Choose export type</option><option value="waste">Waste (CSV)</option><option value="inventory">Inventory (CSV)</option><option value="purchases">Purchases (CSV)</option><option value="payments">Payments (CSV)</option></select></label></div>
-          <p class="muted">Periods include today in Manila: daily is today, weekly is 7 days, and monthly is 30 days. Inventory export shows current stock; other exports use the selected period by record creation date.</p>
           <div class="form-actions"><button type="button" id="download-report" class="secondary">Download CSV</button><button type="submit" class="primary">Apply period</button></div>
           <p id="reports-status" class="muted" aria-live="polite"></p>
         </form>
         <div id="reports-results" hidden>
-        <p id="reports-context" class="muted"></p>
         <div id="reports-metrics" class="metrics"></div>
         <details class="card report-section"><summary>Waste by dish</summary><div class="section-heading"><span class="muted" id="waste-total"></span></div><div id="waste-chart"></div><div id="waste-table" class="table-card"></div></details>
         <details class="card report-section"><summary>Waste trend</summary><div class="section-heading"><span class="muted">Discarded kilos per day</span></div><div id="waste-trend-chart"></div></details>

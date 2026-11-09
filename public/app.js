@@ -1207,7 +1207,6 @@ async function loadReports() {
   const serviceCostTable = $('#service-cost-table'); if (serviceCostTable) serviceCostTable.innerHTML = reportTable(serviceCost.services, [['Service', 'service'], ['Batches', 'batches'], ['Raw input', 'raw_kilos', kg], ['Cooked output', 'cooked_kilos', kg], ['Yield', 'average_yield'], ['Estimated cost', 'estimated_food_cost', (value) => Number(value || 0).toFixed(2)]]);
   const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
   if (status) status.textContent = 'Reports updated.';
-  $('#reports-context').textContent = `Tong Seafood Buffet · ${ { daily: 'Today', weekly: 'Last 7 days', monthly: 'Last 30 days' }[period]} including today · Asia/Manila. Supplier performance covers 90 days; forecasts use 30 days.`;
   $('#reports-results').hidden = false;
   $('#print-reports').disabled = false;
 }

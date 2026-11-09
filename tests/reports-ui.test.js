@@ -53,7 +53,6 @@ test('reports render for accountants with period applied to each period-dependen
   assert.ok(ui.node('#waste-table').innerHTML.includes('&lt;dish&gt;'));
   assert.ok(ui.calls.includes('/api/reports/fulfillment-times?period=weekly'));
   assert.ok(ui.calls.includes('/api/reports/service-cost?period=weekly'));
-  assert.match(ui.node('#reports-context').textContent, /Last 7 days/);
 });
 
 test('failed report refresh hides stale totals and disables printing', async () => {
