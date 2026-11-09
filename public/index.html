@@ -202,6 +202,8 @@
         <div id="metrics" class="metrics"></div>
         <article class="card table-card stock-overview">
           <div class="section-heading"><h3>Stock on hand</h3><span class="muted">Raw food and grocery</span></div>
+          <div class="stock-overview-toolbar"><button type="button" id="export-stock-xlsx" class="secondary">Export Excel (.xlsx)</button><button type="button" id="print-stock-pdf" class="secondary">Print / Save PDF</button></div>
+          <p id="stock-overview-date" class="muted"></p>
           <div id="stock-overview-table"></div>
         </article>
       </section>
@@ -274,6 +276,7 @@
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">Check this entry</h2><p id="confirm-message"></p><div class="form-actions"><button value="cancel" class="secondary" autofocus>Go back</button><button value="confirm" class="primary">Confirm</button></div></form></dialog>
   <dialog id="correction-dialog" aria-labelledby="correction-title"><form id="correction-form"><h2 id="correction-title">Add a correction note</h2><textarea id="correction-note" aria-label="Correction note" required rows="4"></textarea><p class="form-error hidden" role="alert"></p><div class="form-actions"><button type="button" id="cancel-correction" class="secondary">Cancel</button><button class="primary">Save note</button></div></form></dialog>
   <script src="/pending-sync.js"></script>
+  <script src="/stock-export.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

@@ -6,12 +6,13 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 const code = source.slice(source.indexOf('function inventoryQuantity('), source.indexOf('function updateSummary('));
 
-function render(items) {
-  const table = { innerHTML: '' };
+function render(items, buckets = []) {
+  const table = { innerHTML: '', setAttribute() {} };
   const context = vm.createContext({ state: { bootstrap: { items } }, $: () => table,
     escapeHTML: value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;'),
-    kg: value => `${value} kg` });
+    requestMoney: value => `₱${Number(value).toFixed(2)}`, kg: value => `${value} kg` });
   vm.runInContext(code, context);
+  vm.runInContext(`expandedOverviewBuckets.clear(); ${JSON.stringify(buckets)}.forEach(bucket => expandedOverviewBuckets.add(bucket));`, context);
   context.renderStockOverview();
   return table.innerHTML;
 }
@@ -46,21 +47,21 @@ test('only genuinely empty buckets show the empty state', () => {
   assert.equal(render([]).split('No stock items in this bucket.').length - 1, 2);
 });
 
-test('hidden and removed items leave the display while visible items retain their order', () => {
+test('hidden stock is included and removed items excluded while retaining order', () => {
   const html = render([
     { name: 'Shown first', category: 'raw food', visible: 1 },
     { name: 'Hidden supply', category: 'raw food', visible: 0 },
     { name: 'Removed supply', category: 'raw food', removed: 1 },
     { name: 'Shown second', category: 'raw food', visible: 1 }
   ]);
-  assert.ok(!html.includes('Hidden supply') && !html.includes('Removed supply'));
+  assert.ok(html.includes('Hidden supply') && !html.includes('Removed supply'));
   assert.ok(html.indexOf('Shown first') < html.indexOf('Shown second'));
 });
 
 function overviewHarness() {
   const nodes = new Map();
   const node = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', disabled: false });
+    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', disabled: false, setAttribute() {} });
     return nodes.get(selector);
   };
   let managementError = Object.assign(new Error('API route not found.'), { status: 404 });
@@ -129,4 +130,37 @@ test('inventory editor is on its own page and absent from Overview', () => {
   const inventory = html.slice(html.indexOf('data-panel="inventory"'), html.indexOf('data-panel="dishes"'));
   assert.ok(inventory.includes('id="inventory-item-form"'));
   assert.ok(!inventory.includes('Back to overview'));
+});
+
+
+test('overview uses inventory prices and all-stock mode includes hidden stock but excludes dishes and removed items', () => {
+  const html = render([
+    { name: 'Shrimp', category: 'raw food', onHand: 5, reserved: 2, usualPrice: 350, unit: 'kg' },
+    { name: 'Hidden soap', category: 'Other', visible: 0 },
+    { name: 'Removed', category: 'raw food', removed: 1 },
+    { name: 'Dish', category: 'raw food', itemType: 'DISH' }
+  ]);
+  assert.ok(html.includes('Hidden soap') && html.includes('Shrimp'));
+  assert.ok(!html.includes('<strong>Removed') && !html.includes('<strong>Dish'));
+  assert.ok(html.includes('₱350.00 / kg') && html.includes('₱1750.00'));
+  assert.ok(html.includes('5 kg') && html.includes('3 kg'));
+});
+
+
+test('each category defaults to five rows and expands independently', () => {
+  const items = Array.from({ length: 8 }, (_, i) => ({ name: `Raw${i}`, category: 'raw food' }))
+    .concat(Array.from({ length: 7 }, (_, i) => ({ name: `Grocery${i}`, category: 'Other' })));
+  const normal = render(items);
+  assert.equal((normal.match(/<tbody>/g) || []).length, 2);
+  assert.equal((normal.match(/<strong>/g) || []).length, 10);
+  assert.ok(!normal.includes('Raw5') && !normal.includes('Grocery5'));
+  const raw = render(items, ['raw food']);
+  assert.ok(raw.includes('Raw7') && !raw.includes('Grocery5'));
+  assert.equal((raw.match(/<strong>/g) || []).length, 13);
+  const grocery = render(items, ['grocery (food & non-food)']);
+  assert.ok(grocery.includes('Grocery6') && !grocery.includes('Raw5'));
+  const all = render(items, ['raw food', 'grocery (food & non-food)']);
+  assert.equal((all.match(/<strong>/g) || []).length, 15);
+  assert.match(raw, /Show less/);
+  assert.match(normal, /Show all/);
 });

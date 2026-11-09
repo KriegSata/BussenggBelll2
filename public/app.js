@@ -227,15 +227,26 @@ function normalizeStockItems(items = []) {
     return { ...item, category: raw ? 'raw food' : 'grocery (food & non-food)' };
   });
 }
+const expandedOverviewBuckets = new Set();
+function overviewStockItems() {
+  const items = normalizeStockItems(state.bootstrap?.items).filter(item => Number(item.removed || 0) !== 1 && item.itemType !== 'DISH');
+  return ['raw food', 'grocery (food & non-food)'].flatMap(bucket => {
+    const rows = items.filter(item => item.category === bucket);
+    return expandedOverviewBuckets.has(bucket) ? rows : rows.slice(0, 5);
+  });
+}
 function renderStockOverview() {
-  const items = normalizeStockItems(state.bootstrap?.items);
+  const items = overviewStockItems();
+  $('#stock-overview-date').textContent = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) + ' · Manila';
   $('#stock-overview-table').innerHTML = ['raw food', 'grocery (food & non-food)'].map(bucket => {
-    const rows = items.filter(item => item.category === bucket && item.visible !== 0 && item.removed !== 1 && item.itemType !== 'DISH');
-    return '<section class="stock-bucket"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4>' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>Available</th><th>Reserved</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
+    const expanded = expandedOverviewBuckets.has(bucket);
+    const id = bucket === 'raw food' ? 'show-raw-stocks' : 'show-grocery-stocks';
+    const rows = items.filter(item => item.category === bucket);
+    return '<section class="stock-bucket"><div class="stock-bucket-heading"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4><button type="button" id="' + id + '" class="secondary stock-bucket-toggle" data-stock-bucket="' + escapeHTML(bucket) + '" aria-pressed="' + expanded + '" aria-controls="' + id + '-table">' + (expanded ? 'Show less' : 'Show all') + '</button></div><div id="' + id + '-table">' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>On hand</th><th>Available</th><th>Reserved</th><th>Unit price (PHP)</th><th>Stock value (PHP)</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
       const available = Number(item.onHand || 0) - Number(item.reserved || 0);
       const low = available <= Number(item.reorderPoint || 0);
-      return '<tr class="' + (low ? 'stock-low' : '') + '"><td><strong>' + escapeHTML(item.name) + '</strong></td><td>' + inventoryQuantity(available, item.unit) + '</td><td>' + inventoryQuantity(item.reserved, item.unit) + '</td><td><span class="stock-status ' + (low ? 'stock-status-low' : 'stock-status-ok') + '">' + (low ? 'Reorder soon' : 'Available') + '</span></td></tr>';
-    }).join('') + '</tbody></table>' : '<p class="muted">No stock items in this bucket.</p>') + '</section>';
+      return '<tr class="' + (low ? 'stock-low' : '') + '"><td><strong>' + escapeHTML(item.name) + '</strong></td><td>' + inventoryQuantity(item.onHand, item.unit) + '</td><td>' + inventoryQuantity(available, item.unit) + '</td><td>' + inventoryQuantity(item.reserved, item.unit) + '</td><td>' + requestMoney(item.usualPrice || 0) + ' / ' + escapeHTML(item.unit || 'kg') + '</td><td>' + requestMoney(Number(item.onHand || 0) * Number(item.usualPrice || 0)) + '</td><td><span class="stock-status ' + (low ? 'stock-status-low' : 'stock-status-ok') + '">' + (low ? 'Reorder soon' : 'Available') + '</span></td></tr>';
+    }).join('') + '</tbody></table>' : '<p class="muted">No stock items in this bucket.</p>') + '</div></section>';
   }).join('');
 }
 let managedInventory = [];
@@ -1432,6 +1443,32 @@ $('#review-approvals').addEventListener('click', () => setTask('approvals'));
 $('#refresh-approvals').addEventListener('click', () => {
   if (!state.busy) loadApprovals().catch((error) => feedback(error.message, true));
 });
+$('#stock-overview-table').addEventListener('click', event => {
+  const button = event.target.closest('[data-stock-bucket]');
+  if (!button) return;
+  const bucket = button.dataset.stockBucket;
+  if (expandedOverviewBuckets.has(bucket)) expandedOverviewBuckets.delete(bucket);
+  else expandedOverviewBuckets.add(bucket);
+  const id = button.id;
+  renderStockOverview();
+  $('#' + id).focus();
+});
+$('#export-stock-xlsx').addEventListener('click', () => {
+  const blob = createStockWorkbook(overviewStockItems(), $('#stock-overview-date').textContent);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `stock-on-hand-${manilaDishDate()}.xlsx`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+$('#print-stock-pdf').addEventListener('click', () => {
+  document.body.classList.add('printing-stock');
+  window.print();
+});
+window.addEventListener('afterprint', () => document.body.classList.remove('printing-stock'));
 $('#manage-inventory').addEventListener('click', () => {
   if (state.busy || !oversightRoles.includes(state.user.role)) return;
   setTask('inventory');

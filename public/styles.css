@@ -1000,3 +1000,23 @@ dialog p {
   visibility:visible;
 }
 @media print { .eod-info { display:none } }
+
+.stock-overview-toolbar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px }
+.stock-overview td { font-variant-numeric:tabular-nums }
+@media print {
+  .stock-overview-toolbar { display:none!important }
+  body.printing-stock #metrics, body.printing-stock #approval-shortcut { display:none!important }
+  body.printing-stock .stock-overview { border:0; padding:0; overflow:visible }
+  body.printing-stock .stock-overview thead { display:table-header-group }
+  body.printing-stock .stock-bucket { break-inside:auto }
+}
+
+.stock-overview-toolbar button[aria-pressed="true"] { background:var(--teal-dark); color:white; border-color:var(--teal-dark) }
+
+.stock-bucket-heading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:18px 0 12px }
+.stock-bucket-heading h4 { margin:0 }
+.stock-bucket-toggle[aria-pressed="true"] { background:var(--teal-dark); color:white; border-color:var(--teal-dark) }
+@media print {
+  .stock-bucket-toggle { display:none!important }
+  .stock-bucket:has(> div[hidden]) { display:none!important }
+}
