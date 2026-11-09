@@ -208,9 +208,10 @@
       </section>
       <section class="view" data-panel="inventory">
         <article id="inventory-management" class="card" hidden>
-            <div class="inventory-toolbar"><button type="button" id="inventory-reset-sort" class="secondary">Reset sorting</button></div>
+            <div class="inventory-toolbar"><button type="button" id="inventory-reset-sort" class="secondary">Reset sorting</button><button type="button" id="inventory-open-editor" class="primary" aria-haspopup="dialog" aria-controls="inventory-editor">Add or edit item</button></div>
             <div id="inventory-management-list" class="inventory-management-list"></div>
-            <h3>Add or edit item</h3>
+            <dialog id="inventory-editor" aria-labelledby="inventory-editor-title">
+            <div class="section-heading"><h3 id="inventory-editor-title">Add or edit item</h3><button type="button" id="inventory-close-editor" class="secondary" aria-label="Close item editor">Close</button></div>
             <form id="inventory-item-form" class="stack">
               <input type="hidden" name="id">
               <label>Item type<select name="itemType" id="inventory-item-type"><option value="RAW">Raw material / supply</option><option value="DISH">Prepared dish</option></select></label>
@@ -226,6 +227,7 @@
               <div class="form-actions"><button type="submit" class="primary" title="Save the new inventory item or the changes to the item you are editing.">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary" title="Clear the form and return to adding a new item. Saved items are unchanged.">Clear form</button></div>
               <p id="inventory-management-status" role="status" aria-live="polite"></p>
             </form>
+            </dialog>
         </article>
       </section>
       <section class="view" data-panel="dishes">

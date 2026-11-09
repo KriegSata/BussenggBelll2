@@ -267,7 +267,6 @@ function applyInventorySort() {
     button.closest('th').setAttribute('aria-sort', active ? (inventorySort.direction === 1 ? 'ascending' : 'descending') : 'none');
     $('span', button).textContent = active ? (inventorySort.direction === 1 ? '↑' : '↓') : '↕';
   });
-  $$('.inventory-drag').forEach(button => { button.hidden = inventorySort.key !== 'order' || inventorySort.direction !== 1; });
 }
 let inventoryManagementAvailable = false;
 function updateInventoryFields() {
@@ -344,6 +343,10 @@ async function saveInventoryChange(body) {
   try {
     store.set(storageKey, pending);
     await postAction('/api/inventory/manage', pending.key, pending.body);
+    if (pending.body.action === 'move') {
+      inventorySort.key = 'order';
+      inventorySort.direction = 1;
+    }
     store.set(storageKey, null);
     saved = true;
     resetInventoryForm();
@@ -1515,6 +1518,12 @@ $('#inventory-item-form').addEventListener('submit', event => {
   saveInventoryChange(body);
 });
 $('#inventory-cancel-edit').addEventListener('click', () => { if (!state.busy) resetInventoryForm(); });
+$('#inventory-open-editor').addEventListener('click', () => {
+  $('#inventory-editor').showModal();
+  $('#inventory-item-form').elements.namedItem('name').focus();
+});
+$('#inventory-close-editor').addEventListener('click', () => { if (!state.busy) $('#inventory-editor').close(); });
+$('#inventory-editor').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
 let inventoryDrag = null;
 function finishInventoryDrag(save = false) {
   const drag = inventoryDrag;
@@ -1553,7 +1562,7 @@ $('#inventory-management-list').addEventListener('keydown', async event => {
   event.preventDefault();
   const item = managedInventory.find(item => item.id === Number(handle.dataset.inventoryDrag));
   if (!item) return;
-  const siblings = managedInventory.filter(row => !row.removed && row.category === item.category && row.itemType === item.itemType);
+  const siblings = sortedInventory().filter(row => !row.removed && row.category === item.category && row.itemType === item.itemType);
   const target = siblings[siblings.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1)];
   if (target) {
     await saveInventoryChange({ action: 'move', id: item.id, targetId: target.id, position: event.key === 'ArrowUp' ? 'before' : 'after' });
@@ -1586,6 +1595,7 @@ $('#inventory-management-list').addEventListener('click', async event => {
     updateInventoryFields();
     form.elements.namedItem('reason').value = '';
     $('button[type="submit"]', form).textContent = 'Save changes';
+    $('#inventory-editor').showModal();
     form.elements.namedItem('name').focus();
     return;
   }
