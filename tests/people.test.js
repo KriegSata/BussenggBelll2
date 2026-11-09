@@ -60,7 +60,7 @@ test('Manager can manage staff but cannot create, edit, delete or assign elevate
   const edited = await request('manager-1', { action: 'edit', id: added.body.person.id, fullName: 'Staff Updated', username: 'staff.member', role: 'ACCOUNTANT' });
   assert.equal(edited.body.person.role, 'ACCOUNTANT');
   const list = await request('manager-1');
-  assert.deepEqual(list.body.roles, ['ACCOUNTANT', 'KITCHEN', 'WAITER']);
+  assert.deepEqual(list.body.roles, ['ACCOUNTANT', 'KITCHEN', 'WAITER', 'ONLINE_MARKETING']);
   assert.equal(list.body.people.find(p => p.id === manager.body.person.id).canManage, false);
   assert.equal((await request('manager-1', { action: 'delete', id: added.body.person.id })).status, 200);
 });
@@ -113,6 +113,6 @@ test('Recent activity exposes generated userIDs and names without account creden
   const response = await fetch(`${base}/api/custody`, { headers: { 'x-user-id': 'owner-1' } });
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.deepEqual(body.people.find(person => person.id === added.body.person.userId), { id: added.body.person.userId, name: 'Activity Reference' });
+  assert.deepEqual(body.people.find(person => person.id === added.body.person.userId), { id: added.body.person.userId, name: 'Activity Reference', role: 'WAITER' });
   assert.ok(!JSON.stringify(body.people).includes('password'));
 });

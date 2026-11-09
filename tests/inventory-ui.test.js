@@ -69,7 +69,7 @@ function overviewHarness() {
   const context = vm.createContext({
     state: { user: { id: 'owner-1', role: 'OWNER' }, bootstrap: { items: [] }, busy: false },
     $: node, $$: selector => selector === 'input, select, button' ? [node('#inventory-item-form button[type="submit"]'), node('management-input')] : [],
-    oversightRoles: ['MANAGER', 'OWNER'], store: { get: () => null }, key: () => 'pending',
+    takeout: { load: async () => {} }, oversightRoles: ['MANAGER', 'OWNER'], store: { get: () => null }, key: () => 'pending',
     escapeHTML: String, kg: value => `${value} kg`,
     refreshStock: async () => { refreshed = true; },
     api: async endpoint => {

@@ -1,8 +1,8 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
+const tasks = { KITCHEN: ['batch', 'service', 'takeout'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
@@ -438,6 +438,8 @@ function updateSummary(task) {
 }
 async function setTask(task, focus = true) {
   if (state.busy) return;
+  if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
+  if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   if (state.task === 'eod' || task === 'eod') resetEodPreview();
   state.task = task;
@@ -451,6 +453,7 @@ async function setTask(task, focus = true) {
   $('#task-title').textContent = titles[task];
   $('#people-message').hidden = task !== 'people';
   $('#refresh-stock').hidden = task !== 'overview';
+  $('#refresh-stock').textContent = state.user.role === 'ONLINE_MARKETING' ? 'Refresh takeout' : 'Refresh stock';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => {
@@ -472,6 +475,7 @@ async function setTask(task, focus = true) {
     if (task === 'reports') await loadReports();
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
+    if (task === 'takeout') await takeout.load();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -893,8 +897,10 @@ function renderActivity() {
   const reversed = new Set(state.activityReceipts.filter((receipt) => receipt.reversed).map((receipt) => receipt.id));
   $('#activity-filter-status').textContent = `${filtered.length} of ${state.activityReceipts.length} receipt${state.activityReceipts.length === 1 ? '' : 's'} shown.`;
   $('#activity').innerHTML = filtered.length ? filtered.map((receipt) => {
+    const takeoutItem = receipt.source_type === 'TAKEOUT' ? JSON.parse(receipt.items_json || '[]')[0] : null;
+    const receiptQuantity = takeoutItem ? escapeHTML(`${takeoutItem.quantity} ${takeoutItem.unit}`) : kg(receipt.kilos);
     const eligible = receipt.reversible && !reversed.has(receipt.id) && (receipt.actor_id === state.user.id || ['OWNER', 'MANAGER'].includes(state.user.role));
-    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${kg(receipt.kilos)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · UserID: ${escapeHTML(receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
+    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${receiptQuantity}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · UserID: ${escapeHTML(receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
   }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match these filters.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
   $$('[data-undo]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
@@ -1138,6 +1144,8 @@ async function reviewEod(reportId, action) {
   } catch (error) { $('#eod-inbox-status').textContent = `Review action failed. ${error.message}`; }
 }
 async function loadOverview() {
+  await takeout.load();
+  if (state.user.role === 'ONLINE_MARKETING') return;
   const data = await api('/api/dashboard');
   await refreshStock();
   renderStockOverview();
@@ -1292,6 +1300,7 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  takeout.reset();
   state.activityPeople = [];
   resetPersonForm();
   peopleRecords = [];
@@ -1311,7 +1320,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
+  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
@@ -1340,7 +1349,7 @@ function useStation(user, initial = false) {
 async function start() {
   $('#retry-start').disabled = true;
   try {
-    state.bootstrap = await api('/api/bootstrap');
+    state.bootstrap = await api('/api/bootstrap', { headers: { 'x-user-id': store.get('station', 'kitchen-1') } });
     state.bootstrap.items = normalizeStockItems(state.bootstrap.items);
     $('#station-select').innerHTML = state.bootstrap.users.map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
     populateStockOptions();
@@ -1397,7 +1406,13 @@ $('#print-eod').addEventListener('click', () => window.print());
 $('#refresh-eod-inbox').addEventListener('click', loadEodInbox);
 $('#override-task').addEventListener('change', (event) => setTask(event.target.value));
 $('#return-to-override').addEventListener('click', () => setTask('override'));
-$('#station-select').addEventListener('change', (event) => useStation(state.bootstrap.users.find((user) => user.id === event.target.value)));
+$('#station-select').addEventListener('change', event => {
+  const user = state.bootstrap.users.find(user => user.id === event.target.value);
+  if (state.user.role === 'ONLINE_MARKETING' || user.role === 'ONLINE_MARKETING') {
+    store.set('station', user.id);
+    location.reload();
+  } else useStation(user);
+});
 $('#current-service').addEventListener('change', () => { store.set('service', $('#current-service').value); Object.keys(forms).forEach(updateSummary); });
 $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.undo, $('#undo-button')));
 $('#print-custody').addEventListener('click', () => window.print());
@@ -1526,12 +1541,13 @@ $('#manage-inventory').addEventListener('click', () => {
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');
   button.disabled = true;
-  try { await refreshStock(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
+  try { if (state.user.role !== 'ONLINE_MARKETING') await refreshStock(); if (state.task === 'overview') await takeout.load(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
   catch (error) { feedback(error.message, true); }
   finally { button.disabled = false; }
 });
-const personRoleNames = { OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', KITCHEN: 'Kitchen', WAITER: 'Waiter' };
+const personRoleNames = { ONLINE_MARKETING: 'Online Marketing', OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', KITCHEN: 'Kitchen', WAITER: 'Waiter' };
 const personRoleDescriptions = {
+  ONLINE_MARKETING: 'View available takeout foods, quantities and prices.',
   OWNER: 'Full access to operations, backups and people.',
   MANAGER: 'Inventory, approvals, reports and staff accounts.',
   ACCOUNTANT: 'Deliveries, payments and end-of-day reports.',
@@ -1834,5 +1850,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
+const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id, createStockWorkbook });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();

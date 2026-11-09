@@ -126,6 +126,31 @@ its own disposable database; the supplied database is not modified. Migration
 tests use temporary SQLite fixtures. `TONG_DATA_DIR` selects the legacy SQLite
 source and backup directory.
 
+## Takeout
+
+Overview includes a separate takeout availability table with quantity, kind, unit,
+price and availability status. It starts with five foods; Show all expands it.
+Column headings sort the table. Excel and Print / Save PDF export its current view.
+
+Owner and Manager use **Manage takeout foods** to add Bilao varieties, party trays,
+packed meals or any other food kind. Each food has its own counting unit and price.
+The popup supports editing, quantity corrections with a reason, hide/show,
+remove/restore, and drag or keyboard ordering. Food with remaining stock must be
+served or adjusted before removal. Hidden food remains selectable in Kitchen but
+is excluded from the public availability view.
+
+Kitchen opens **For takeout** to prepare food or record servings. Preparation
+records a separate takeout cooking entry: it deducts the selected raw ingredient
+(in kilograms) and increases the ready quantity in the food's own units. Serving
+reduces only ready takeout quantity. Quantities are positive whole units; serving
+more than available is rejected. Raw cooking use appears in inventory turnover,
+and both actions have receipts in Recent activity under the Takeout service filter.
+
+**Online Marketing** is a read-only role with access to takeout Overview, prices,
+Excel and printing. Owner and Manager can assign it in Add people. The current
+station picker includes Online Marketing for preview; account login integration
+remains pending. Takeout availability refreshes every 30 seconds while open.
+
 ## Reports and exports
 
 Payments supports inclusive From/To date filters in Asia/Manila, an exact amount

@@ -1144,3 +1144,18 @@ dialog p {
 }
 
 .override-picker > h2 { margin-bottom:20px }
+
+.takeout-toolbar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px }
+#takeout-editor { max-width:1000px; max-height:calc(100dvh - 32px); overflow-y:auto }
+#takeout-management-list { margin:16px 0 24px; max-height:40dvh; overflow:auto }
+.takeout-availability td { font-variant-numeric:tabular-nums }
+@media print {
+  .takeout-toolbar, [data-takeout-expand], [data-takeout-retry] { display:none!important }
+  body.printing-stock #takeout-availability { display:none!important }
+  body.printing-takeout #metrics, body.printing-takeout #approval-shortcut, body.printing-takeout #stock-overview-card { display:none!important }
+  body.printing-takeout #takeout-availability { border:0; padding:0; overflow:visible }
+  #takeout-availability thead { display:table-header-group }
+  #takeout-availability .inventory-sort { min-height:0; padding:0 }
+}
+
+.people-layout:has(.people-role-card:nth-child(6)) { height:auto; min-height:max(520px, calc(100dvh - 280px)) }

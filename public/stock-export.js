@@ -29,14 +29,14 @@
     }
     return new Blob([...local, ...central, header(22, [[0, 0x06054b50, 4], [8, central.length / 2], [10, central.length / 2], [12, centralSize, 4], [16, offset, 4]])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
-  function createStockWorkbook(items, timestamp) {
+  function createStockWorkbook(items, timestamp, title = 'Tong Seafood Buffet — Stock on hand') {
     const rows = [
-      ['Tong Seafood Buffet — Stock on hand'],
+      [title],
       [timestamp],
       ['Item', 'Bucket', 'Unit', 'On hand', 'Reserved', 'Available', 'Unit price (PHP)', 'Stock value (PHP)', 'Status'],
       ...items.map(item => {
         const stock = Number(item.onHand || 0), reserved = Number(item.reserved || 0), price = Number(item.usualPrice || 0);
-        return [item.name, item.category, item.unit || 'kg', stock, reserved, stock - reserved, price, Math.round(stock * price * 100) / 100, stock - reserved <= Number(item.reorderPoint || 0) ? 'Reorder soon' : 'Available'];
+        return [item.name, item.category, item.unit || 'kg', stock, reserved, stock - reserved, price, Math.round(stock * price * 100) / 100, item.status || (stock - reserved <= Number(item.reorderPoint || 0) ? 'Reorder soon' : 'Available')];
       })
     ];
     const sheet = rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => {

@@ -2,8 +2,8 @@
 const { randomBytes, scrypt } = require('node:crypto');
 const { promisify } = require('node:util');
 const deriveKey = promisify(scrypt);
-const roles = ['OWNER', 'MANAGER', 'ACCOUNTANT', 'KITCHEN', 'WAITER'];
-const staffRoles = ['ACCOUNTANT', 'KITCHEN', 'WAITER'];
+const roles = ['OWNER', 'MANAGER', 'ACCOUNTANT', 'KITCHEN', 'WAITER', 'ONLINE_MARKETING'];
+const staffRoles = ['ACCOUNTANT', 'KITCHEN', 'WAITER', 'ONLINE_MARKETING'];
 const columns = 'id, user_id AS "userId", full_name AS "fullName", username, role';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 function canManage(actor, role) {
@@ -36,7 +36,7 @@ async function changePerson(db, actor, body, audit, now) {
   if (!fullName || fullName.length > 120) throw fail('Enter a full name of 1–120 characters.');
   if (!/^[a-z0-9][a-z0-9._-]{2,49}$/.test(username)) throw fail('Username must be 3–50 characters: letters, numbers, dots, underscores or hyphens.');
   if (!roles.includes(body.role)) throw fail('Choose a valid access role.');
-  if (!canManage(actor, body.role)) throw fail('Managers can assign Accountant, Kitchen or Waiter access only.', 403);
+  if (!canManage(actor, body.role)) throw fail('Managers can assign staff roles only.', 403);
   if (body.password !== undefined && typeof body.password !== 'string') throw fail('Enter a valid password.');
   const password = body.password || '';
   if ((body.action === 'add' || password !== '') && (password.length < 8 || password.length > 128)) throw fail('Password must be 8–128 characters.');

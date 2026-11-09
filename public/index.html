@@ -25,6 +25,7 @@
       <button data-task="delivery">Receive delivery</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
+      <button data-task="takeout" hidden>For takeout</button>
       <button data-task="override" hidden>Override</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
@@ -50,6 +51,7 @@
               <option value="delivery">Receive delivery</option>
               <option value="batch">Log cooking</option>
               <option value="service">Log service</option>
+              <option value="takeout">For takeout</option>
             </select>
         </div>
       </section>
@@ -173,6 +175,18 @@
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save service event</button></div>
         </form>
       </section>
+      <section class="view" data-panel="takeout">
+        <article class="card"><div class="section-heading"><h3>Takeout availability</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div><div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button></div><div id="takeout-kitchen-table" class="table-card"></div></article>
+        <form id="takeout-record-form" class="card entry-form">
+          <label>Takeout option<select name="action" id="takeout-action"><option value="PREPARE">Prepare for takeout</option><option value="SERVE">Serve takeout</option></select></label>
+          <label>Food<select name="itemId" id="takeout-food" required><option value="">Choose takeout food</option></select></label>
+          <label><span id="takeout-quantity-label">Quantity</span><input name="quantity" type="number" min="1" max="1000000" step="1" required inputmode="numeric" placeholder="Enter quantity"></label>
+          <fieldset id="takeout-raw-fields"><legend>Raw ingredient used</legend><label>Raw ingredient<select name="rawStockItemId" id="takeout-raw-item" required><option value="">Choose a raw ingredient</option></select></label><label>Raw quantity (kg)<input name="rawKilos" type="number" min="0.01" max="1000000" step="any" required inputmode="decimal" placeholder="Enter kilograms"></label></fieldset>
+          <label>Note (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label>
+          <p id="takeout-status" role="status" aria-live="polite"></p><button type="button" class="secondary" data-takeout-retry hidden>Retry takeout change</button>
+          <div class="form-actions"><button type="submit" class="primary" id="takeout-record-save">Save takeout preparation</button></div>
+        </form>
+      </section>
       <section class="view" data-panel="activity">
         <form id="activity-filter" class="card activity-filter">
           <h3>Filter history</h3>
@@ -180,7 +194,7 @@
             <label>Person<select id="activity-person"><option value="">All people</option></select></label>
             <label>userID (name of the person)<select id="activity-user-id"><option value="">All users</option></select></label>
             <label>Action<select id="activity-action"><option value="">All actions</option></select></label>
-            <label>Service<select id="activity-service"><option value="">All services</option><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option><option value="CATERING">Catering</option></select></label>
+            <label>Service<select id="activity-service"><option value="">All services</option><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option><option value="CATERING">Catering</option><option value="TAKEOUT">Takeout</option></select></label>
             <label>From
               <input id="activity-from" type="datetime-local">
             </label>
@@ -199,11 +213,17 @@
       <section class="view" data-panel="overview">
         <div id="approval-shortcut" class="card" hidden><div class="section-heading"><div><h3>Approvals</h3><p class="muted">Review stock requests, purchase requests, and pending payments.</p></div><button id="review-approvals" class="primary">Review approvals</button></div></div>
         <div id="metrics" class="metrics"></div>
-        <article class="card table-card stock-overview">
+        <article id="stock-overview-card" class="card table-card stock-overview">
           <div class="section-heading"><h3>Stock on hand</h3><span class="muted">Raw food and grocery</span></div>
           <div class="stock-overview-toolbar"><button type="button" id="export-stock-xlsx" class="secondary">Export Excel (.xlsx)</button><button type="button" id="print-stock-pdf" class="secondary">Print / Save PDF</button></div>
           <p id="stock-overview-date" class="muted"></p>
           <div id="stock-overview-table"></div>
+        </article>
+        <article id="takeout-availability" class="card table-card takeout-availability">
+          <div class="section-heading"><h3>Available for takeout</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div>
+          <div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button><button type="button" id="export-takeout-xlsx" class="secondary">Export Excel (.xlsx)</button><button type="button" id="print-takeout" class="secondary">Print / Save PDF</button></div>
+          <p id="takeout-overview-date" class="muted"></p><p id="takeout-overview-status" role="status" aria-live="polite"></p><button type="button" class="secondary" data-takeout-retry hidden>Retry takeout change</button>
+          <div id="takeout-overview-table"></div>
         </article>
       </section>
       <section class="view" data-panel="inventory">
@@ -301,8 +321,23 @@
   </main>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">Check this entry</h2><p id="confirm-message"></p><div class="form-actions"><button value="cancel" class="secondary" autofocus>Go back</button><button value="confirm" class="primary">Confirm</button></div></form></dialog>
   <dialog id="correction-dialog" aria-labelledby="correction-title"><form id="correction-form"><h2 id="correction-title">Add a correction note</h2><textarea id="correction-note" aria-label="Correction note" required rows="4"></textarea><p class="form-error hidden" role="alert"></p><div class="form-actions"><button type="button" id="cancel-correction" class="secondary">Cancel</button><button class="primary">Save note</button></div></form></dialog>
+  <dialog id="takeout-editor" aria-labelledby="takeout-editor-title">
+    <div class="section-heading"><h3 id="takeout-editor-title">Manage takeout foods</h3><button type="button" class="secondary" id="close-takeout-editor">Close</button></div>
+    <div class="takeout-toolbar"><button type="button" class="secondary" id="takeout-reset-sort">Reset sorting</button></div>
+    <div id="takeout-management-list" class="table-card"></div>
+    <h3>Add or edit takeout food</h3>
+    <form id="takeout-item-form" class="stack">
+      <input type="hidden" name="id">
+      <div class="form-grid"><label>Food name<input name="name" required maxlength="100" placeholder="e.g. Seafood Bilao"></label><label>Kind<input name="kind" required maxlength="60" list="takeout-kinds" value="Bilao"></label><label>Unit<input name="unit" required maxlength="20" value="bilao" list="takeout-units"></label><label>Unit price (PHP)<input name="usualPrice" type="number" min="0" max="1000000" step="0.01" value="0" required></label><label>Available quantity<input name="onHand" type="number" min="0" max="1000000" step="1" value="0" required></label><label>Low-stock point<input name="reorderPoint" type="number" min="0" max="1000000" step="1" value="0" required></label></div>
+      <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing available quantity"></label>
+      <div class="form-actions"><button type="button" class="secondary" id="takeout-reset-edit">Clear form</button><button type="submit" class="primary" id="takeout-editor-save">Add food</button></div>
+    </form>
+    <datalist id="takeout-kinds"><option value="Bilao"></option><option value="Party tray"></option><option value="Packed meal"></option><option value="Dessert"></option><option value="Other"></option></datalist>
+    <datalist id="takeout-units"><option value="bilao"></option><option value="tray"></option><option value="pack"></option><option value="box"></option><option value="piece"></option></datalist>
+  </dialog>
   <script src="/pending-sync.js"></script>
   <script src="/stock-export.js"></script>
+  <script src="/takeout.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

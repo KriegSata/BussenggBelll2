@@ -9,6 +9,7 @@ const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inven
 
 const { listInventory, changeInventory } = require("./inventory-management");
 const { listPeople, changePerson, listActivityPeople } = require('./people');
+const { listTakeout, changeTakeout, recordTakeout } = require('./takeout');
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
@@ -35,7 +36,8 @@ const roleNames = {
   MANAGER: "Manager / Admin",
   ACCOUNTANT: "Accountant",
   KITCHEN: "Kitchen",
-  WAITER: "Waiter"
+  WAITER: "Waiter",
+  ONLINE_MARKETING: "Online Marketing"
 };
 
 async function json(res, status, body) {
@@ -223,6 +225,8 @@ async function route(req, res) {
   if (!pathname.startsWith("/api/")) return serveStatic(req, res, pathname);
 
   try {
+    const currentActor = await getUser(req);
+    if (currentActor?.role === 'ONLINE_MARKETING' && !(req.method === 'GET' && ['/api/bootstrap', '/api/takeout'].includes(pathname))) return await json(res, 403, { error: 'Online Marketing can view takeout availability only.' });
     if (req.method === "POST") {
       req.parsedBody = await parseJson(req);
       const key = req.headers["idempotency-key"];
@@ -238,6 +242,28 @@ async function route(req, res) {
         }
         await db.exec("BEGIN");
         res.submission = { key, fingerprint };
+      }
+    }
+    if (pathname === '/api/takeout' && req.method === 'GET') {
+      const user = await requireUser(req, res);
+      if (!user) return;
+      const manage = url.searchParams.get('manage') === '1';
+      const kitchen = url.searchParams.get('kitchen') === '1';
+      if (manage && !['OWNER', 'MANAGER'].includes(user.role)) return await json(res, 403, { error: 'Only Owner and Manager can manage the takeout catalog.' });
+      if (kitchen && !['OWNER', 'MANAGER', 'KITCHEN'].includes(user.role)) return await json(res, 403, { error: 'Kitchen access is required.' });
+      return await json(res, 200, { items: await listTakeout(db, { manage, kitchen }) });
+    }
+    if (['/api/takeout/manage', '/api/takeout/record'].includes(pathname) && req.method === 'POST') {
+      const user = await requireUser(req, res, pathname.endsWith('/manage') ? ['OWNER', 'MANAGER'] : ['OWNER', 'MANAGER', 'KITCHEN']);
+      if (!user) return;
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        const result = pathname.endsWith('/manage') ? await changeTakeout(db, user, req.parsedBody, audit, now) : await recordTakeout(db, user, req.parsedBody, audit, now, createCustodyReceipt);
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, 200, result);
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        return await json(res, error.code === '23505' ? 409 : error.status || 400, { error: error.code === '23505' ? 'That takeout food already exists. Edit or restore it instead.' : error.message });
       }
     }
     if (pathname === '/api/people' && ['GET', 'POST'].includes(req.method)) {
@@ -302,6 +328,7 @@ async function route(req, res) {
     if (req.method === "GET" && pathname === "/api/bootstrap") {
       const user = await requireUser(req, res);
       if (!user) return;
+      if (user.role === 'ONLINE_MARKETING') return await json(res, 200, { users: await db.prepare('SELECT id, name, role, station FROM users ORDER BY id').all(), currentUser: user, buckets: [], items: [], dishes: [], suppliers: [], settings: {} });
       return await json(res, 200, { ...await listBootstrap(), currentUser: user });
     }
     if (req.method === "GET" && pathname === "/api/dashboard") {
@@ -354,7 +381,8 @@ async function route(req, res) {
           SELECT c.*, u.name AS actor_name, u.role AS actor_role_name,
             COALESCE(
               (SELECT service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
-              (SELECT service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)
+              (SELECT service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference),
+              CASE WHEN c.source_type = 'TAKEOUT' THEN 'TAKEOUT' END
             ) AS service,
             EXISTS (SELECT 1 FROM reversible_entries e WHERE e.receipt_id = c.id) AS reversible,
             EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id) AS reversed
@@ -1085,7 +1113,8 @@ async function route(req, res) {
               WHERE di.stock_item_id = s.id AND ${reportDate('d.created_at', days)}
               AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)), 0) AS received,
             COALESCE((SELECT SUM(b.raw_kilos) FROM batches b WHERE b.stock_item_id = s.id AND ${reportDate('b.created_at', days)}
-              AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0) AS consumed
+              AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)), 0)
+              + COALESCE((SELECT SUM(t.raw_kilos) FROM takeout_movements t WHERE t.raw_stock_item_id=s.id AND t.action='PREPARE' AND ${reportDate('t.created_at', days)}), 0) AS consumed
           FROM stock_items s WHERE s.item_type = 'RAW' AND ${trackedSql("s.")} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = s.id AND removed = 1)
         )
         SELECT *, CASE WHEN on_hand > 0 THEN ROUND((consumed / on_hand)::numeric, 2) ELSE NULL END AS turnover_ratio
