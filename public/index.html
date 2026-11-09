@@ -24,7 +24,6 @@
       <button data-task="request">Request stock</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
-      <button data-task="kitchenStock">Kitchen stock</button>
       <button data-task="delivery">Receive delivery</button>
       <button data-task="override" hidden>Overide</button>
       <button data-task="activity">Recent activity</button>
@@ -172,17 +171,6 @@
           <label>Quantity (kg)<input id="service-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label>
           <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save service event</button></div>
-        </form>
-      </section>
-      <section class="view" data-panel="kitchenStock">
-        <form id="kitchen-stock-form" class="card entry-form">
-          <h3>Record stock movement</h3>
-          <label>Movement<select id="kitchen-stock-action"><option value="USE">Used from stock</option><option value="OUT">Transfer out of storage</option><option value="RETURN">Return transferred stock to storage</option></select></label>
-          <label>Grocery or stock item<select id="kitchen-stock-item" class="inventory-stock-select" required></select></label>
-          <label>Quantity<input id="kitchen-stock-quantity" type="number" min="0.01" step="0.01" inputmode="decimal" required placeholder="Enter quantity"></label>
-          <p class="muted">Used and transferred quantities are deducted from available stock. Returns can only include quantities previously transferred out.</p>
-          <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
-          <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save stock movement</button></div>
         </form>
       </section>
       <section class="view" data-panel="activity">

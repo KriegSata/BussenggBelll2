@@ -1,11 +1,11 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', kitchenStock: 'Kitchen stock', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', eod: 'EOD' };
+const tasks = { KITCHEN: ['batch', 'service', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
-const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', kitchenStock: 'kitchen-stock-form', display: 'display-form' };
+const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
 const store = {
   memory: new Map(),
   get(key, fallback = null) { try { return JSON.parse(localStorage.getItem(`tong:${key}`)) ?? this.memory.get(key) ?? fallback; } catch { return this.memory.get(key) ?? fallback; } },
@@ -177,8 +177,6 @@ function populateStockOptions() {
   $$('.item-select').forEach((select) => { const previous = select.value; select.innerHTML = options; if (previous) select.value = previous; });
   const dishes = '<option value="" disabled selected>Choose a prepared dish</option>' + (state.bootstrap.dishes || []).map(dish => `<option value="${dish.id}">${escapeHTML(dish.name)}</option>`).join('');
   $$('.dish-select').forEach(select => { const previous = select.value; select.innerHTML = dishes; if (previous) select.value = previous; });
-  const movementItems = '<option value="" disabled selected>Choose a stock item</option>' + state.bootstrap.items.map(item => `<option value="${item.id}">${escapeHTML(item.name)} (${escapeHTML(item.unit || 'kg')})</option>`).join('');
-  $$('.inventory-stock-select').forEach(select => { const previous = select.value; select.innerHTML = movementItems; if (previous) select.value = previous; });
   $('#food-options').innerHTML = state.bootstrap.items.map((item) => `<option value="${escapeHTML(item.name)}"></option>`).join('');
   renderRequestCatalog();
 }
@@ -432,11 +430,6 @@ function updateSummary(task) {
   const item = (selector) => (selector === '#service-item' || selector === '#batch-dish' ? state.bootstrap.dishes || [] : state.bootstrap.items).find((entry) => entry.id === Number($(selector).value))?.name || '';
   if (task === 'batch' && $('#raw-kilos').value) text = `${item('#batch-dish')} · ${item('#batch-item')} · ${kg($('#raw-kilos').value)} raw → ${kg($('#cooked-kilos').value)} cooked`;
   if (task === 'service' && $('#service-kilos').value) text = `${$('input[name="event-kind"]:checked').nextElementSibling.textContent} · ${item('#service-item')} · ${kg($('#service-kilos').value)}`;
-  if (task === 'kitchenStock' && $('#kitchen-stock-quantity').value) {
-    const stock = state.bootstrap.items.find(entry => entry.id === Number($('#kitchen-stock-item').value));
-    const movement = { USE: 'Used from stock', OUT: 'Transfer out', RETURN: 'Return to storage' }[$('#kitchen-stock-action').value];
-    text = `${movement} · ${stock?.name || 'stock item'} · ${$('#kitchen-stock-quantity').value} ${stock?.unit || 'kg'}`;
-  }
   if (task === 'delivery') text = deliveryRows().filter((row) => row.name.trim() && Number(row.kilos) > 0).map((row) => `${row.name.trim()} ${kg(row.kilos)}`).join(' · ');
   $('.entry-summary', form).textContent = text ? `${text} · ${$('#current-service').selectedOptions[0].textContent}` : 'Enter quantities to prepare this entry.';
 }
@@ -453,7 +446,7 @@ async function setTask(task, focus = true) {
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
   $('#task-title').textContent = titles[task];
-  $('#refresh-stock').hidden = !['overview', 'kitchenStock'].includes(task);
+  $('#refresh-stock').hidden = task !== 'overview';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => {
@@ -466,7 +459,6 @@ async function setTask(task, focus = true) {
     if (task === 'activity') await loadActivity();
     if (task === 'request') await loadRequests();
     if (task === 'service') await loadCookedBatches();
-    if (task === 'kitchenStock') await refreshStock();
     if (task === 'overview') await loadOverview();
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
@@ -509,15 +501,6 @@ function payload(task) {
     });
     if (!items.length) throw new Error('Enter accepted kilos for at least one item.');
     return { path: '/api/deliveries', body: { supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
-  }
-  if (task === 'kitchenStock') {
-    const stockItemId = Number($('#kitchen-stock-item').value);
-    const quantity = Number($('#kitchen-stock-quantity').value);
-    if (!stockItemId || !Number.isFinite(quantity) || quantity <= 0) throw new Error('Choose a stock item and enter a positive quantity.');
-    const item = state.bootstrap.items.find(entry => entry.id === stockItemId);
-    if (!item) throw new Error('Refresh stock and choose an active item.');
-    if ($('#kitchen-stock-action').value !== 'RETURN' && quantity > item.onHand - item.reserved) throw new Error('Quantity exceeds available stock. Refresh stock and adjust it.');
-    return { path: '/api/inventory/movements', body: { stockItemId, quantity, movement: $('#kitchen-stock-action').value } };
   }
   if (task === 'batch') {
     const rawKilos = Number($('#raw-kilos').value), cookedKilos = Number($('#cooked-kilos').value), freezerKilos = Number($('#freezer-kilos').value);
@@ -902,11 +885,7 @@ function renderActivity() {
   $('#activity-filter-status').textContent = `${filtered.length} of ${state.activityReceipts.length} receipt${state.activityReceipts.length === 1 ? '' : 's'} shown.`;
   $('#activity').innerHTML = filtered.length ? filtered.map((receipt) => {
     const eligible = receipt.reversible && !reversed.has(receipt.id) && (receipt.actor_id === state.user.id || ['OWNER', 'MANAGER'].includes(state.user.role));
-    let amount = kg(receipt.kilos);
-    if (receipt.source_type === 'INVENTORY_MOVEMENT') {
-      try { const item = JSON.parse(receipt.items_json || '[]')[0]; if (item) amount = `${Number(item.quantity).toLocaleString()} ${item.unit || 'units'}`; } catch { /* Keep legacy amount display. */ }
-    }
-    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${escapeHTML(amount)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
+    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${kg(receipt.kilos)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
   }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match these filters.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
   $$('[data-undo]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
