@@ -1,8 +1,8 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', eod: 'EOD' };
+const tasks = { KITCHEN: ['batch', 'service', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
@@ -462,6 +462,7 @@ async function setTask(task, focus = true) {
     if (task === 'activity') await loadActivity();
     if (task === 'request') await loadRequests();
     if (task === 'service') await loadCookedBatches();
+    if (task === 'deliveryView') await loadKitchenDeliveries();
     if (task === 'overview') await loadOverview();
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
@@ -917,6 +918,20 @@ async function loadActivity() {
   populateActivityFilters();
   renderActivity();
 }
+async function loadKitchenDeliveries() {
+  const userId = state.user.id;
+  const status = $('#kitchen-deliveries-status');
+  status.textContent = 'Loading deliveries…';
+  try {
+    const { deliveries } = await api('/api/deliveries');
+    if (state.user.id !== userId || state.task !== 'deliveryView') return;
+    $('#kitchen-deliveries-table').innerHTML = deliveries.length ? `<table><thead><tr><th>Received</th><th>Supplier</th><th>Reference</th><th>Item</th><th>Ordered</th><th>Accepted</th><th>Rejected</th><th>Condition</th><th>Received by</th><th>Status</th></tr></thead><tbody>${deliveries.map(row => `<tr><td>${escapeHTML(new Date(row.created_at).toLocaleString())}</td><td>${escapeHTML(row.supplier_name)}</td><td>${escapeHTML(row.reference)}</td><td>${escapeHTML(row.item_name)}</td><td>${kg(row.ordered_kilos)}</td><td>${kg(row.accepted_kilos)}</td><td>${kg(row.rejected_kilos)}</td><td>${escapeHTML(row.condition)}</td><td>${escapeHTML(row.received_by_name)}</td><td>${escapeHTML(row.status)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No deliveries have been received by Kitchen yet.</p>';
+    status.textContent = `${deliveries.length} delivery item${deliveries.length === 1 ? '' : 's'} shown. View only.`;
+  } catch (error) {
+    $('#kitchen-deliveries-table').innerHTML = '';
+    status.textContent = `Could not load Kitchen deliveries. ${error.message}`;
+  }
+}
 let eodLoad = 0;
 let eodPreview = null;
 let eodAttempt = null;
@@ -1307,6 +1322,10 @@ function useStation(user, initial = false) {
   $('#dish-status-message').textContent = '';
   $('#display-batch').innerHTML = '<option value="">Choose a cooked batch</option>';
   $('#display-form').hidden = !['WAITER', 'MANAGER', 'OWNER'].includes(user.role);
+  const deliveryTab = $('[data-task="delivery"]');
+  const batchTab = $('[data-task="batch"]'), serviceTab = $('[data-task="service"]');
+  if (user.role === 'KITCHEN') serviceTab.after(deliveryTab);
+  else batchTab.before(deliveryTab);
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
@@ -1634,6 +1653,7 @@ $('#people-list').addEventListener('click', async event => {
   }
 });
 $('#retry-start').addEventListener('click', start);
+$('#refresh-kitchen-deliveries').addEventListener('click', () => { if (!state.busy && state.user.role === 'ACCOUNTANT') loadKitchenDeliveries(); });
 $('#add-request-item').addEventListener('click', () => {
   if (state.busy || store.get(key('pending', 'request'))) return;
   $('#request-catalog').open = true;

@@ -23,6 +23,7 @@
     <nav class="tabs" aria-label="Station tasks">
       <button data-task="request">Request stock</button>
       <button data-task="delivery">Receive delivery</button>
+      <button data-task="deliveryView">Received deliveries</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
       <button data-task="override" hidden>Overide</button>
@@ -139,6 +140,13 @@
           <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save delivery</button></div>
         </form>
+      </section>
+      <section class="view" data-panel="deliveryView">
+        <article class="card">
+          <div class="section-heading"><div><h3>Kitchen received deliveries</h3><p class="muted">Read only. This table shows deliveries recorded by Kitchen, including accepted and rejected quantities.</p></div><button type="button" id="refresh-kitchen-deliveries" class="secondary">Refresh deliveries</button></div>
+          <p id="kitchen-deliveries-status" class="muted" role="status" aria-live="polite"></p>
+          <div id="kitchen-deliveries-table" class="table-card"></div>
+        </article>
       </section>
       <section class="view" data-panel="batch">
         <form id="batch-form" class="card entry-form">

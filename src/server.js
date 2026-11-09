@@ -847,8 +847,24 @@ async function route(req, res) {
       await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
     }
+    if (req.method === "GET" && pathname === "/api/deliveries") {
+      const user = await requireUser(req, res, ["ACCOUNTANT"]);
+      if (!user) return;
+      const deliveries = await db.prepare(`
+        SELECT d.reference, d.supplier_name, d.status, d.created_at,
+          receiver.name AS received_by_name, item.name AS item_name,
+          di.ordered_kilos, di.accepted_kilos, di.rejected_kilos, di.condition
+        FROM deliveries d
+        JOIN users receiver ON receiver.id = d.received_by AND receiver.role = 'KITCHEN'
+        JOIN delivery_items di ON di.delivery_id = d.id
+        JOIN stock_items item ON item.id = di.stock_item_id
+        WHERE d.status IN ('RECEIVED', 'REVERSED')
+        ORDER BY d.created_at DESC, d.id DESC, item.name
+      `).all();
+      return await json(res, 200, { deliveries });
+    }
     if (req.method === "POST" && pathname === "/api/deliveries") {
-      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one food item is required." });
