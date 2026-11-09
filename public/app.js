@@ -192,7 +192,8 @@ function restoreForm(task) {
     const field = document.getElementById(fieldId);
     if (field && form.contains(field)) field.value = value;
   }
-  const radio = $$('input[name="event-kind"]', form).find((field) => field.value === draft.eventKind);
+  const savedKind = draft.eventKind === 'LEFTOVER' ? 'REFILL' : draft.eventKind;
+  const radio = $$('input[name="event-kind"]', form).find((field) => field.value === savedKind);
   if (radio) radio.checked = true;
   $$('details', form).forEach((details) => { details.open = $$('input', details).some((field) => field.value); });
   formError(form, '');
@@ -423,11 +424,7 @@ function updateSummary(task) {
     return;
   }
   if (task === 'service') {
-    const leftover = $('input[name="event-kind"]:checked').value === 'LEFTOVER';
-    $('#leftover-fields').hidden = !leftover;
-    const discard = leftover && $('#service-decision').value === 'DISCARD';
-    $('#reason-field').hidden = !discard;
-    $('#service-reason').required = discard;
+    $('#service-kilos').setAttribute('aria-label', $('input[name="event-kind"]:checked').value === 'FREEZER_OUT' ? 'Freezer out quantity in kilograms' : 'Kitchen out quantity in kilograms');
   }
   let text = '';
   const item = (selector) => (selector === '#service-item' || selector === '#batch-dish' ? state.bootstrap.dishes || [] : state.bootstrap.items).find((entry) => entry.id === Number($(selector).value))?.name || '';
@@ -515,8 +512,7 @@ function payload(task) {
     return { path: '/api/batches', body: { stockItemId: stock.id, dishId: dish.id, rawKilos, cookedKilos, freezerKilos, service } };
   }
   const kind = $('input[name="event-kind"]:checked').value;
-  const decision = kind === 'LEFTOVER' ? $('#service-decision').value : '';
-  return { path: '/api/service-logs', body: { kind, stockItemId: Number($('#service-item').value), kilos: Number($('#service-kilos').value), service, decision, reason: decision === 'DISCARD' ? $('#service-reason').value.trim() : '' } };
+  return { path: '/api/service-logs', body: { kind, stockItemId: Number($('#service-item').value), kilos: Number($('#service-kilos').value), service } };
 }
 async function refreshStock() {
   const { items, dishes } = await api('/api/inventory');
@@ -556,7 +552,11 @@ async function submitEntry(event, task) {
     form.reset();
     // Keep context for rapid repeated entries; quantities and notes must be entered again.
     $$('.item-select, .dish-select', form).forEach((field) => { field.value = previous[field.id]; });
-    if (task === 'service') $$('input[name="event-kind"]', form).find((field) => field.value === previous.eventKind).checked = true;
+    if (task === 'service') {
+      const savedKind = previous.eventKind === 'LEFTOVER' ? 'REFILL' : previous.eventKind;
+      const radio = $$('input[name="event-kind"]', form).find((field) => field.value === savedKind);
+      if (radio) radio.checked = true;
+    }
     if (task === 'delivery') { renderDeliveryRows(); $('#supplier-name').value = previous['supplier-name']; }
     if (task === 'request') renderRequestRows();
     saveDraft(form, task);
