@@ -239,6 +239,36 @@ function renderStockOverview() {
   }).join('');
 }
 let managedInventory = [];
+const inventorySort = { key: 'order', direction: 1 };
+function sortedInventory() {
+  const value = item => {
+    if (inventorySort.key === 'bucket') return item.itemType === 'DISH' ? 'Prepared dish' : item.category;
+    if (inventorySort.key === 'display') return item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden';
+    if (['onHand', 'usualPrice'].includes(inventorySort.key)) return item.itemType === 'DISH' ? null : Number(item[inventorySort.key] || 0);
+    if (inventorySort.key === 'order') return managedInventory.indexOf(item);
+    return item.name;
+  };
+  return [...managedInventory].sort((a, b) => {
+    const left = value(a), right = value(b);
+    if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
+    return (typeof left === 'number' ? left - right : String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' })) * inventorySort.direction;
+  });
+}
+function inventorySortHeader() {
+  return '<th scope="col">Order</th>' + [['name', 'Item'], ['bucket', 'Bucket'], ['onHand', 'Stock on hand'], ['usualPrice', 'Usual unit price'], ['display', 'Display']].map(([key, label]) => `<th scope="col" aria-sort="none"><button type="button" class="inventory-sort" data-inventory-sort="${key}">${label} <span aria-hidden="true">↕</span></button></th>`).join('') + '<th scope="col">Actions</th>';
+}
+function applyInventorySort() {
+  const body = $('#inventory-management-list tbody');
+  if (!body) return;
+  const rows = new Map($$('[data-inventory-row]', body).map(row => [Number(row.dataset.inventoryRow), row]));
+  sortedInventory().forEach(item => { if (rows.has(item.id)) body.append(rows.get(item.id)); });
+  $$('[data-inventory-sort]').forEach(button => {
+    const active = button.dataset.inventorySort === inventorySort.key;
+    button.closest('th').setAttribute('aria-sort', active ? (inventorySort.direction === 1 ? 'ascending' : 'descending') : 'none');
+    $('span', button).textContent = active ? (inventorySort.direction === 1 ? '↑' : '↓') : '↕';
+  });
+  $$('.inventory-drag').forEach(button => { button.hidden = inventorySort.key !== 'order' || inventorySort.direction !== 1; });
+}
 let inventoryManagementAvailable = false;
 function updateInventoryFields() {
   const form = $('#inventory-item-form');
@@ -292,11 +322,14 @@ async function loadInventoryManager() {
   const descriptions = { edit: 'Load this item into the form below to change its name or details.', hide: 'Hide this item from the stock overview. It stays available for operations.', show: 'Show this item in the stock overview again.', remove: 'Remove this item from active lists while keeping its history. You can restore it later.', restore: 'Return this removed item to active inventory.' };
   const button = (item, action, label, content = label) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" title="${escapeHTML(descriptions[action])}" aria-label="${escapeHTML(label + ' ' + item.name)}">${content}</button>`;
   const eye = visible => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${visible ? '' : '<path d="m3 3 18 18"/>'}</svg>`;
-  $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr><th>Order</th><th>Item</th><th>Bucket</th><th>Display</th><th>Actions</th></tr></thead><tbody>' + items.map(item => {
+  $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr>' + inventorySortHeader() + '</tr></thead><tbody>' + items.map(item => {
     const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show', eye(item.visible)) + button(item, 'remove', 'Remove');
     const handle = item.removed ? '' : `<button type="button" class="inventory-drag secondary" data-inventory-drag="${item.id}" aria-label="Reorder ${escapeHTML(item.name)}. Drag or use Up and Down arrow keys." title="Drag up or down to reorder within this bucket. You can also focus this grip and use the Up/Down arrow keys.">⠿</button>`;
-    return `<tr data-inventory-row="${item.id}"><td>${handle}</td><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.itemType === 'DISH' ? 'Prepared dish' : item.category)}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
-  }).join('') + '</tbody></table>' : '<p class="muted">Add your first inventory item above.</p>';
+    const stock = item.itemType === 'DISH' ? '<span class="muted">Not stock tracked</span>' : inventoryQuantity(item.onHand, item.unit);
+    const price = item.itemType === 'DISH' ? '<span class="muted">Not applicable</span>' : `${requestMoney(item.usualPrice)} / ${escapeHTML(item.unit || 'kg')}`;
+    return `<tr data-inventory-row="${item.id}"><td>${handle}</td><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.itemType === 'DISH' ? 'Prepared dish' : item.category)}</td><td class="inventory-value">${stock}</td><td class="inventory-value">${price}</td><td>${item.removed ? 'Removed' : item.visible ? 'Shown' : 'Hidden'}</td><td class="inventory-actions">${actions}</td></tr>`;
+  }).join('') + '</tbody></table>' : '<p class="muted">Add your first inventory item below.</p>';
+  applyInventorySort();
   lockInventoryManager();
 }
 async function saveInventoryChange(body) {
@@ -1527,7 +1560,20 @@ $('#inventory-management-list').addEventListener('keydown', async event => {
     $(`[data-inventory-drag="${item.id}"]`)?.focus();
   }
 });
+$('#inventory-reset-sort').addEventListener('click', () => {
+  inventorySort.key = 'order';
+  inventorySort.direction = 1;
+  applyInventorySort();
+});
 $('#inventory-management-list').addEventListener('click', async event => {
+  const sortButton = event.target.closest('[data-inventory-sort]');
+  if (sortButton && !sortButton.disabled) {
+    const key = sortButton.dataset.inventorySort;
+    inventorySort.direction = inventorySort.key === key ? -inventorySort.direction : 1;
+    inventorySort.key = key;
+    applyInventorySort();
+    return;
+  }
   const button = event.target.closest('[data-inventory-action]');
   if (!button || button.disabled || state.busy || !oversightRoles.includes(state.user.role)) return;
   const item = managedInventory.find(item => item.id === Number(button.dataset.inventoryId));
