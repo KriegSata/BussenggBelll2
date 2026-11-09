@@ -845,7 +845,7 @@ async function route(req, res) {
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
     }
     if (req.method === "POST" && pathname === "/api/deliveries") {
-      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one food item is required." });

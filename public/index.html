@@ -22,9 +22,9 @@
   <main class="app-shell" id="workspace" tabindex="-1">
     <nav class="tabs" aria-label="Station tasks">
       <button data-task="request">Request stock</button>
-      <button data-task="delivery">Receive delivery</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
+      <button data-task="delivery">Receive delivery</button>
       <button data-task="override" hidden>Overide</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
@@ -164,7 +164,7 @@
         </form>
         <form id="service-form" class="card entry-form">
           <fieldset><legend>What happened?</legend><div class="event-options">
-            <label><input type="radio" name="event-kind" value="REFILL" checked><span>Refill</span></label>
+            <label><input type="radio" name="event-kind" value="REFILL" checked><span>Kitchen Out</span></label>
             <label><input type="radio" name="event-kind" value="FREEZER_OUT"><span>Freezer out</span></label>
             <label><input type="radio" name="event-kind" value="LEFTOVER"><span>Leftover</span></label>
           </div></fieldset>
