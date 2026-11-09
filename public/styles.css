@@ -1142,3 +1142,5 @@ dialog p {
   #person-form>.form-actions { grid-row:4 }
   .people-role-card small { font-size:.8rem }
 }
+
+.override-picker > h2 { margin-bottom:20px }

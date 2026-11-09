@@ -25,7 +25,7 @@
       <button data-task="delivery">Receive delivery</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
-      <button data-task="override" hidden>Overide</button>
+      <button data-task="override" hidden>Override</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
       <button data-task="dishes" hidden>Dish status</button>
@@ -39,20 +39,18 @@
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
     <aside id="sync-status" class="card" hidden aria-label="Offline uploads"><p id="sync-message" role="status" aria-live="polite"></p><p class="muted">Cached entries stay on this device. Keep the app open or reopen it to upload after reconnecting.</p><button id="retry-sync" type="button" class="secondary">Retry upload</button></aside>
     <div id="workspace-content" hidden>
-      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2><span id="people-message" role="status" aria-live="polite" hidden></span></div><div><button id="return-to-override" class="secondary hidden">Return to Overide choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="reports" id="refresh-reports" class="secondary" hidden>Refresh reports</button><button data-page-action="reports" id="print-reports" class="secondary" hidden>Print reports</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button data-page-action="payments" type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button><button data-page-action="payments" type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter" hidden>Filter payments</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
+      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2><span id="people-message" role="status" aria-live="polite" hidden></span></div><div><button id="return-to-override" class="secondary hidden">Return to Override choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="reports" id="refresh-reports" class="secondary" hidden>Refresh reports</button><button data-page-action="reports" id="print-reports" class="secondary" hidden>Print reports</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button data-page-action="payments" type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button><button data-page-action="payments" type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter" hidden>Filter payments</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
       <section class="view" data-panel="override">
         <div class="card override-picker">
           <h2>What do you want to override?</h2>
           
-          <label>Override area
-            <select id="override-task">
+            <select id="override-task" aria-label="Override area">
               <option value="" selected disabled>Choose an area</option>
               <option value="request">Request stock</option>
               <option value="delivery">Receive delivery</option>
               <option value="batch">Log cooking</option>
               <option value="service">Log service</option>
             </select>
-          </label>
         </div>
       </section>
       <section class="view" data-panel="approvals">
