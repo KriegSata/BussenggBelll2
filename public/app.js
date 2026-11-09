@@ -562,7 +562,10 @@ async function submitEntry(event, task) {
     if (task === 'request') renderRequestRows();
     saveDraft(form, task);
     updateSummary(task);
-    feedback(`Saved: ${pending.summary}`, false, undo);
+    const handoffSummary = result.handoff
+      ? ` Kitchen released ${result.handoff.releasedKilos} kg; Waiter received ${result.handoff.receivedKilos} kg; discrepancy ${result.handoff.discrepancyKilos} kg.`
+      : '';
+    feedback(`Saved: ${pending.summary}.${handoffSummary}`, false, undo);
     const focusTarget = $('input[type=number]', form);
     lockForm(task, false);
     focusTarget?.focus();

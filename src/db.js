@@ -103,6 +103,12 @@ CREATE TABLE IF NOT EXISTS bookings (id SERIAL PRIMARY KEY, reference TEXT NOT N
 CREATE TABLE IF NOT EXISTS custody_receipts (id SERIAL PRIMARY KEY, receipt_number TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_reference TEXT NOT NULL, action TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES users(id), actor_role TEXT NOT NULL, station TEXT NOT NULL, device_id TEXT NOT NULL, items_json TEXT NOT NULL DEFAULT '[]', kilos DOUBLE PRECISION NOT NULL DEFAULT 0, condition TEXT, photo_path TEXT, correction_of INTEGER REFERENCES custody_receipts(id), created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS reversals (receipt_id INTEGER PRIMARY KEY REFERENCES custody_receipts(id), created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS reversible_entries (receipt_id INTEGER PRIMARY KEY REFERENCES custody_receipts(id), source_type TEXT NOT NULL, source_reference TEXT NOT NULL, UNIQUE (source_type, source_reference));
+CREATE TABLE IF NOT EXISTS kitchen_handoff_reconciliations (
+  id SERIAL PRIMARY KEY, report_date DATE NOT NULL, service TEXT, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  released_kilos DOUBLE PRECISION NOT NULL, received_kilos DOUBLE PRECISION NOT NULL,
+  discrepancy_kilos DOUBLE PRECISION NOT NULL, trigger_receipt_id INTEGER NOT NULL REFERENCES custody_receipts(id),
+  created_at TIMESTAMPTZ NOT NULL
+);
 CREATE TABLE IF NOT EXISTS alerts (id SERIAL PRIMARY KEY, type TEXT NOT NULL, message TEXT NOT NULL, target_role TEXT NOT NULL, source_reference TEXT, status TEXT NOT NULL DEFAULT 'OPEN', created_at TIMESTAMPTZ NOT NULL, acknowledged_by TEXT REFERENCES users(id), acknowledged_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS audit_log (id SERIAL PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS eod_reports (
