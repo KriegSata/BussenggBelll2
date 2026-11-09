@@ -449,6 +449,7 @@ async function setTask(task, focus = true) {
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
   $('#task-title').textContent = titles[task];
+  $('#people-message').hidden = task !== 'people';
   $('#refresh-stock').hidden = task !== 'overview';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
@@ -1322,7 +1323,7 @@ function useStation(user, initial = false) {
   const lastUndo = store.get(`last-undo:${user.id}`);
   if (lastUndo) feedback('Your last saved entry can be undone or reviewed in Recent activity.', false, lastUndo);
   const last = store.get(`task:${user.id}`);
-  const startingTask = ['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : (allowed.includes(last) ? last : tasks[user.role][0]);
+  const startingTask = allowed.includes(last) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
   $('#eod-date').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   $('#eod-service').value = store.get('eod-service', 'ALL');
   resetEodPreview();
@@ -1522,16 +1523,25 @@ $('#refresh-stock').addEventListener('click', async () => {
   finally { button.disabled = false; }
 });
 const personRoleNames = { OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', KITCHEN: 'Kitchen', WAITER: 'Waiter' };
+const personRoleDescriptions = {
+  OWNER: 'Full access to operations, backups and people.',
+  MANAGER: 'Inventory, approvals, reports and staff accounts.',
+  ACCOUNTANT: 'Deliveries, payments and end-of-day reports.',
+  KITCHEN: 'Cooking, service logs, stock and end-of-day reports.',
+  WAITER: 'Dish displays, service logs and end-of-day reports.'
+};
 let peopleRecords = [];
 let peopleAvailable = false;
 let peopleAttempt = null;
 function resetPersonForm() {
   $('#person-form').reset();
   $('#person-form').elements.namedItem('id').value = '';
-  $('#person-user-id').value = '';
+  $$('#person-role input').forEach(input => { input.checked = false; });
   $('#person-password').required = true;
+  $('#person-password').type = 'password';
+  $('#person-toggle-password').textContent = 'Show';
+  $('#person-toggle-password').setAttribute('aria-pressed', 'false');
   $('#person-password-label').textContent = 'Password';
-  $('#person-form-title').textContent = 'Add person';
   $('#person-save').textContent = 'Add person';
   $('#person-save').formNoValidate = false;
   $('#person-error').hidden = true;
@@ -1550,12 +1560,12 @@ async function loadPeople() {
     const { people, roles } = await api('/api/people');
     if (state.user.id !== actorId) return;
     peopleRecords = people;
-    const role = $('#person-role').value;
-    $('#person-role').innerHTML = '<option value="">Choose a role</option>' + roles.map(value => `<option value="${value}">${personRoleNames[value]}</option>`).join('');
-    if (roles.includes(role)) $('#person-role').value = role;
-    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button><button type="button" class="text-button" data-person-delete="${person.id}" aria-label="Delete ${escapeHTML(person.fullName)}">Delete</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No people added yet.</p>';
+    $('#people-count').textContent = people.length;
+    const role = $('#person-role input:checked')?.value;
+    $('#person-role').innerHTML = roles.map(value => `<label class="people-role-card"><input type="radio" name="role" value="${escapeHTML(value)}" required ${value === role ? 'checked' : ''} aria-describedby="person-role-${value.toLowerCase()}-description"><span><strong>${personRoleNames[value]}</strong><small id="person-role-${value.toLowerCase()}-description">${personRoleDescriptions[value]}</small></span></label>`).join('');
+    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button><button type="button" class="text-button" data-person-delete="${person.id}" aria-label="Delete ${escapeHTML(person.fullName)}">Delete</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
     peopleAvailable = true;
-    $('#people-message').textContent = `${people.length} ${people.length === 1 ? 'person' : 'people'}`;
+    $('#people-message').textContent = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} added` : 'No one added yet';
   } catch (error) {
     if (state.user.id !== actorId) return;
     $('#people-message').textContent = `Could not load people. ${error.message}`;
@@ -1601,6 +1611,12 @@ $('#person-form').addEventListener('submit', event => {
   const data = Object.fromEntries(new FormData(event.currentTarget));
   savePerson({ action: data.id ? 'edit' : 'add', ...data });
 });
+$('#person-toggle-password').addEventListener('click', () => {
+  const visible = $('#person-password').type === 'password';
+  $('#person-password').type = visible ? 'text' : 'password';
+  $('#person-toggle-password').textContent = visible ? 'Hide' : 'Show';
+  $('#person-toggle-password').setAttribute('aria-pressed', String(visible));
+});
 $('#person-cancel').addEventListener('click', () => { if (!state.busy && !peopleAttempt) resetPersonForm(); });
 $('#refresh-people').addEventListener('click', () => { if (!state.busy) loadPeople(); });
 $('#people-list').addEventListener('click', async event => {
@@ -1613,11 +1629,12 @@ $('#people-list').addEventListener('click', async event => {
   if (edit) {
     const form = $('#person-form');
     for (const field of ['id', 'fullName', 'username', 'role']) form.elements.namedItem(field).value = person[field];
-    $('#person-user-id').value = person.userId;
     $('#person-password').value = '';
+    $('#person-password').type = 'password';
+    $('#person-toggle-password').textContent = 'Show';
+    $('#person-toggle-password').setAttribute('aria-pressed', 'false');
     $('#person-password').required = false;
     $('#person-password-label').textContent = 'New password (optional)';
-    $('#person-form-title').textContent = 'Edit person';
     $('#person-save').textContent = 'Save changes';
     $('#person-error').hidden = true;
     form.elements.namedItem('fullName').focus();
