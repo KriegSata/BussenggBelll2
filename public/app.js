@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -438,7 +438,7 @@ function updateSummary(task) {
 }
 async function setTask(task, focus = true) {
   if (state.busy) return;
-  if (['request', 'dishes', 'inventory', 'reports'].includes(task) && !oversightRoles.includes(state.user.role)) return;
+  if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   if (state.task === 'eod' || task === 'eod') resetEodPreview();
   state.task = task;
   store.set(`task:${state.user.id}`, task);
@@ -470,6 +470,7 @@ async function setTask(task, focus = true) {
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') await loadReports();
     if (task === 'backup') await loadBackups();
+    if (task === 'people') await loadPeople();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -1281,6 +1282,12 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  resetPersonForm();
+  peopleRecords = [];
+  peopleAvailable = false;
+  peopleAttempt = null;
+  $('#people-list').innerHTML = '';
+  $('#people-message').textContent = '';
   setPaymentFormOpen(false);
   $('#toggle-payment-form').hidden = user.role !== 'ACCOUNTANT';
   cookedBatches = [];
@@ -1293,7 +1300,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
+  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
@@ -1511,6 +1518,103 @@ $('#refresh-stock').addEventListener('click', async () => {
   try { await refreshStock(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
   catch (error) { feedback(error.message, true); }
   finally { button.disabled = false; }
+});
+const personRoleNames = { OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', KITCHEN: 'Kitchen', WAITER: 'Waiter' };
+let peopleRecords = [];
+let peopleAvailable = false;
+let peopleAttempt = null;
+function resetPersonForm() {
+  $('#person-form').reset();
+  $('#person-form').elements.namedItem('id').value = '';
+  $('#person-form-title').textContent = 'Add person';
+  $('#person-save').textContent = 'Add person';
+  $('#person-save').formNoValidate = false;
+  $('#person-error').hidden = true;
+}
+function lockPeople(saving) {
+  $$('#person-form input, #person-form select, #person-form button, #people-list button, #refresh-people').forEach(control => { control.disabled = saving || !peopleAvailable || Boolean(peopleAttempt && !['person-save', 'refresh-people'].includes(control.id)); });
+}
+async function loadPeople() {
+  if (!oversightRoles.includes(state.user.role)) return;
+  const actorId = state.user.id;
+  peopleAvailable = false;
+  $('#people-list').innerHTML = '';
+  lockPeople(true);
+  $('#people-message').textContent = 'Loading people…';
+  try {
+    const { people, roles } = await api('/api/people');
+    if (state.user.id !== actorId) return;
+    peopleRecords = people;
+    const role = $('#person-role').value;
+    $('#person-role').innerHTML = '<option value="">Choose a role</option>' + roles.map(value => `<option value="${value}">${personRoleNames[value]}</option>`).join('');
+    if (roles.includes(role)) $('#person-role').value = role;
+    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button><button type="button" class="text-button" data-person-delete="${person.id}" aria-label="Delete ${escapeHTML(person.fullName)}">Delete</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No people added yet.</p>';
+    peopleAvailable = true;
+    $('#people-message').textContent = `${people.length} ${people.length === 1 ? 'person' : 'people'}`;
+  } catch (error) {
+    if (state.user.id !== actorId) return;
+    $('#people-message').textContent = `Could not load people. ${error.message}`;
+  } finally {
+    if (state.user.id === actorId) { lockPeople(false); $('#refresh-people').disabled = false; }
+  }
+}
+async function savePerson(body) {
+  if (state.busy || !peopleAvailable || !oversightRoles.includes(state.user.role)) return;
+  if (peopleAttempt && JSON.stringify(peopleAttempt.body) !== JSON.stringify(body)) {
+    $('#person-error').textContent = 'Retry the previous change with its original values before making another change.';
+    $('#person-error').hidden = false;
+    return;
+  }
+  peopleAttempt ||= { key: id(), body };
+  state.busy = true;
+  $('#station-select').disabled = true;
+  lockPeople(true);
+  $('#person-error').hidden = true;
+  let saved = false;
+  try {
+    await api('/api/people', { method: 'POST', headers: { 'idempotency-key': peopleAttempt.key }, body: JSON.stringify(peopleAttempt.body) });
+    peopleAttempt = null;
+    saved = true;
+    resetPersonForm();
+    await loadPeople();
+    $('#people-message').textContent = peopleAvailable ? (body.action === 'delete' ? 'Person deleted.' : 'Person saved.') : 'Change saved. Refresh people to load the list.';
+  } catch (error) {
+    if (!error.uncertain) peopleAttempt = null;
+    $('#person-error').textContent = error.uncertain ? 'Connection interrupted. Retry the same change to confirm it safely.' : error.message;
+    $('#person-error').hidden = false;
+  } finally {
+    state.busy = false;
+    $('#station-select').disabled = false;
+    lockPeople(false);
+    $('#person-save').textContent = peopleAttempt?.body.action === 'delete' ? 'Retry delete' : peopleAttempt ? 'Retry save' : saved || !$('#person-form').elements.namedItem('id').value ? 'Add person' : 'Save changes';
+    $('#person-save').formNoValidate = Boolean(peopleAttempt);
+  }
+}
+$('#person-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (peopleAttempt) { savePerson(peopleAttempt.body); return; }
+  const data = Object.fromEntries(new FormData(event.currentTarget));
+  savePerson({ action: data.id ? 'edit' : 'add', ...data });
+});
+$('#person-cancel').addEventListener('click', () => { if (!state.busy && !peopleAttempt) resetPersonForm(); });
+$('#refresh-people').addEventListener('click', () => { if (!state.busy) loadPeople(); });
+$('#people-list').addEventListener('click', async event => {
+  if (state.busy || peopleAttempt) return;
+  const edit = event.target.closest('[data-person-edit]');
+  const remove = event.target.closest('[data-person-delete]');
+  if (!edit && !remove) return;
+  const person = peopleRecords.find(person => person.id === Number(edit?.dataset.personEdit || remove?.dataset.personDelete));
+  if (!person?.canManage) return;
+  if (edit) {
+    const form = $('#person-form');
+    for (const field of ['id', 'fullName', 'username', 'role']) form.elements.namedItem(field).value = person[field];
+    $('#person-form-title').textContent = 'Edit person';
+    $('#person-save').textContent = 'Save changes';
+    $('#person-error').hidden = true;
+    form.elements.namedItem('fullName').focus();
+  } else if (await confirmAction(`Delete ${person.fullName} (${person.username})?`, 'Delete person')) {
+    savePerson({ action: 'delete', id: person.id });
+  }
 });
 $('#retry-start').addEventListener('click', start);
 $('#add-request-item').addEventListener('click', () => {

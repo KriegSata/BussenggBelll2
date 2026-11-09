@@ -8,6 +8,7 @@ const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/ba
 const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inventory");
 
 const { listInventory, changeInventory } = require("./inventory-management");
+const { listPeople, changePerson } = require('./people');
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
@@ -235,6 +236,20 @@ async function route(req, res) {
         }
         await db.exec("BEGIN");
         res.submission = { key, fingerprint };
+      }
+    }
+    if (pathname === '/api/people' && ['GET', 'POST'].includes(req.method)) {
+      const actor = await requireUser(req, res, ['OWNER', 'MANAGER']);
+      if (!actor) return;
+      if (req.method === 'GET') return await json(res, 200, await listPeople(db, actor));
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        const result = await changePerson(db, actor, req.parsedBody, audit, now);
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, req.parsedBody.action === 'add' ? 201 : 200, result);
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        return await json(res, error.status || 400, { error: error.message });
       }
     }
     const undo = pathname.match(/^\/api\/custody\/(\d+)\/undo$/);
