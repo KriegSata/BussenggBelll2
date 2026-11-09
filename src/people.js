@@ -14,7 +14,7 @@ async function listPeople(db, actor) {
   return { people: people.map(person => ({ ...person, canManage: canManage(actor, person.role) })), roles: actor.role === 'OWNER' ? roles : staffRoles };
 }
 async function listActivityPeople(db) {
-  return db.prepare('SELECT user_id AS id, full_name AS name FROM people_accounts ORDER BY lower(full_name), id').all();
+  return db.prepare('SELECT user_id AS id, full_name AS name, role FROM people_accounts ORDER BY lower(full_name), id').all();
 }
 async function changePerson(db, actor, body, audit, now) {
   if (!['OWNER', 'MANAGER'].includes(actor.role)) throw fail('People management is available to Owner and Manager only.', 403);

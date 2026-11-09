@@ -848,10 +848,18 @@ $('#payments-previous').addEventListener('click', () => { if (!state.busy && pay
 $('#payments-next').addEventListener('click', () => { if (!state.busy) loadPayments(paymentPage + 1).catch(error => feedback(error.message, true)); });
 function populateActivityFilters() {
   const receipts = state.activityReceipts;
-  const person = $('#activity-person').value;
-  const personReceipts = person ? receipts.filter(receipt => receipt.actor_id === person) : receipts;
-  const people = new Map([...(state.bootstrap?.users || []), ...(state.activityPeople || [])].map(user => [user.id, user.name]));
-  receipts.forEach(receipt => { if (!people.has(receipt.actor_id)) people.set(receipt.actor_id, receipt.actor_name || receipt.actor_id); });
+  const hideManagement = state.user?.role === 'ACCOUNTANT';
+  const eligibleRole = role => !hideManagement || !['OWNER', 'MANAGER'].includes(role);
+  let person = $('#activity-person').value;
+  if (hideManagement && person && receipts.some(receipt => receipt.actor_id === person && !eligibleRole(receipt.actor_role_name || receipt.actor_role))) {
+    $('#activity-person').value = '';
+    $('#activity-user-id').value = '';
+    person = '';
+  }
+  const personReceipts = receipts.filter(receipt => eligibleRole(receipt.actor_role_name || receipt.actor_role) && (!person || receipt.actor_id === person));
+  const activityUsers = [...(state.bootstrap?.users || []), ...(state.activityPeople || [])].filter(user => eligibleRole(user.role));
+  const people = new Map(activityUsers.map(user => [user.id, user.name]));
+  receipts.forEach(receipt => { if (eligibleRole(receipt.actor_role_name || receipt.actor_role) && !people.has(receipt.actor_id)) people.set(receipt.actor_id, receipt.actor_name || receipt.actor_id); });
   const readable = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
   for (const [selector, all, options] of [
     ['#activity-person', 'All people', [...people]],
@@ -861,7 +869,7 @@ function populateActivityFilters() {
     const select = $(selector), previous = selector === '#activity-user-id' ? person : select.value;
     select.innerHTML = `<option value="">${all}</option>` + options.sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => `<option value="${escapeHTML(value)}">${escapeHTML(label)}</option>`).join('');
     const available = options.some(([value]) => value === previous);
-    const keepMissing = !person || selector !== '#activity-action';
+    const keepMissing = !hideManagement && (!person || selector !== '#activity-action');
     // Keep missing selections only when they are not constrained to a person's history.
     if (previous && !available && keepMissing) select.innerHTML += `<option value="${escapeHTML(previous)}">${escapeHTML(readable(previous))}</option>`;
     select.value = available || keepMissing ? previous : '';
