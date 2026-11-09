@@ -1292,6 +1292,7 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  $('input[name="event-kind"][value="REFILL"]').nextElementSibling.textContent = user.role === 'WAITER' ? 'Received from Kitchen' : 'Kitchen Out';
   state.activityPeople = [];
   resetPersonForm();
   peopleRecords = [];
