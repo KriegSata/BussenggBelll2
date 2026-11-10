@@ -73,7 +73,7 @@ test('timestamp advances only after a successful refresh and survives loading an
   await ui.context.loadReports();
   const first = ui.node('#reports-status').textContent;
   assert.match(first, /Nov 9, 2026/);
-  assert.match(first, /12:00:00/);
+  assert.match(first, /12:00:00 PM/);
   now += 120000;
   ui.context.updateReportTimestamp();
   assert.equal(ui.node('#reports-status').textContent, first);
@@ -86,7 +86,7 @@ test('timestamp advances only after a successful refresh and survives loading an
   release();
   await loading;
   const latest = ui.node('#reports-status').textContent;
-  assert.match(latest, /12:02:00/);
+  assert.match(latest, /12:02:00 PM/);
   now += 120000;
   ui.context.api = async () => { throw new Error('offline'); };
   await assert.rejects(ui.context.loadReports(true), /offline/);
@@ -105,6 +105,34 @@ test('a previous station report response cannot replace the current station view
   release();
   await loading;
   assert.equal(ui.node('#reports-results').hidden, true);
+});
+
+test('browser reload reuses the successful report and timestamp until 20 seconds have elapsed', async () => {
+  const storage = new Map();
+  let now = Date.parse('2026-11-09T04:00:00Z');
+  const openPage = () => {
+    const ui = harness();
+    ui.context.Date = class extends Date { static now() { return now; } };
+    ui.context.sessionStorage = { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
+    return ui;
+  };
+  const first = openPage();
+  await first.context.loadReports();
+  const timestamp = first.node('#reports-status').textContent;
+  assert.equal(first.calls.length, 8);
+  now += 1000;
+  const reloaded = openPage();
+  await reloaded.context.loadReports();
+  assert.equal(reloaded.calls.length, 0);
+  assert.equal(reloaded.node('#reports-status').textContent, timestamp);
+  assert.equal(reloaded.node('#reports-results').hidden, false);
+  now += 19000;
+  await reloaded.context.loadReports(true);
+  assert.equal(reloaded.calls.length, 8);
+  assert.match(reloaded.node('#reports-status').textContent, /12:00:20 PM/);
+  reloaded.node('#reports-period').value = 'monthly';
+  await reloaded.context.loadReports();
+  assert.equal(reloaded.calls.length, 16);
 });
 
 test('backup list offers download to managers and restore only to owners', async () => {

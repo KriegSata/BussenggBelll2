@@ -1291,12 +1291,28 @@ async function loadReports(background = false) {
   $('#reports-retry').hidden = true;
   let query;
   let results;
-  try { query = reportQuery(); results = await Promise.all([
+  let updatedAt;
+  let cacheKey;
+  try {
+    query = reportQuery();
+    cacheKey = `tong:reports:v1:${userId}:${query}`;
+    let cached;
+    try { cached = JSON.parse(sessionStorage.getItem(cacheKey)); } catch { /* Storage may be unavailable. */ }
+    const age = Date.now() - Number(cached?.updatedAt);
+    if (cached && age >= 0 && age < 20000 && Array.isArray(cached.results) && cached.results.length === 8) {
+      results = cached.results;
+      updatedAt = cached.updatedAt;
+      reportLastAttemptAt = updatedAt;
+    } else {
+      results = await Promise.all([
     api(`/api/reports/waste${query}`), api(`/api/reports/inventory-turnover${query}`),
     api('/api/reports/supplier-performance'), api(`/api/reports/cost-tracking${query}`),
     api(`/api/reports/fulfillment-times${query}`), api(`/api/reports/service-cost${query}`),
     api('/api/reports/forecast?days=30'), api(`/api/reports/summary${query}`)
-  ]); } catch (error) {
+      ]);
+      updatedAt = Date.now();
+    }
+  } catch (error) {
     if (load === reportLoad && state.user.id === userId) {
       reportRefreshing = false;
       $('#reports-results').hidden = true;
@@ -1344,7 +1360,8 @@ async function loadReports(background = false) {
   const serviceCostTable = $('#service-cost-table'); if (serviceCostTable) serviceCostTable.innerHTML = reportTable(serviceCost.services, [['Service', 'service'], ['Batches', 'batches'], ['Raw input', 'raw_kilos', kg], ['Cooked output', 'cooked_kilos', kg], ['Yield', 'average_yield'], ['Estimated cost', 'estimated_food_cost', (value) => Number(value || 0).toFixed(2)]]);
   const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
   $('#forecast-summary').textContent = `${kg(forecast.forecast.reduce((sum, row) => sum + Number(row.forecast_next_2_weeks || 0), 0))} next 2 weeks · Based on 30 days`;
-  reportUpdatedAt = Date.now();
+  reportUpdatedAt = updatedAt;
+  try { sessionStorage.setItem(cacheKey, JSON.stringify({ updatedAt, results })); } catch { /* Reports still work without storage. */ }
   reportRefreshing = false;
   updateReportTimestamp();
   $('#reports-results').hidden = false;
