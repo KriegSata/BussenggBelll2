@@ -25,7 +25,7 @@ function harness(role = 'OWNER') {
   const nodes = new Map();
   const calls = [];
   const node = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { value: 'weekly', hidden: false, disabled: false, textContent: '', innerHTML: '' });
+    if (!nodes.has(selector)) nodes.set(selector, { value: 'weekly', hidden: false, disabled: false, textContent: '', innerHTML: '', setAttribute() {} });
     return nodes.get(selector);
   };
   const data = {
@@ -105,6 +105,30 @@ test('a previous station report response cannot replace the current station view
   release();
   await loading;
   assert.equal(ui.node('#reports-results').hidden, true);
+});
+
+test('switching from Month to Week keeps the report visible while loading and replaces the totals', async () => {
+  const ui = harness();
+  ui.node('#reports-period').value = 'monthly';
+  ui.data.summary.current.paid = 2100;
+  await ui.context.loadReports();
+  assert.match(ui.node('#reports-metrics').innerHTML, /₱2,100.00/);
+  const originalApi = ui.context.api;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  ui.context.api = async url => { await gate; return originalApi(url); };
+  ui.node('#reports-period').value = 'weekly';
+  const loading = ui.context.loadReports();
+  assert.equal(ui.node('#reports-results').hidden, false);
+  assert.equal(ui.node('#print-reports').disabled, true);
+  assert.match(ui.node('#reports-status').textContent, /Refreshing reports/);
+  ui.data.summary.current.paid = 0;
+  release();
+  await loading;
+  assert.equal(ui.node('#reports-results').hidden, false);
+  assert.equal(ui.node('#print-reports').disabled, false);
+  assert.doesNotMatch(ui.node('#reports-metrics').innerHTML, /₱2,100.00/);
+  assert.match(ui.node('#reports-metrics').innerHTML, /vs last week/);
 });
 
 test('browser reload reuses the successful report and timestamp until 20 seconds have elapsed', async () => {
@@ -192,11 +216,17 @@ test('period buttons apply immediately and enable date fields only for Custom', 
   const buttons = ['custom', 'weekly'].map(period => ({ dataset: { reportPeriod: period }, setAttribute() {}, addEventListener(_event, handler) { this.click = handler; } }));
   const dates = ['#reports-start', '#reports-end'].map(selector => Object.assign(ui.node(selector), { value: '', disabled: true, addEventListener() {} }));
   ui.context.$$ = selector => selector === '[data-report-period]' ? buttons : selector === '#reports-custom-dates input' ? dates : [];
-  vm.runInContext(source.slice(source.indexOf("$$('[data-report-period]').forEach(button => button.addEventListener"), source.indexOf("$('#review-report-eods').addEventListener")), ui.context);
+  vm.runInContext(source.slice(source.indexOf('function setReportCustomOpen('), source.indexOf("$('#review-report-eods').addEventListener")), ui.context);
   buttons[0].click(); await new Promise(setImmediate);
   assert.equal(ui.node('#reports-custom-dates').hidden, false);
   assert.ok(dates.every(input => !input.disabled && /^\d{4}-\d{2}-\d{2}$/.test(input.value)));
   assert.ok(ui.calls.some(url => url.startsWith('/api/reports/summary?period=custom&start=')));
+  const requestCount = ui.calls.length;
+  buttons[0].click();
+  assert.equal(ui.node('#reports-custom-dates').hidden, true);
+  buttons[0].click();
+  assert.equal(ui.node('#reports-custom-dates').hidden, false);
+  assert.equal(ui.calls.length, requestCount);
   buttons[1].click(); await new Promise(setImmediate);
   assert.equal(ui.node('#reports-custom-dates').hidden, true);
   assert.ok(dates.every(input => input.disabled));

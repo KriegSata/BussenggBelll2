@@ -1059,9 +1059,10 @@ dialog p {
 .reports-update { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-size:.8rem }
 .reports-update #reports-retry { padding:4px 12px; min-height:36px }
 #reports-range { flex-basis:100%; font-size:.75rem }
-.reports-custom-dates { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; grid-column:1 / -1; grid-row:2 }
+.reports-custom-menu { position:relative }
+.reports-custom-dates { position:absolute; z-index:10; top:calc(100% + 10px); right:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; width:min(340px,calc(100vw - 40px)); padding:16px; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--control-radius); box-shadow:var(--menu-shadow) }
 .reports-custom-dates label { margin:0; gap:3px; font-size:.75rem }
-.reports-custom-dates input { min-height:40px; padding:7px; width:155px }
+.reports-custom-dates input { min-height:40px; padding:7px; width:100%; min-width:0 }
 .reports-export-menu { position:relative; grid-column:2; grid-row:1; padding:0; margin:0; border:0; background:transparent; overflow:visible }
 .reports-export-menu>summary { display:flex; align-items:center; gap:20px; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--control-radius); color:var(--text); padding:8px 16px; min-height:44px; font-size:.9rem }
 .reports-export-menu>summary::before { display:none }
@@ -1157,7 +1158,6 @@ dialog p {
   .reports-period-group { flex:1; justify-content:space-between }
   .reports-period-group button { padding:8px; font-size:.8rem }
   .reports-export-menu>summary { padding:8px 12px; gap:8px; font-size:.8rem }
-  .reports-custom-dates { justify-content:flex-start }
   .report-eod-fields { grid-template-columns:1fr }
   .report-eod-content { padding:12px }
   #reports-range { margin-left:0; flex-basis:100% }
@@ -1169,9 +1169,6 @@ dialog p {
 @media(max-width:440px) {
   .reports-toolbar { grid-template-columns:minmax(0,1fr) }
   .reports-export-menu { grid-column:1; grid-row:2; justify-self:end }
-  .reports-custom-dates { grid-row:3; justify-content:stretch }
-  .reports-custom-dates label { flex:1; min-width:0 }
-  .reports-custom-dates input { width:100%; min-width:0 }
 }
 @media print {
   .reports-toolbar,.reports-alert,.report-eod-open { display:none!important }

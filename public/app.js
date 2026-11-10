@@ -1277,7 +1277,7 @@ function reportComparison(current, previous, label, lowerIsBetter = false, forma
 async function loadReports(background = false) {
   const load = ++reportLoad;
   const userId = state.user.id;
-  if (!background) $('#reports-results').hidden = true;
+  if (!reportUpdatedAt) $('#reports-results').hidden = true;
   $('#print-reports').disabled = true;
   $$('[data-report-export]').forEach(button => { button.disabled = true; });
   reportRefreshing = true;
@@ -1560,11 +1560,20 @@ $('#clear-activity-filter').addEventListener('click', () => {
   renderActivity();
 });
 $('#reports-filter')?.addEventListener('submit', event => { event.preventDefault(); loadReports().catch(error => feedback(error.message, true)); });
+function setReportCustomOpen(open) {
+  $('#reports-custom-dates').hidden = !open;
+  $('[data-report-period="custom"]').setAttribute('aria-expanded', String(open));
+}
 $$('[data-report-period]').forEach(button => button.addEventListener('click', () => {
   if (state.busy) return;
   const period = button.dataset.reportPeriod;
+  if (period === 'custom' && $('#reports-period').value === 'custom') {
+    setReportCustomOpen($('#reports-custom-dates').hidden);
+    return;
+  }
   $('#reports-period').value = period;
-  $('#reports-custom-dates').hidden = period !== 'custom';
+  setReportCustomOpen(period === 'custom');
+  if (period === 'custom') $('#reports-export-menu').open = false;
   $$('#reports-custom-dates input').forEach(input => { input.disabled = period !== 'custom'; });
   if (period === 'custom' && (!$('#reports-start').value || !$('#reports-end').value)) {
     const end = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -1598,7 +1607,16 @@ $$('[data-report-export]').forEach(button => button.addEventListener('click', as
 }));
 $('#reports-retry').addEventListener('click', () => loadReports().catch(error => feedback(error.message, true)));
 $('#print-reports').addEventListener('click', () => { $('#reports-export-menu').open = false; window.print(); });
-document.addEventListener('click', event => { if (!event.target.closest('#reports-export-menu')) $('#reports-export-menu').open = false; });
+document.addEventListener('click', event => {
+  if (!event.target.closest('#reports-export-menu')) $('#reports-export-menu').open = false;
+  if (!event.target.closest('.reports-custom-menu')) setReportCustomOpen(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('#reports-custom-dates').hidden) {
+    setReportCustomOpen(false);
+    $('[data-report-period="custom"]').focus();
+  }
+});
 window.setInterval(async () => {
   if (state.task !== 'reports' || document.hidden || state.busy || reportRefreshing) return;
   updateReportTimestamp();
