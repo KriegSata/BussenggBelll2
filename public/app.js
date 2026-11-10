@@ -230,8 +230,10 @@ function normalizeStockItems(items = []) {
 const expandedOverviewBuckets = new Set();
 function overviewStockItems() {
   const items = normalizeStockItems(state.bootstrap?.items).filter(item => Number(item.removed || 0) !== 1 && item.itemType !== 'DISH');
+  const needsReorder = item => Number(item.onHand || 0) - Number(item.reserved || 0) <= Number(item.reorderPoint || 0);
   return ['raw food', 'grocery (food & non-food)'].flatMap(bucket => {
-    const rows = items.filter(item => item.category === bucket);
+    const rows = items.filter(item => item.category === bucket)
+      .sort((a, b) => Number(needsReorder(b)) - Number(needsReorder(a)));
     return expandedOverviewBuckets.has(bucket) ? rows : rows.slice(0, 5);
   });
 }

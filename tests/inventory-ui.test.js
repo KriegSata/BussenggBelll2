@@ -164,3 +164,26 @@ test('each category defaults to five rows and expands independently', () => {
   assert.match(raw, /Show less/);
   assert.match(normal, /Show all/);
 });
+
+test('reorder items lead each overview category before the five-row limit and keep inventory order intact', () => {
+  const items = ['raw food', 'Other'].flatMap((category, bucket) => [
+    ...Array.from({ length: 6 }, (_, i) => ({ name: `Available${bucket}-${i}`, category, onHand: 20, reorderPoint: 2 })),
+    { name: `ReservedLow${bucket}`, category, onHand: 10, reserved: 8, reorderPoint: 2 },
+    { name: `Empty${bucket}`, category, onHand: 0, reorderPoint: 0 },
+    { name: `Removed${bucket}`, category, onHand: 0, removed: 1 },
+    { name: `Dish${bucket}`, category, onHand: 0, itemType: 'DISH' }
+  ]);
+  const original = JSON.stringify(items);
+  for (const buckets of [[], ['raw food', 'grocery (food & non-food)']]) {
+    const html = render(items, buckets);
+    for (const bucket of [0, 1]) {
+      assert.ok(html.indexOf(`ReservedLow${bucket}`) < html.indexOf(`Empty${bucket}`));
+      assert.ok(html.indexOf(`Empty${bucket}`) < html.indexOf(`Available${bucket}-0`));
+      assert.ok(html.indexOf(`Available${bucket}-0`) < html.indexOf(`Available${bucket}-1`));
+      assert.ok(!html.includes(`Removed${bucket}`) && !html.includes(`Dish${bucket}`));
+      assert.equal(html.includes(`Available${bucket}-5`), buckets.length > 0);
+    }
+    assert.equal((html.match(/<strong>/g) || []).length, buckets.length ? 16 : 10);
+  }
+  assert.equal(JSON.stringify(items), original);
+});
