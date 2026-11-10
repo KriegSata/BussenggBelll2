@@ -261,19 +261,19 @@
       </section>
       <section class="view reports-dashboard" data-panel="reports" aria-labelledby="reports-title">
         <div class="reports-heading">
-          <div class="reports-heading-copy"><h2 id="reports-title">Reports</h2><div class="reports-update"><p id="reports-status" class="muted" role="status" aria-live="polite"></p><button type="button" id="reports-retry" class="secondary" hidden>Try again</button><span id="reports-range" class="muted"></span></div></div>
+          <div class="reports-heading-copy"><h2 id="reports-title">Reports</h2><div class="reports-update"><p id="reports-status" class="muted" role="status" aria-live="polite"></p><button type="button" id="reports-retry" class="secondary" hidden>Try again</button></div></div>
         <form id="reports-filter" class="reports-toolbar">
           <div class="reports-period-group" role="group" aria-label="Reporting period">
             <button type="button" data-report-period="weekly" aria-pressed="false">Week</button>
             <button type="button" data-report-period="monthly" aria-pressed="true">Month</button>
             <button type="button" data-report-period="quarterly" aria-pressed="false">Quarter</button>
             <div class="reports-custom-menu">
-              <button type="button" data-report-period="custom" aria-pressed="false" aria-expanded="false" aria-controls="reports-custom-dates">Custom <span aria-hidden="true">⌄</span></button>
+              <button type="button" data-report-period="custom" aria-pressed="false" aria-expanded="false" aria-controls="reports-custom-dates">Custom</button>
               <div id="reports-custom-dates" class="reports-custom-dates" hidden><label>From<input type="date" id="reports-start" required disabled></label><label>To<input type="date" id="reports-end" required disabled></label></div>
             </div>
           </div>
           <input type="hidden" id="reports-period" value="monthly">
-          <details id="reports-export-menu" class="reports-export-menu"><summary>Export <span class="reports-export-chevron" aria-hidden="true">⌄</span></summary><div class="reports-export-options" aria-label="Export reports"><button type="button" data-report-export="waste" disabled>Waste · CSV</button><button type="button" data-report-export="inventory" disabled>Inventory · CSV</button><button type="button" data-report-export="purchases" disabled>Purchases · CSV</button><button type="button" data-report-export="payments" disabled>Payments · CSV</button><button type="button" id="print-reports" disabled>Print / Save as PDF</button></div></details>
+          <details id="reports-export-menu" class="reports-export-menu"><summary>Export</summary><div class="reports-export-options" aria-label="Export reports"><button type="button" data-report-export="waste" disabled>Waste · CSV</button><button type="button" data-report-export="inventory" disabled>Inventory · CSV</button><button type="button" data-report-export="purchases" disabled>Purchases · CSV</button><button type="button" data-report-export="payments" disabled>Payments · CSV</button><button type="button" id="print-reports" disabled>Print / Save as PDF</button></div></details>
         </form>
         </div>
         <aside id="reports-eod-alert" class="reports-alert" hidden><div><svg class="reports-alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 10 18H2L12 3Z" stroke-linejoin="round"/><path d="M12 9v5m0 3v1"/></svg><span id="reports-eod-alert-text"></span></div><button type="button" id="review-report-eods">Review EODs</button></aside>

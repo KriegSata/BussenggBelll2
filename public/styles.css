@@ -1066,6 +1066,7 @@ dialog p {
 .reports-export-menu { position:relative; grid-column:2; grid-row:1; padding:0; margin:0; border:0; background:transparent; overflow:visible }
 .reports-export-menu>summary { display:flex; align-items:center; gap:20px; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--control-radius); color:var(--text); padding:8px 16px; min-height:44px; font-size:.9rem }
 .reports-export-menu>summary::before { display:none }
+.reports-export-menu[open]>summary { margin-bottom:0 }
 .reports-export-options { display:grid; position:absolute; z-index:10; top:calc(100% + 6px); right:0; width:230px; padding:6px; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--control-radius); box-shadow:var(--menu-shadow) }
 .reports-export-options button { background:var(--surface); color:var(--text); text-align:left; padding:8px 12px; font-size:.85rem; min-height:44px }
 .reports-export-options button:hover { background:var(--selected); color:var(--accent) }

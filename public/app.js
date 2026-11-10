@@ -1337,7 +1337,6 @@ async function loadReports(background = false) {
   if (Number(previous.waste) > 0 && Number(current.waste) > Number(previous.waste)) reportWasteFlag = `Waste up ${((Number(current.waste) / Number(previous.waste) - 1) * 100).toFixed(1)}% ${comparisonLabel}.`;
   else if (!Number(previous.waste) && Number(current.waste) > 0) reportWasteFlag = `Waste recorded: ${kg(current.waste)}; none in the previous period.`;
   renderReportAlert();
-  $('#reports-range').textContent = `${summary.range.start} – ${summary.range.end} · Manila`;
   $('#waste-dish-summary').textContent = `${waste.wasteByDish.length} dishes · ${kg(waste.totalWaste)} discarded`;
   $('#waste-trend-summary').textContent = `${waste.wasteByTime.length} days with waste · ${kg(waste.totalWaste)} total`;
   $('#waste-table-summary').textContent = `· ${waste.wasteByDish.length} dishes`;
