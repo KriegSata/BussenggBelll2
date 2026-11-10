@@ -327,6 +327,8 @@ h3 {
 #approval-shortcut h3 {
   margin-bottom:8px
 }
+.approval-shortcut-actions { display:flex; align-items:center; gap:10px }
+.approval-count { display:inline-grid; place-items:center; min-width:32px; min-height:32px; padding:4px 10px; border-radius:999px; background:var(--selected); color:var(--text); font-size:.85rem; font-weight:750; font-variant-numeric:tabular-nums }
 .owner-nav [data-task="override"] {
   order:10
 }

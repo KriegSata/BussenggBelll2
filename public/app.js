@@ -1170,6 +1170,11 @@ async function loadOverview() {
   await takeout.load();
   if (state.user.role === 'ONLINE_MARKETING') return;
   const data = await api('/api/dashboard');
+  const badge = $('#overview-approval-count');
+  const count = Number(data.awaitingApprovals);
+  badge.textContent = Number.isFinite(count) ? String(count) : '—';
+  badge.setAttribute('aria-label', Number.isFinite(count) ? `${count} pending approval${count === 1 ? '' : 's'}` : 'Approval count unavailable');
+  badge.hidden = !oversightRoles.includes(state.user.role);
   await refreshStock();
   renderStockOverview();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
@@ -1692,7 +1697,7 @@ $('#manage-inventory').addEventListener('click', () => {
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');
   button.disabled = true;
-  try { if (state.user.role !== 'ONLINE_MARKETING') await refreshStock(); if (state.task === 'overview') await takeout.load(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
+  try { if (state.task === 'overview') await loadOverview(); else if (state.user.role !== 'ONLINE_MARKETING') await refreshStock(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
   catch (error) { feedback(error.message, true); }
   finally { button.disabled = false; }
 });

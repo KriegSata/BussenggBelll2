@@ -199,6 +199,10 @@ async function dashboard() {
     openAlerts: (await db.prepare("SELECT COUNT(*) AS count FROM alerts WHERE status = 'OPEN'").get()).count,
     pendingRequests: (await db.prepare("SELECT COUNT(*) AS count FROM requests WHERE status IN ('DRAFT', 'PENDING_FULFILLMENT')").get()).count,
     pendingApprovals: (await db.prepare("SELECT COUNT(*) AS count FROM purchase_requests WHERE status = 'PENDING_APPROVAL'").get()).count,
+    awaitingApprovals: (await db.prepare(`SELECT
+      (SELECT COUNT(*) FROM requests WHERE status = 'DRAFT')
+      + (SELECT COUNT(*) FROM purchase_requests WHERE status = 'PENDING_APPROVAL')
+      + (SELECT COUNT(*) FROM payments WHERE status = 'PENDING_APPROVAL') AS count`).get()).count,
     recentCustody: await db.prepare(`
       SELECT c.*, u.name AS actor_name
       FROM custody_receipts c JOIN users u ON u.id = c.actor_id
