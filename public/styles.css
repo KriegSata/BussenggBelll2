@@ -1058,7 +1058,6 @@ dialog p {
 #reports-status { margin:0; font-size:.8rem; min-height:20px }
 .reports-update { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; font-size:.8rem }
 .reports-update #reports-retry { padding:4px 12px; min-height:36px }
-#reports-range { flex-basis:100%; font-size:.75rem }
 .reports-custom-menu { position:relative }
 .reports-custom-dates { position:absolute; z-index:10; top:calc(100% + 10px); right:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; width:min(340px,calc(100vw - 40px)); padding:16px; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--control-radius); box-shadow:var(--menu-shadow) }
 .reports-custom-dates label { margin:0; gap:3px; font-size:.75rem }
@@ -1161,7 +1160,6 @@ dialog p {
   .reports-export-menu>summary { padding:8px 12px; gap:8px; font-size:.8rem }
   .report-eod-fields { grid-template-columns:1fr }
   .report-eod-content { padding:12px }
-  #reports-range { margin-left:0; flex-basis:100% }
   .reports-chart-grid { grid-template-columns:1fr }
   .report-chart-card[open] { min-height:0 }
   .report-summary-value { margin-left:0; text-align:left; flex-basis:100%; padding-left:20px }
@@ -1174,7 +1172,6 @@ dialog p {
 @media print {
   .reports-toolbar,.reports-alert,.report-eod-open { display:none!important }
   .reports-dashboard .report-data>summary { display:none!important }
-  #reports-range { display:block }
   .report-eod-row>summary { min-height:0; padding:10px 0 }
   .reports-chart-grid { display:block }
   .reports-chart-grid>.card { margin-bottom:16px; break-inside:avoid }
