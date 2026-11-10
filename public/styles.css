@@ -30,8 +30,11 @@
   box-sizing:border-box
 }
 html {
-  scrollbar-gutter:stable;
+  scrollbar-width:none;
   scroll-padding-bottom:150px;
+}
+html::-webkit-scrollbar {
+  display:none;
 }
 body {
   margin:0;
