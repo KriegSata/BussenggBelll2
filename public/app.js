@@ -1700,6 +1700,7 @@ function resetPersonForm() {
   $('#person-password-label').textContent = 'Password';
   $('#person-save').textContent = 'Add person';
   $('#person-save').formNoValidate = false;
+  $('#person-delete').hidden = true;
   $('#person-error').hidden = true;
 }
 function lockPeople(saving) {
@@ -1719,7 +1720,7 @@ async function loadPeople() {
     $('#people-count').textContent = people.length;
     const role = $('#person-role input:checked')?.value;
     $('#person-role').innerHTML = roles.map(value => `<label class="people-role-card"><input type="radio" name="role" value="${escapeHTML(value)}" required ${value === role ? 'checked' : ''} aria-describedby="person-role-${value.toLowerCase()}-description"><span><strong>${personRoleNames[value]}</strong><small id="person-role-${value.toLowerCase()}-description">${personRoleDescriptions[value]}</small></span></label>`).join('');
-    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button><button type="button" class="text-button" data-person-delete="${person.id}" aria-label="Delete ${escapeHTML(person.fullName)}">Delete</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
+    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
     peopleAvailable = true;
     $('#people-message').textContent = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} added` : 'No one added yet';
   } catch (error) {
@@ -1778,9 +1779,8 @@ $('#refresh-people').addEventListener('click', () => { if (!state.busy) loadPeop
 $('#people-list').addEventListener('click', async event => {
   if (state.busy || peopleAttempt) return;
   const edit = event.target.closest('[data-person-edit]');
-  const remove = event.target.closest('[data-person-delete]');
-  if (!edit && !remove) return;
-  const person = peopleRecords.find(person => person.id === Number(edit?.dataset.personEdit || remove?.dataset.personDelete));
+  if (!edit) return;
+  const person = peopleRecords.find(person => person.id === Number(edit.dataset.personEdit));
   if (!person?.canManage) return;
   if (edit) {
     const form = $('#person-form');
@@ -1792,10 +1792,19 @@ $('#people-list').addEventListener('click', async event => {
     $('#person-password').required = false;
     $('#person-password-label').textContent = 'New password (optional)';
     $('#person-save').textContent = 'Save changes';
+    $('#person-delete').hidden = false;
     $('#person-error').hidden = true;
     form.elements.namedItem('fullName').focus();
-  } else if (await confirmAction(`Delete ${person.fullName} (${person.username})?`, 'Delete person')) {
-    savePerson({ action: 'delete', id: person.id });
+  }
+});
+$('#person-delete').addEventListener('click', async () => {
+  if (state.busy || peopleAttempt || !peopleAvailable) return;
+  const personId = Number($('#person-form').elements.namedItem('id').value);
+  const person = peopleRecords.find(person => person.id === personId);
+  if (!person?.canManage) return;
+  if (await confirmAction(`Delete ${person.fullName} (${person.username})?`, 'Delete User')) {
+    if (Number($('#person-form').elements.namedItem('id').value) !== personId) return;
+    await savePerson({ action: 'delete', id: person.id });
   }
 });
 $('#retry-start').addEventListener('click', start);

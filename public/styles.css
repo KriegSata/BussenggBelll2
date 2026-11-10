@@ -1196,6 +1196,11 @@ dialog p {
 #person-error { grid-column:1 / -1; grid-row:2; align-self:end; margin:0; padding:8px; font-size:.8rem }
 #person-form>.form-actions { grid-column:1 / -1; grid-row:3; margin:0; padding-top:10px; gap:8px }
 #person-form>.form-actions button { min-height:36px; padding:6px 14px; font-size:.8rem }
+#person-delete { margin-right:auto; color:var(--danger); border-color:var(--danger) }
+#person-delete:hover:not(:disabled) { background:var(--danger-bg) }
+@media(max-width:480px) {
+  #person-form>.form-actions #person-delete { flex:0 0 auto }
+}
 .app-shell:has([data-panel="people"].active) .workspace-heading { margin:16px 0 12px }
 .app-shell:has([data-panel="people"].active) { padding-bottom:18px }
 .app-shell:has([data-panel="people"].active) .workspace-heading>div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:12px }
