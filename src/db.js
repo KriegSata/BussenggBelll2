@@ -110,6 +110,17 @@ CREATE TABLE IF NOT EXISTS payment_invoice_reads (
 );
 CREATE TABLE IF NOT EXISTS purchase_items (id SERIAL PRIMARY KEY, purchase_request_id INTEGER NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), kilos DOUBLE PRECISION NOT NULL CHECK (kilos > 0), estimated_price DOUBLE PRECISION NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS payments (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, purchase_request_id INTEGER NOT NULL REFERENCES purchase_requests(id), amount DOUBLE PRECISION NOT NULL CHECK (amount >= 0), method TEXT NOT NULL CHECK (method IN ('CASH','BANK','GCASH')), status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL', prepared_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), released_by TEXT REFERENCES users(id), proof_photo TEXT, created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, released_at TIMESTAMPTZ);
+CREATE TABLE IF NOT EXISTS payment_price_adjustments (
+  id SERIAL PRIMARY KEY,
+  payment_id INTEGER NOT NULL REFERENCES payments(id) ON DELETE CASCADE,
+  purchase_request_id INTEGER NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
+  purchase_item_id INTEGER REFERENCES purchase_items(id) ON DELETE SET NULL,
+  original_price NUMERIC(16,2) NOT NULL CHECK (original_price >= 0),
+  actual_paid_price NUMERIC(16,2) NOT NULL CHECK (actual_paid_price >= 0),
+  reason_for_change TEXT CHECK (reason_for_change IN ('Market Fluctuation','Supplier Discount','Correction')),
+  actor_id TEXT NOT NULL REFERENCES users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS deliveries (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, purchase_request_id INTEGER REFERENCES purchase_requests(id), supplier_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'EXPECTED', eta TEXT, receipt_photo TEXT, notes TEXT, received_by TEXT REFERENCES users(id), quality_confirmed_by TEXT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL, received_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS delivery_items (id SERIAL PRIMARY KEY, delivery_id INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), ordered_kilos DOUBLE PRECISION NOT NULL, accepted_kilos DOUBLE PRECISION NOT NULL DEFAULT 0, rejected_kilos DOUBLE PRECISION NOT NULL DEFAULT 0, condition TEXT NOT NULL DEFAULT 'PENDING');
 CREATE TABLE IF NOT EXISTS inventory_ledger (id SERIAL PRIMARY KEY, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), action TEXT NOT NULL, kilos DOUBLE PRECISION NOT NULL, reference TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL);

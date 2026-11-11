@@ -692,9 +692,28 @@ let paymentLoad = 0;
 let paymentShowAll = false;
 let selectedPaymentPurchases = new Set();
 let visiblePaymentPurchases = [];
+let paymentReviewEdits = new Map();
 let paymentSortField = 'due_date';
 let paymentSortAscending = { due_date: true, amount: false };
 const mutedUnreadPaymentReferences = new Set(['INV-1001', 'INV-1007']);
+const paymentPriceChangeReasons = ['Market Fluctuation', 'Supplier Discount', 'Correction'];
+function paymentReviewLines(purchase) {
+  return Array.isArray(purchase.items) && purchase.items.length ? purchase.items : [{ id: null, name: purchase.invoice_description || 'Invoice total', quantity: 1, unit: 'invoice', unitPrice: Number(purchase.total_estimate || 0), actualPaidPrice: Number(purchase.effective_total_estimate ?? purchase.total_estimate ?? 0) }];
+}
+function paymentReviewEditKey(invoiceId, itemId) { return `${invoiceId}:${itemId ?? 'invoice'}`; }
+function paymentReviewActualPrice(purchase, item) {
+  const edit = paymentReviewEdits.get(paymentReviewEditKey(purchase.id, item.id));
+  return Number(edit?.actualPaidPrice ?? item.actualPaidPrice ?? item.unitPrice ?? 0);
+}
+function paymentInvoiceGross(purchase) {
+  return paymentReviewLines(purchase).reduce((sum, item) => sum + Number(item.quantity || 0) * paymentReviewActualPrice(purchase, item), 0);
+}
+function paymentInvoiceBalance(purchase) {
+  const originalTotal = Number(purchase.effective_total_estimate ?? purchase.total_estimate ?? 0);
+  const gross = paymentReviewEdits.size || Array.isArray(purchase.items) && purchase.items.some(item => Number(item.actualPaidPrice ?? item.unitPrice) !== Number(item.unitPrice))
+    ? paymentInvoiceGross(purchase) : originalTotal;
+  return Math.max(0, gross - Number(purchase.released_total || 0));
+}
 function updatePaymentSelectionBar() {
   const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
   const canPay = state.user?.role === 'ACCOUNTANT';
@@ -715,7 +734,7 @@ function updatePaymentSelectionBar() {
     clear.hidden = !canPay;
     clear.classList[canPay && rows.length ? 'add' : 'remove']('is-visible');
   }
-  const total = rows.reduce((sum, p) => sum + Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)), 0);
+  const total = rows.reduce((sum, p) => sum + paymentInvoiceBalance(p), 0);
   const bar = $('#payment-selection-bar');
   bar.classList[canPay && rows.length ? 'add' : 'remove']('is-visible');
   bar.setAttribute('aria-hidden', String(!canPay || rows.length === 0));
@@ -724,7 +743,7 @@ function updatePaymentSelectionBar() {
 function renderPaymentDashboard() {
   const canPay = state.user?.role === 'ACCOUNTANT';
   const dateKey = p => p.due_date ? String(p.due_date).slice(0, 10) : '9999-12-31';
-  const amountDue = p => Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0));
+  const amountDue = p => Math.max(0, Number(p.effective_total_estimate ?? p.total_estimate ?? 0) - Number(p.released_total || 0));
   const pending = approvedPaymentPurchases.filter(p => amountDue(p) > 0.005);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
   const tomorrow3 = new Date(`${today}T00:00:00+08:00`); tomorrow3.setDate(tomorrow3.getDate() + 3);
@@ -785,7 +804,7 @@ function renderPaymentDashboard() {
       } finally { button.disabled = false; }
     }
     const items = Array.isArray(p.items) ? p.items : [];
-    $('#payment-detail-content').innerHTML = `<h2>${escapeHTML(p.reference)} · ${escapeHTML(p.supplier_name || 'Supplier not set')}</h2><p>${escapeHTML(p.invoice_description || '')}</p><p>Due date: ${p.due_date ? escapeHTML(p.due_date) : 'Not set'}</p><p>Total: ₱${Number(p.total_estimate || 0).toFixed(2)} · Remaining: ₱${amountDue(p).toFixed(2)}</p><h3>Line items</h3>${items.length ? `<ul>${items.map(item => `<li>${escapeHTML(item.name)} · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')} × ₱${Number(item.unitPrice || 0).toFixed(2)} = ₱${Number(item.lineTotal || 0).toFixed(2)}</li>`).join('')}</ul>` : '<p class="muted">No line item details.</p>'}<h3>Payment instructions</h3><p>${escapeHTML(p.bank_name || 'Bank or wallet not specified')} · ${escapeHTML(p.account_name || p.supplier_name || '')} · ${escapeHTML(p.account_number || '')}</p><p>${escapeHTML(p.payment_instructions || 'Contact supplier for payment instructions.')}</p>`;
+    $('#payment-detail-content').innerHTML = `<h2>${escapeHTML(p.reference)} · ${escapeHTML(p.supplier_name || 'Supplier not set')}</h2><p>${escapeHTML(p.invoice_description || '')}</p><p>Due date: ${p.due_date ? escapeHTML(p.due_date) : 'Not set'}</p><p>Total: ₱${Number(p.effective_total_estimate ?? p.total_estimate ?? 0).toFixed(2)} · Remaining: ₱${amountDue(p).toFixed(2)}</p><h3>Line items</h3>${items.length ? `<ul>${items.map(item => `<li>${escapeHTML(item.name)} · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')} × ₱${Number(item.actualPaidPrice ?? item.unitPrice ?? 0).toFixed(2)} = ₱${(Number(item.quantity) * Number(item.actualPaidPrice ?? item.unitPrice ?? 0)).toFixed(2)}</li>`).join('')}</ul>` : '<p class="muted">No line item details.</p>'}<h3>Payment instructions</h3><p>${escapeHTML(p.bank_name || 'Bank or wallet not specified')} · ${escapeHTML(p.account_name || p.supplier_name || '')} · ${escapeHTML(p.account_number || '')}</p><p>${escapeHTML(p.payment_instructions || 'Contact supplier for payment instructions.')}</p>`;
     $('#payment-detail-dialog').showModal();
   }));
   $$('[data-pay-now]').forEach(button => button.addEventListener('click', () => {
@@ -883,30 +902,118 @@ function renderPaymentReview() {
     const method = /gcash/i.test(payee.bank_name || '') ? 'GCASH' : 'BANK';
     const methodLabel = method === 'GCASH' ? 'GCash' : 'Bank transfer';
     const supplierName = payee.supplier_name || 'Supplier not set';
-    const itemRows = rows.map(p => {
-      const itemNames = Array.isArray(p.items) && p.items.length ? p.items.map(item => `${escapeHTML(item.name)}${item.quantity ? ` · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')}` : ''}`).join(', ') : escapeHTML(p.invoice_description || '—');
-      return `<tr><td>${escapeHTML(p.reference)}</td><td>${itemNames}</td><td>${requestMoney(Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)))}</td></tr>`;
+    const invoiceSections = rows.map(p => {
+      const lines = paymentReviewLines(p);
+      const invoiceGross = paymentInvoiceGross(p);
+      const invoiceBalance = paymentInvoiceBalance(p);
+      const itemRows = lines.map(item => {
+        const itemId = item.id ?? '';
+        const edit = paymentReviewEdits.get(paymentReviewEditKey(p.id, item.id));
+        const originalPrice = Number(item.unitPrice ?? p.total_estimate ?? 0);
+        const actualPrice = Number(edit?.actualPaidPrice ?? item.actualPaidPrice ?? originalPrice);
+        const quantity = Number(item.quantity || 1);
+        const variance = actualPrice - originalPrice;
+        const changed = Math.abs(variance) > 0.005;
+        const varianceText = `${variance > 0 ? '+' : variance < 0 ? '−' : ''}${requestMoney(Math.abs(variance))}`;
+        return `<tr data-review-line="${p.id}:${escapeHTML(itemId || 'invoice')}"><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}<div class="payment-price-reason" ${changed ? '' : 'hidden'}><label>Reason for price change<select data-review-reason data-invoice-id="${p.id}" data-purchase-item-id="${escapeHTML(itemId)}" ${changed ? 'required' : ''}><option value="">Choose a reason</option>${paymentPriceChangeReasons.map(reason => `<option value="${reason}" ${edit?.reasonForChange === reason ? 'selected' : ''}>${reason}</option>`).join('')}</select></label></div></td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(originalPrice)}</td><td><input type="number" min="0" max="1000000" step="0.01" required class="payment-actual-price" aria-label="Actual invoice price for ${escapeHTML(item.name || p.reference)}" data-review-price data-invoice-id="${p.id}" data-purchase-item-id="${escapeHTML(itemId)}" data-original-price="${originalPrice.toFixed(2)}" data-quantity="${quantity}" value="${actualPrice.toFixed(2)}"></td><td data-review-variance class="${variance > 0.005 ? 'payment-variance-high' : variance < -0.005 ? 'payment-variance-low' : ''}">${varianceText}</td><td data-review-line-subtotal>${requestMoney(quantity * actualPrice)}</td></tr>`;
+      }).join('');
+      return `<section class="payment-review-invoice" data-review-invoice="${p.id}" data-released-total="${Number(p.released_total || 0)}"><h4>${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Qty</th><th>Old PO Price</th><th>Actual Invoice Price</th><th>Variance</th><th>Subtotal</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong data-review-invoice-gross>${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong data-review-invoice-balance>${requestMoney(invoiceBalance)}</strong></span></div></section>`;
     }).join('');
-    const total = rows.reduce((sum,p) => sum + Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)), 0);
+    const total = rows.reduce((sum,p) => sum + paymentInvoiceBalance(p), 0);
     const validSupplier = payee.supplier_id != null;
-    return `<section class="payment-review-group"><h2>Review payment · ${escapeHTML(supplierName)}</h2><section class="payment-review-payee"><h3>Payee details</h3><dl><div><dt>Bank / wallet</dt><dd>${escapeHTML(payee.bank_name || 'Not provided')}</dd></div><div><dt>Account name</dt><dd>${escapeHTML(payee.account_name || 'Not provided')}</dd></div><div><dt>Account number</dt><dd>${escapeHTML(payee.account_number || 'Not provided')}</dd></div><div><dt>Payment method</dt><dd>${methodLabel}</dd></div></dl></section><div class="payment-review-invoices"><table><thead><tr><th>Invoice #</th><th>Item</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><p class="payment-review-total"><span>Supplier subtotal</span><strong>${requestMoney(total)}</strong></p><button type="button" class="primary" data-payment-confirm-supplier="${escapeHTML(payee.supplier_id ?? '')}" data-payment-method="${method}" ${validSupplier ? '' : 'disabled'}>Pay / Confirm ${escapeHTML(supplierName)}</button></section>`;
+    return `<section class="payment-review-group" data-review-supplier="${escapeHTML(payee.supplier_id ?? '')}"><h2>Review payment · ${escapeHTML(supplierName)}</h2><section class="payment-review-payee"><h3>Payee details</h3><dl><div><dt>Bank / wallet</dt><dd>${escapeHTML(payee.bank_name || 'Not provided')}</dd></div><div><dt>Account name</dt><dd>${escapeHTML(payee.account_name || 'Not provided')}</dd></div><div><dt>Account number</dt><dd>${escapeHTML(payee.account_number || 'Not provided')}</dd></div><div><dt>Payment method</dt><dd>${methodLabel}</dd></div></dl></section>${invoiceSections}<p class="payment-review-total"><span>Supplier subtotal</span><strong data-review-supplier-total>${requestMoney(total)}</strong></p><button type="button" class="primary" data-payment-confirm-supplier="${escapeHTML(payee.supplier_id ?? '')}" data-payment-method="${method}" ${validSupplier ? '' : 'disabled'}>Pay / Confirm ${escapeHTML(supplierName)}</button></section>`;
   }).join('');
+  updatePaymentReviewTotals();
+  updatePaymentSelectionBar();
+}
+function updatePaymentReviewTotals() {
+  const content = $('#payment-review-content');
+  $$('[data-review-invoice]', content).forEach(invoiceSection => {
+    const gross = $$('[data-review-price]', invoiceSection).reduce((sum, input) => sum + Number(input.dataset.quantity || 0) * Number(input.value || 0), 0);
+    const balance = Math.max(0, gross - Number(invoiceSection.dataset.releasedTotal || 0));
+    $('[data-review-invoice-gross]', invoiceSection).textContent = requestMoney(gross);
+    $('[data-review-invoice-balance]', invoiceSection).textContent = requestMoney(balance);
+  });
+  $$('[data-review-supplier]', content).forEach(group => {
+    const total = $$('[data-review-invoice-balance]', group).reduce((sum, amount) => sum + Number(amount.textContent.replace(/[^\d.-]/g, '') || 0), 0);
+    $('[data-review-supplier-total]', group).textContent = requestMoney(total);
+  });
+}
+function updatePaymentReviewLine(input) {
+  const purchase = approvedPaymentPurchases.find(p => p.id === Number(input.dataset.invoiceId));
+  if (!purchase) return;
+  const itemId = input.dataset.purchaseItemId ? Number(input.dataset.purchaseItemId) : null;
+  const lineKey = paymentReviewEditKey(purchase.id, itemId);
+  const existing = paymentReviewEdits.get(lineKey) || {};
+  paymentReviewEdits.set(lineKey, { ...existing, actualPaidPrice: input.value });
+  const line = input.closest('[data-review-line]');
+  const oldPrice = Number(input.dataset.originalPrice);
+  const newPrice = input.value === '' ? NaN : Number(input.value);
+  const valid = Number.isFinite(newPrice) && newPrice >= 0;
+  const variance = valid ? newPrice - oldPrice : NaN;
+  const changed = valid && Math.abs(variance) > 0.005;
+  const reasonWrap = $('.payment-price-reason', line);
+  const reasonSelect = $('[data-review-reason]', line);
+  reasonWrap.hidden = !changed;
+  reasonSelect.required = changed;
+  const varianceCell = $('[data-review-variance]', line);
+  varianceCell.classList.remove('payment-variance-high', 'payment-variance-low');
+  varianceCell.textContent = valid ? `${variance > 0 ? '+' : variance < 0 ? '−' : ''}${requestMoney(Math.abs(variance))}` : '—';
+  if (changed) varianceCell.classList.add(variance > 0 ? 'payment-variance-high' : 'payment-variance-low');
+  $('[data-review-line-subtotal]', line).textContent = valid ? requestMoney(Number(input.dataset.quantity) * newPrice) : '—';
+  updatePaymentReviewTotals();
+  updatePaymentSelectionBar();
 }
 function openPaymentReview() {
   renderPaymentReview();
   if (selectedPaymentPurchases.size) $('#payment-review-dialog').showModal();
 }
+$('#payment-review-content').addEventListener('input', event => {
+  const input = event.target.closest('[data-review-price]');
+  if (input) updatePaymentReviewLine(input);
+});
+$('#payment-review-content').addEventListener('change', event => {
+  const select = event.target.closest('[data-review-reason]');
+  if (!select) return;
+  const line = select.closest('[data-review-line]');
+  const priceInput = $('[data-review-price]', line);
+  const key = paymentReviewEditKey(Number(select.dataset.invoiceId), select.dataset.purchaseItemId ? Number(select.dataset.purchaseItemId) : null);
+  const edit = paymentReviewEdits.get(key) || { actualPaidPrice: priceInput.value };
+  paymentReviewEdits.set(key, { ...edit, reasonForChange: select.value });
+});
 $('#payment-review-content').addEventListener('click', async event => {
   const button = event.target.closest('[data-payment-confirm-supplier]');
   if (!button || state.busy) return;
   const supplierId = Number(button.dataset.paymentConfirmSupplier);
   const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id) && p.supplier_id === supplierId);
   if (!rows.length) return;
+  const priceAdjustments = [];
+  for (const purchase of rows) {
+    for (const item of paymentReviewLines(purchase)) {
+      const actualPaidPrice = paymentReviewActualPrice(purchase, item);
+      const originalPrice = Number(item.unitPrice ?? purchase.total_estimate ?? 0);
+      const changed = Math.abs(actualPaidPrice - originalPrice) > 0.005;
+      const edit = paymentReviewEdits.get(paymentReviewEditKey(purchase.id, item.id));
+      if ((edit && String(edit.actualPaidPrice).trim() === '') || !Number.isFinite(actualPaidPrice) || actualPaidPrice < 0 || actualPaidPrice > 1000000) { feedback(`Enter a valid actual price for ${item.name || purchase.reference}.`, true); return; }
+      if (changed && !paymentPriceChangeReasons.includes(edit?.reasonForChange)) { feedback(`Choose a reason for the price change on ${item.name || purchase.reference}.`, true); return; }
+      priceAdjustments.push({
+        invoice_id: purchase.id,
+        purchase_item_id: item.id ?? null,
+        original_price: Number(originalPrice.toFixed(2)),
+        actual_paid_price: Number(actualPaidPrice.toFixed(2)),
+        reason_for_change: changed ? edit.reasonForChange : null
+      });
+    }
+    if (paymentInvoiceGross(purchase) - Number(purchase.released_total || 0) <= 0.005) { feedback(`The revised invoice total for ${purchase.reference} has no remaining balance to pay.`, true); return; }
+  }
   state.busy = true;
   $$('[data-payment-confirm-supplier]', $('#payment-review-content')).forEach(control => { control.disabled = true; });
   try {
-    await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method: button.dataset.paymentMethod });
-    rows.forEach(p => selectedPaymentPurchases.delete(p.id));
+    await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method: button.dataset.paymentMethod, priceAdjustments });
+    rows.forEach(p => {
+      selectedPaymentPurchases.delete(p.id);
+      paymentReviewLines(p).forEach(item => paymentReviewEdits.delete(paymentReviewEditKey(p.id, item.id)));
+    });
     feedback(`Payments to ${rows[0].supplier_name || 'supplier'} released.`);
     await loadPayments(1);
     if (selectedPaymentPurchases.size) renderPaymentReview();

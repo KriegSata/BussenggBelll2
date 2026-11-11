@@ -719,10 +719,14 @@ async function route(req, res) {
           ${supplierPaymentDetails ? 's.bank_name, s.account_name, s.account_number, s.payment_instructions' : 'NULL AS bank_name, NULL AS account_name, NULL AS account_number, NULL AS payment_instructions'},
           u.name AS prepared_by_name, a.name AS approved_by_name,
           ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
+          CASE WHEN EXISTS (SELECT 1 FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id)
+            THEN COALESCE((SELECT SUM(effective_pi.kilos * COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = effective_pi.id ORDER BY adjustment.id DESC LIMIT 1), effective_pi.estimated_price)) FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id), p.total_estimate)
+            ELSE COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_request_id = p.id AND adjustment.purchase_item_id IS NULL ORDER BY adjustment.id DESC LIMIT 1), p.total_estimate)
+          END AS effective_total_estimate,
           COALESCE((SELECT payment_read.is_read FROM payment_invoice_reads payment_read WHERE payment_read.user_id = ? AND payment_read.purchase_request_id = p.id), FALSE) AS is_read,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id AND status = 'RELEASED'), 0))::numeric, 2) AS released_total,
-          COALESCE((SELECT json_agg(json_build_object('name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
+          COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'actualPaidPrice', COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price), 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
             FROM purchase_items pi JOIN stock_items si ON si.id = pi.stock_item_id WHERE pi.purchase_request_id = p.id), '[]'::json) AS items
         FROM purchase_requests p
         JOIN users u ON u.id = p.prepared_by
@@ -808,9 +812,9 @@ async function route(req, res) {
     if (req.method === "POST" && pathname === "/api/payments/batch") {
       const user = await requireUser(req, res, ["ACCOUNTANT"]);
       if (!user) return;
-      const ids = req.parsedBody.purchaseRequestIds;
-      const method = req.parsedBody.method;
-      if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0) || new Set(ids.map(Number)).size !== ids.length || !["CASH", "BANK", "GCASH"].includes(method)) return await json(res, 400, { error: "Select valid invoice IDs from one supplier and a payment method." });
+      const { purchaseRequestIds: ids, method, priceAdjustments } = req.parsedBody;
+      const validPrice = value => /^(?:\d+)(?:\.\d{1,2})?$/.test(String(value)) && Number.isFinite(Number(value)) && Number(value) <= 1000000;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0) || new Set(ids.map(Number)).size !== ids.length || !["CASH", "BANK", "GCASH"].includes(method) || !Array.isArray(priceAdjustments) || priceAdjustments.length < ids.length || priceAdjustments.length > 500 || priceAdjustments.some(line => !line || !ids.map(Number).includes(Number(line.invoice_id)) || (line.purchase_item_id !== null && (!Number.isSafeInteger(Number(line.purchase_item_id)) || Number(line.purchase_item_id) <= 0)) || !validPrice(line.original_price) || !validPrice(line.actual_paid_price) || (line.reason_for_change != null && !["Market Fluctuation", "Supplier Discount", "Correction"].includes(line.reason_for_change)))) return await json(res, 400, { error: "Each selected invoice needs valid item prices and any required price-change reason." });
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
         const invoices = await db.prepare(`SELECT pr.*, s.name AS supplier_name,
@@ -822,12 +826,35 @@ async function route(req, res) {
         const payments = [];
         for (const invoice of invoices) {
           if (invoice.status !== 'APPROVED') throw new Error(`Invoice ${invoice.reference} is not approved.`);
-          const amount = Math.max(0, Number(invoice.total_estimate) - Number(invoice.released_total));
+          const purchaseItems = await db.prepare('SELECT id, kilos AS quantity, estimated_price AS original_price FROM purchase_items WHERE purchase_request_id = ? ORDER BY id').all(invoice.id);
+          const invoiceLines = priceAdjustments.filter(line => Number(line.invoice_id) === invoice.id);
+          if (purchaseItems.length) {
+            if (invoiceLines.length !== purchaseItems.length || invoiceLines.some(line => line.purchase_item_id == null) || new Set(invoiceLines.map(line => Number(line.purchase_item_id))).size !== purchaseItems.length) throw new Error(`Invoice ${invoice.reference} must include exactly one price for every purchase item.`);
+          } else if (invoiceLines.length !== 1 || invoiceLines[0].purchase_item_id != null) throw new Error(`Invoice ${invoice.reference} needs one invoice-total price line.`);
+          let actualInvoiceTotal = 0;
+          const changedLines = [];
+          for (const item of purchaseItems.length ? purchaseItems : [{ id: null, quantity: 1, original_price: invoice.total_estimate }]) {
+            const line = invoiceLines.find(entry => purchaseItems.length ? Number(entry.purchase_item_id) === item.id : entry.purchase_item_id == null);
+            if (!line || Math.abs(Number(line.original_price) - Number(item.original_price)) > 0.005) throw new Error(`The original PO price for ${invoice.reference} changed. Reload the invoice and review it again.`);
+            const actualPrice = Number(line.actual_paid_price);
+            const originalPrice = Number(item.original_price);
+            if (Math.abs(actualPrice - originalPrice) > 0.005 && !["Market Fluctuation", "Supplier Discount", "Correction"].includes(line.reason_for_change)) throw new Error(`A reason is required for the price change on ${invoice.reference}.`);
+            if (Math.abs(actualPrice - originalPrice) <= 0.005 && line.reason_for_change != null) throw new Error(`Remove the price-change reason for unchanged items on ${invoice.reference}.`);
+            actualInvoiceTotal += Number(item.quantity) * actualPrice;
+            if (Math.abs(actualPrice - originalPrice) > 0.005) changedLines.push({ purchaseItemId: item.id, originalPrice: Number(originalPrice.toFixed(2)), actualPrice: Number(actualPrice.toFixed(2)), reason: line.reason_for_change });
+          }
+          actualInvoiceTotal = Number(actualInvoiceTotal.toFixed(2));
+          const amount = Math.max(0, actualInvoiceTotal - Number(invoice.released_total));
           const limit = Number((invoice.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
           if (!amount || Number(invoice.payment_total) + amount > limit + 0.005) throw new Error(`Invoice ${invoice.reference} has no payable balance or exceeds its authorization limit.`);
           const reference = nextReference("PAY");
           const result = await db.prepare(`INSERT INTO payments (reference,purchase_request_id,amount,method,status,prepared_by,approved_by,released_by,created_at,approved_at,released_at)
             VALUES (?,?,?,?, 'RELEASED',?,?,?,?,?,?)`).run(reference,invoice.id,amount,method,user.id,user.id,user.id,now(),now(),now());
+          for (const line of changedLines) {
+            await db.prepare(`INSERT INTO payment_price_adjustments (payment_id,purchase_request_id,purchase_item_id,original_price,actual_paid_price,reason_for_change,actor_id,created_at)
+              VALUES (?,?,?,?,?,?,?,?)`).run(result.lastInsertRowid,invoice.id,line.purchaseItemId,line.originalPrice,line.actualPrice,line.reason,user.id,now());
+            await audit(user,"PAYMENT_PRICE_RECONCILED","payment",result.lastInsertRowid,{reference,purchaseReference:invoice.reference,purchaseItemId:line.purchaseItemId,originalPrice:line.originalPrice,actualPaidPrice:line.actualPrice,reasonForChange:line.reason});
+          }
           await audit(user,"PAYMENT_PREPARED","payment",result.lastInsertRowid,{reference,amount,method,batch:true});
           await audit(user,"PAYMENT_RELEASED","payment",result.lastInsertRowid,{reference,amount,method,batch:true});
           await createCustodyReceipt(user,{sourceType:"PAYMENT",sourceReference:reference,action:"PAYMENT_RELEASED",kilos:0,condition:method});

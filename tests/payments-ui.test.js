@@ -23,7 +23,7 @@ function harness() {
     return nodes.get(selector);
   };
   const purchases = [
-    { id: 11, reference: 'PR-101', supplier_id: 7, supplier_name: '<Market>', status: 'APPROVED', authorization_limit: 105, total_estimate: 100, released_total: 0, bank_name: 'Bank', items: [{ name: 'Tuna', quantity: 2, unit: 'kg' }] },
+    { id: 11, reference: 'PR-101', supplier_id: 7, supplier_name: '<Market>', status: 'APPROVED', authorization_limit: 105, total_estimate: 100, released_total: 0, bank_name: 'Bank', items: [{ id: 111, name: 'Tuna', quantity: 1, unit: 'kg', unitPrice: 100, actualPaidPrice: 100 }] },
     { id: 12, reference: 'PR-102', supplier_id: 8, supplier_name: 'Seafood', status: 'APPROVED', total_estimate: 200, released_total: 0, bank_name: 'GCash' },
     { id: 13, reference: 'PR-999', supplier_name: 'Held supplier', status: 'HELD' }
   ];
@@ -32,7 +32,7 @@ function harness() {
     state: { user: { id: 'accountant-1', role: 'ACCOUNTANT' } }, URLSearchParams,
     store: { get: key => stored.get(key), set: (key, value) => stored.set(key, value) }, key: (_kind, task) => task,
     id: () => 'payment-test-key', updateSyncStatus() {},
-    $: node, $$: () => [], requestMoney: value => `₱${Number(value).toFixed(2)}`, escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'), feedback() {},
+    $: (selector, root) => root?.querySelector ? root.querySelector(selector) : node(selector), $$: (selector, root) => root?.querySelectorAll ? root.querySelectorAll(selector) : [], requestMoney: value => `\u20b1${Number(value).toFixed(2)}`, escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'), feedback() {},
     api: async (url, options) => {
       calls.push([url, options]);
       if (options?.method === 'POST') return { payment: { id: 99 } };
@@ -99,16 +99,16 @@ test('Main Ledger Select all only updates checkboxes inside its visible tbody', 
 test('Due Date and Amount sort buttons independently toggle arrow direction', async () => {
   const ui = harness();
   await ui.context.loadPayments();
-  assert.equal(ui.node('#payment-sort-due').textContent, 'Due date ↑');
-  assert.equal(ui.node('#payment-sort-amount').textContent, 'Amount ↓');
+  assert.equal(ui.node('#payment-sort-due').textContent, 'Due date \u2191');
+  assert.equal(ui.node('#payment-sort-amount').textContent, 'Amount \u2193');
   ui.node('#payment-sort-due').click();
   assert.equal(vm.runInContext('paymentSortField', ui.context), 'due_date');
   assert.equal(vm.runInContext('paymentSortAscending.due_date', ui.context), false);
-  assert.equal(ui.node('#payment-sort-due').textContent, 'Due date ↓');
+  assert.equal(ui.node('#payment-sort-due').textContent, 'Due date \u2193');
   ui.node('#payment-sort-amount').click();
   assert.equal(vm.runInContext('paymentSortField', ui.context), 'amount');
   assert.equal(vm.runInContext('paymentSortAscending.amount', ui.context), true);
-  assert.equal(ui.node('#payment-sort-amount').textContent, 'Amount ↑');
+  assert.equal(ui.node('#payment-sort-amount').textContent, 'Amount \u2191');
 });
 
 test('urgent rows INV-1001 and INV-1007 do not get the blue unread highlight', async () => {
@@ -131,17 +131,44 @@ test('mixed supplier selection renders separate groups and pays only the clicked
   ui.context.selectedPaymentPurchases.add(12);
   ui.context.openPaymentReview();
   const modal = ui.node('#payment-review-content').innerHTML;
-  assert.match(modal, /Review payment · &lt;Market&gt;/);
-  assert.match(modal, /Review payment · Seafood/);
+  assert.match(modal, /Review payment \u00b7 &lt;Market&gt;/);
+  assert.match(modal, /Review payment \u00b7 Seafood/);
+  assert.match(modal, /Old PO Price/);
+  assert.match(modal, /Actual Invoice Price/);
+  assert.match(modal, /data-review-price[^>]+value="100\.00"/);
+  const classes = new Set();
+  const content = ui.node('#payment-review-content');
+  const reasonSelect = { required: false, value: '', dataset: { invoiceId: '11', purchaseItemId: '111' }, closest: () => line };
+  const reasonWrap = { hidden: true };
+  const varianceCell = { textContent: '', classList: { add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)) } };
+  const lineSubtotal = { textContent: '' };
+  const line = { querySelector: selector => ({ '.payment-price-reason': reasonWrap, '[data-review-reason]': reasonSelect, '[data-review-variance]': varianceCell, '[data-review-line-subtotal]': lineSubtotal })[selector] };
+  const actualPrice = { value: '125.00', dataset: { invoiceId: '11', purchaseItemId: '111', originalPrice: '100.00', quantity: '1' }, closest: selector => selector === '[data-review-line]' ? line : null };
+  const invoiceGross = { textContent: '' }, invoiceBalance = { textContent: '' }, supplierTotal = { textContent: '' };
+  const invoiceSection = { dataset: { releasedTotal: '0' }, querySelectorAll: selector => selector === '[data-review-price]' ? [actualPrice] : [], querySelector: selector => selector === '[data-review-invoice-gross]' ? invoiceGross : invoiceBalance };
+  const supplierGroup = { querySelectorAll: selector => selector === '[data-review-invoice-balance]' ? [invoiceBalance] : [], querySelector: () => supplierTotal };
+  content.querySelectorAll = selector => selector === '[data-review-invoice]' ? [invoiceSection] : selector === '[data-review-supplier]' ? [supplierGroup] : [];
+  content.input({ target: { closest: selector => selector === '[data-review-price]' ? actualPrice : null } });
+  assert.equal(reasonWrap.hidden, false);
+  assert.match(varianceCell.textContent, /\+.*25\.00/);
+  assert.equal(classes.has('payment-variance-high'), true);
+  assert.match(lineSubtotal.textContent, /125\.00/);
+  assert.match(invoiceGross.textContent, /125\.00/);
+  assert.match(invoiceBalance.textContent, /125\.00/);
+  assert.match(supplierTotal.textContent, /125\.00/);
+  assert.match(ui.node('#payment-selection-summary').textContent, /325\.00/);
+  reasonSelect.value = 'Market Fluctuation';
+  content.change({ target: { closest: selector => selector === '[data-review-reason]' ? reasonSelect : null } });
   const payMarket = { dataset: { paymentConfirmSupplier: '7', paymentMethod: 'BANK' }, disabled: false };
-  ui.node('#payment-review-content').click({ target: { closest: () => payMarket } });
+  content.click({ target: { closest: () => payMarket } });
   await new Promise(resolve => setImmediate(resolve));
   const submission = ui.calls.find(([url, options]) => url === '/api/payments/batch' && options?.method === 'POST');
   assert.deepEqual(JSON.parse(submission[1].body).purchaseRequestIds, [11]);
+  assert.deepEqual(JSON.parse(submission[1].body).priceAdjustments, [{ invoice_id: 11, purchase_item_id: 111, original_price: 100, actual_paid_price: 125, reason_for_change: 'Market Fluctuation' }]);
   assert.equal(ui.context.selectedPaymentPurchases.has(11), false);
   assert.equal(ui.context.selectedPaymentPurchases.has(12), true);
-  assert.match(ui.node('#payment-review-content').innerHTML, /Review payment · Seafood/);
-  assert.doesNotMatch(ui.node('#payment-review-content').innerHTML, /Review payment · &lt;Market&gt;/);
+  assert.match(ui.node('#payment-review-content').innerHTML, /Review payment \u00b7 Seafood/);
+  assert.doesNotMatch(ui.node('#payment-review-content').innerHTML, /Review payment \u00b7 &lt;Market&gt;/);
 });
 
 const serverSource = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
