@@ -1274,6 +1274,16 @@ dialog p {
 .people-user-id { white-space:nowrap; font-variant-numeric:tabular-nums; font-weight:650 }
 #person-user-id { background:var(--wash); user-select:text }
 .payment-dashboard { padding:20px; margin-bottom:18px }
+.payment-subtabs { display:flex; gap:8px; margin:0 0 14px; border-bottom:1px solid var(--line) }
+.payment-subtab { padding:10px 16px; border:0; border-bottom:3px solid transparent; border-radius:8px 8px 0 0; background:transparent; color:var(--text-muted); font-weight:650; cursor:pointer }
+.payment-subtab.is-active { border-bottom-color:var(--primary); color:var(--text) }
+.price-variance-panel { margin:18px 0 }
+.price-variance-table-wrap { overflow-x:auto }
+.price-variance-table { width:100%; min-width:1000px; border-collapse:collapse }
+.price-variance-table th { padding:11px 12px; background:#e5effb; color:#1e3a5f; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; font-size:.82rem }
+.price-variance-table td { padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:middle }
+.price-variance-table tbody tr:nth-child(even) { background:var(--wash) }
+.actual-price-input { width:150px; min-height:36px; padding:6px 9px; text-align:right; font-variant-numeric:tabular-nums }
 .payment-dashboard .section-heading,.payment-history-section .section-heading { display:flex; align-items:center; justify-content:space-between; gap:14px }
 .payment-dashboard .section-heading>div:last-child { display:flex; gap:8px; flex-wrap:wrap }
 .payment-dashboard table { width:100%; border-collapse:collapse }
