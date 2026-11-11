@@ -31,6 +31,13 @@ async function changeInventory(db, body, user, audit, now) {
     const onHand = itemType === 'DISH' ? (item?.onHand || 0) : Number(body.onHand), reorderPoint = itemType === 'DISH' ? 0 : Number(body.reorderPoint), usualPrice = itemType === 'DISH' ? 0 : Number(body.usualPrice);
     if (!name || name.length > 100 || !tracksStock(name) || !buckets.includes(category) || !unit || unit.length > 20 ||
         ![onHand, reorderPoint, usualPrice].every(value => Number.isFinite(value) && value >= 0)) throw new Error('A valid name, bucket, unit and nonnegative quantities are required. Ice and water are not stock tracked.');
+    // Price is entered like the delivery screen: whole units or up to 2 decimals, never negative.
+    if (itemType !== 'DISH' && (!/^\d+(\.\d{1,2})?$/.test(String(body.usualPrice)) || !Number.isSafeInteger(Math.round(usualPrice * 100)) || usualPrice >= 1e14)) throw new Error('Enter a price with up to 2 decimal places, for example 350 or 350.50.');
+    // A manual price change has to say why, and keeps current_price and its history in step.
+    const priceChanged = action === 'edit' && itemType !== 'DISH' && usualPrice !== item.usualPrice;
+    const priceNote = String(body.priceNote || '').trim();
+    if (priceChanged && !priceNote) throw new Error('A note is required to explain the price change.');
+    if (priceNote.length > 500) throw new Error('The price note must be 500 characters or fewer.');
     if (item && onHand < item.reserved) throw new Error('Stock cannot be lower than the reserved quantity.');
     if (item && body.expectedOnHand !== undefined && Number(body.expectedOnHand) !== item.onHand) throw new Error('Stock changed since you opened this item. Refresh inventory before editing.');
     const duplicate = await db.prepare('SELECT id FROM stock_items WHERE lower(name) = lower(?) AND id <> ?').get(name, item?.id || 0);
@@ -49,6 +56,13 @@ async function changeInventory(db, body, user, audit, now) {
     if (delta !== 0) {
       await db.prepare("INSERT INTO inventory_ledger (stock_item_id,action,kilos,reference,actor_id,created_at) VALUES (?, 'MANUAL_ADJUSTMENT', ?, ?, ?, ?)").run(item.id, delta, `INVENTORY-${item.id}`, user.id, now());
       await audit(user, 'INVENTORY_ADJUSTED', 'stock_item', item.id, { delta, onHand, reason });
+    }
+    if (priceChanged) {
+      await db.prepare('UPDATE stock_items SET current_price = ?, price_updated_at = ? WHERE id = ?').run(usualPrice, now(), item.id);
+      await db.prepare(`INSERT INTO item_price_history
+        (stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at)
+        VALUES (?, ?, (statement_timestamp() AT TIME ZONE 'Asia/Manila')::date, 'MANUAL', NULL, ?, ?, ?)`)
+        .run(item.id, usualPrice, user.id, priceNote, now());
     }
     await audit(user, `INVENTORY_${action.toUpperCase()}`, 'stock_item', item.id, { before: action === 'edit' ? items.find(row => row.id === item.id) : null, name, category, itemType, unit, onHand, reorderPoint, usualPrice, reason });
   } else if (['show', 'hide', 'remove', 'restore'].includes(action)) {
