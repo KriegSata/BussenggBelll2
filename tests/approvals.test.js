@@ -15,7 +15,7 @@ function harness(role, confirm = true) {
   const node = (selector) => {
     if (!nodes.has(selector)) nodes.set(selector, {
       textContent: '', innerHTML: '', disabled: false, addEventListener(_, handler) { this.click = handler; },
-      before() {}, after() {}, replaceChildren() { this.innerHTML = ''; }
+      before() {}, after() {}, insertAdjacentHTML(_,markup) { this.innerHTML+=markup; }, replaceChildren() { this.innerHTML = ''; }
     });
     return nodes.get(selector);
   };
@@ -41,6 +41,7 @@ function harness(role, confirm = true) {
     $: node,
     $$: selector => {
       if (selector === '[data-approval-details]') return []; 
+      if (selector === '[data-approval-page]') return [];
       const markup = node('#approvals-list').innerHTML;
       if (selector === '[data-entry]') {
         buttons.length = 0;
@@ -128,7 +129,7 @@ test('opening an approval marks it seen per user and preserves it on refresh', (
   const saved = new Map(), handlers = {}, classes = new Set(['approval-unseen']);
   const label = {}, row = { classList: { remove: key => classes.delete(key), add: key => classes.add(key) } };
   const details = { dataset: { approvalDetails: '0' }, isConnected: true, focus() { handlers.focused = true; }, closest: () => row, addEventListener: (_, handler) => { handlers.open = handler; } };
-  const list = { innerHTML: '' }, node = { addEventListener() {}, replaceChildren() {}, append() {} };
+  const list = { innerHTML: '', insertAdjacentHTML(_,markup) { this.innerHTML+=markup; } }, node = { addEventListener() {}, replaceChildren() {}, append() {} };
   const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; this.onclose?.(); } };
   const context = vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/approval-inbox.js'), 'utf8'), context);
@@ -147,4 +148,22 @@ test('opening an approval marks it seen per user and preserves it on refresh', (
   assert.match(list.innerHTML, /approval-seen/);
   context.renderApprovalInbox({ ...config, userId: 'manager-1' });
   assert.match(list.innerHTML, /approval-unseen/);
+});
+
+test('approvals show eight per page and bulk actions affect only that page', async () => {
+  const ui=harness('OWNER');
+  const requests=Array.from({length:19},(_,index)=>({id:index+1,reference:'PAGED-REQ-'+(index+1),status:'DRAFT',requested_by_name:'Kitchen',service:'LUNCH',kilos:1}));
+  ui.context.api=async url=>url==='/api/requests'?{requests}:url==='/api/purchases'?{purchases:[]}:{payments:[]};
+  await ui.context.loadApprovals();
+  let markup=ui.node('#approvals-list').innerHTML;
+  assert.equal((markup.match(/<article/g)||[]).length,8);assert.ok(markup.includes('1–8 of 19'));assert.ok(!markup.includes('PAGED-REQ-9'));
+  ui.context.state.approvalPage=2;await ui.context.loadApprovals();markup=ui.node('#approvals-list').innerHTML;
+  assert.equal((markup.match(/<article/g)||[]).length,8);assert.ok(markup.includes('9–16 of 19'));assert.ok(markup.includes('PAGED-REQ-9'));
+  await ui.buttons[0].click();assert.equal(ui.calls[0][0],'/api/requests/9/approve');
+  ui.calls.length=0;ui.node('[data-select-all]').click({target:{checked:true}});
+  await ui.node('bulk-decline').click();
+  assert.equal(ui.calls.length,8);assert.equal(ui.calls[0][0],'/api/requests/9/decline');assert.equal(ui.calls[7][0],'/api/requests/16/decline');
+  ui.context.state.approvalPage=3;await ui.context.loadApprovals();markup=ui.node('#approvals-list').innerHTML;
+  assert.equal((markup.match(/<article/g)||[]).length,3);assert.ok(markup.includes('17–19 of 19'));
+  requests.splice(1);await ui.context.loadApprovals();assert.equal(ui.context.state.approvalPage,1);assert.ok(ui.node('#approvals-list').innerHTML.includes('1–1 of 1'));
 });

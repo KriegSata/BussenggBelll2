@@ -1,4 +1,10 @@
-function renderApprovalInbox({ list, entries, userId, state, $, $$, escapeHTML: esc, requestMoney, confirmAction, postAction, id, feedback, reload, store }) {
+function renderApprovalInbox({ list, entries: allEntries, userId, state, $, $$, escapeHTML: esc, requestMoney, confirmAction, postAction, id, feedback, reload, store, page = state.approvalPage || 1 }) {
+  if(state.approvalPageUser!==userId) page=1;
+  state.approvalPageUser=userId;
+  const totalPages=Math.max(1,Math.ceil(allEntries.length/8));
+  page=Math.max(1,Math.min(totalPages,Number(page)||1));
+  state.approvalPage=page;
+  const entries=allEntries.slice((page-1)*8,page*8);
   const dialog = $('#approval-detail-dialog');
   if (dialog.open) dialog.close();
   const seenKey = `approval-seen:${userId}`;
@@ -82,5 +88,21 @@ function renderApprovalInbox({ list, entries, userId, state, $, $$, escapeHTML: 
   }
   $$('[data-entry]', list).forEach(button => button.addEventListener('click', () => review([entries[Number(button.dataset.entry)]], button.dataset.action)));
   $$('[data-bulk]', list).forEach(button => button.addEventListener('click', () => review(selected(), button.dataset.bulk)));
+  const pages=[...new Set([1,page-1,page,page+1,totalPages])].filter(number=>number>=1&&number<=totalPages).sort((a,b)=>a-b);
+  let previous=0;
+  const numbered=pages.map(number=>{
+    const gap=previous&&number-previous>1?'<span class="activity-page-gap" aria-hidden="true">…</span>':'';
+    previous=number;
+    return gap+'<button type="button" class="secondary" data-approval-page="'+number+'" aria-label="Page '+number+'"'+(number===page?' aria-current="page"':'')+'>'+number+'</button>';
+  }).join('');
+  list.insertAdjacentHTML('beforeend','<div class="activity-pagination"><span class="activity-page-range">'+((page-1)*8+1)+'–'+Math.min(page*8,allEntries.length)+' of '+allEntries.length+'</span><nav aria-label="Approvals pages"><button type="button" class="secondary" data-approval-page="'+(page-1)+'" '+(page===1?'disabled':'')+'>Previous</button>'+numbered+'<button type="button" class="secondary" data-approval-page="'+(page+1)+'" '+(page===totalPages?'disabled':'')+'>Next</button></nav></div>');
+  $$('[data-approval-page]',list).forEach(button=>button.addEventListener('click',()=>{
+    if(state.busy||button.disabled)return;
+    const status=$('#approvals-status');
+    if(status)list.before(status);
+    renderApprovalInbox({list,entries:allEntries,userId,state,$,$$,escapeHTML:esc,requestMoney,confirmAction,postAction,id,feedback,reload,store,page:Number(button.dataset.approvalPage)});
+    if(status)$('[data-selection-count]',list)?.after(status);
+    $('#approvals-list [aria-current="page"]')?.focus();
+  }));
   update();
 }
