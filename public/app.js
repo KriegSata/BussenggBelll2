@@ -113,6 +113,24 @@ function deliveryRows() {
   return $$('#delivery-items .delivery-row').map((row) => ({ name: $('.delivery-food', row).value, kilos: $('.accepted-kilos', row).value, category: $('.delivery-bucket', row).value }));
 }
 const requestMoney = value => `₱${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+$('.price-variance-table').addEventListener('input', event => {
+  const input = event.target.closest('.actual-price-input');
+  if (!input) return;
+
+  const cells = input.closest('tr').cells;
+  const actualPrice = input.value.trim() === '' ? NaN : Number(input.value);
+  const quantity = Number(String(cells[3].textContent).replace(/[^\d.-]/g, ''));
+  const oldPrice = Number(String(cells[4].textContent).replace(/[^\d.-]/g, ''));
+  if (![actualPrice, quantity, oldPrice].every(Number.isFinite)) {
+    cells[6].textContent = '';
+    cells[7].textContent = '';
+    return;
+  }
+
+  const variance = actualPrice - oldPrice;
+  cells[6].textContent = `${variance > 0 ? '+' : ''}${requestMoney(variance)}`;
+  cells[7].textContent = requestMoney(actualPrice * quantity);
+});
 function requestRows() {
   return $$('#request-items tr[data-stock-item]').map(row => ({ stockItemId: Number(row.dataset.stockItem), unitPrice: $('.request-price', row).value, quantity: $('.request-quantity', row).value }));
 }
