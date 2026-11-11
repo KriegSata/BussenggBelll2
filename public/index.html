@@ -253,8 +253,7 @@
       </section>
       <section class="view" data-panel="dishes">
         <article class="card">
-          <div class="section-heading"><h3>Displayed dishes, standby &amp; freezer</h3><button type="button" id="refresh-dishes" class="secondary">Refresh dishes</button></div>
-          <p class="muted">Today’s kitchen batches (Manila time). This view starts fresh each day.</p>
+          <div class="section-heading"><div class="eod-title"><h3>Displayed dishes, standby &amp; freezer</h3><span class="eod-info"><button type="button" aria-label="About dish status" aria-describedby="dish-status-help"><span aria-hidden="true">i</span></button><span id="dish-status-help" class="eod-tooltip" role="tooltip">Today’s kitchen batches (Manila time). This view starts fresh each day.</span></span></div><button type="button" id="refresh-dishes" class="secondary">Refresh dishes</button></div>
           <p id="dish-status-message" class="muted" role="status"></p>
           <div id="dish-status-table" class="table-card"></div>
         </article>
