@@ -697,6 +697,13 @@ let paymentShowAll = false;
 let selectedPaymentPurchases = new Set();
 let paymentSortField = 'due_date';
 let paymentSortAscending = true;
+function updatePaymentSelectionBar() {
+  const bar = $('#payment-selection-bar');
+  const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
+  const selectedTotal = rows.reduce((sum, p) => sum + Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)), 0);
+  bar.hidden = !rows.length || state.user?.role !== 'ACCOUNTANT';
+  $('#payment-selection-summary').textContent = `${rows.length} invoice${rows.length === 1 ? '' : 's'} selected | Total: ${requestMoney(selectedTotal)}`;
+}
 function renderPaymentDashboard() {
   const canPay = state.user?.role === 'ACCOUNTANT';
   const dateKey = p => p.due_date ? String(p.due_date).slice(0, 10) : '9999-12-31';
@@ -707,14 +714,13 @@ function renderPaymentDashboard() {
   const soonEnd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(tomorrow3);
   const priority = [...pending].sort((a,b) => dateKey(a).localeCompare(dateKey(b)) || amountDue(b)-amountDue(a));
   const shown = paymentShowAll ? priority : priority.slice(0, 5);
-  $('#payment-pending-list').innerHTML = shown.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? 'Select' : ''}</th><th>Purchase</th><th>Supplier</th><th>Due date</th><th>Remaining</th><th>Details</th></tr></thead><tbody>${shown.map(p => {
+  $('#payment-pending-list').innerHTML = shown.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? '<input type="checkbox" data-payment-select-all="urgent" aria-label="Select visible urgent payments">' : ''}</th><th>Invoice #</th><th>Supplier</th><th>Due date</th><th>Remaining</th></tr></thead><tbody>${shown.map(p => {
     const remaining = amountDue(p);
     const due = p.due_date ? dateKey(p) : 'Not set';
     const unread = canPay && !p.is_read;
-    return `<tr data-payment-row="${p.id}" class="${unread ? 'row-unread' : ''}"><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${due}</td><td>₱${remaining.toFixed(2)}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button></td></tr>`;
+    return `<tr data-payment-row="${p.id}" class="${unread ? 'row-unread' : ''}"><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td><a href="#payment-detail-${p.id}" class="payment-invoice-link" data-pay-detail="${p.id}">${escapeHTML(p.reference)}</a></td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${due}</td><td>₱${remaining.toFixed(2)}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No approved purchases have an unpaid balance.</p>';
   $('#payment-view-all').hidden = pending.length <= 5;
-  $('#payment-batch-button').hidden = !canPay;
   $('#payment-view-all').textContent = paymentShowAll ? 'Show top 5' : `View all (${pending.length})`;
   const supplierSelect = $('#payment-supplier-filter');
   if (supplierSelect) {
@@ -734,40 +740,43 @@ function renderPaymentDashboard() {
     const cmp = paymentSortField === 'amount' ? amountDue(a)-amountDue(b) : dateKey(a).localeCompare(dateKey(b));
     return (paymentSortAscending ? cmp : -cmp) || a.id-b.id;
   });
-  $('#payment-table').innerHTML = visible.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? '<input type="checkbox" id="payment-select-visible" aria-label="Select visible payments">' : ''}</th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>${visible.map(p => {
+  $('#payment-table').innerHTML = visible.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? '<input type="checkbox" data-payment-select-all="ledger" aria-label="Select visible payments">' : ''}</th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>${visible.map(p => {
     const due = dateKey(p), status = due && due < today ? 'Overdue' : due && due <= soonEnd ? 'Due soon' : 'Pending';
     return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="primary" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No pending invoices match these filters.</p>';
   $('#payment-table-summary').textContent = `${visible.length} of ${pending.length} pending invoices · Total payable listed: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-  const selectVisible = $('#payment-select-visible');
-  if (selectVisible) selectVisible.addEventListener('change', () => {
-    if (selectVisible.checked) {
-      const supplierIds = new Set(visible.map(p => p.supplier_id));
-      const alreadySelected = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
-      if (supplierIds.size > 1 || (alreadySelected.length && supplierIds.size && alreadySelected[0].supplier_id !== [...supplierIds][0])) { feedback('Select one supplier at a time.', true); selectVisible.checked = false; return; }
-      visible.forEach(p => selectedPaymentPurchases.add(p.id));
-    } else visible.forEach(p => selectedPaymentPurchases.delete(p.id));
-    renderPaymentDashboard();
-  });
-  $('#payment-batch-button').disabled = selectedPaymentPurchases.size === 0;
-  $$('[data-pay-select]').forEach(input => input.addEventListener('change', () => {
-    const purchase = approvedPaymentPurchases.find(p => p.id === Number(input.dataset.paySelect));
-    const selected = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
-    if (input.checked && selected.length && selected[0].supplier_id !== purchase.supplier_id) { input.checked = false; feedback('Pay one supplier at a time.', true); return; }
-    input.checked ? selectedPaymentPurchases.add(purchase.id) : selectedPaymentPurchases.delete(purchase.id);
+  $$('[data-payment-select-all]').forEach(selectAll => selectAll.addEventListener('change', () => {
+    const rows = selectAll.dataset.paymentSelectAll === 'urgent' ? shown : visible;
+    rows.forEach(p => selectAll.checked ? selectedPaymentPurchases.add(p.id) : selectedPaymentPurchases.delete(p.id));
     renderPaymentDashboard();
   }));
-  $$('[data-pay-detail]').forEach(button => button.addEventListener('click', async () => {
+  $$('[data-payment-select-all]').forEach(selectAll => {
+    const rows = selectAll.dataset.paymentSelectAll === 'urgent' ? shown : visible;
+    const selectedCount = rows.filter(p => selectedPaymentPurchases.has(p.id)).length;
+    selectAll.checked = rows.length > 0 && selectedCount === rows.length;
+    selectAll.indeterminate = selectedCount > 0 && selectedCount < rows.length;
+  });
+  updatePaymentSelectionBar();
+  $$('[data-pay-select]').forEach(input => input.addEventListener('change', () => {
+    const purchase = approvedPaymentPurchases.find(p => p.id === Number(input.dataset.paySelect));
+    if (!purchase) return;
+    input.checked ? selectedPaymentPurchases.add(purchase.id) : selectedPaymentPurchases.delete(purchase.id);
+    renderPaymentDashboard();
+    updatePaymentSelectionBar();
+  }));
+  $$('[data-pay-detail]').forEach(button => button.addEventListener('click', async event => {
+    event.preventDefault();
     const p = approvedPaymentPurchases.find(entry => entry.id === Number(button.dataset.payDetail));
-    const row = button.closest('tr');
-    if (canPay && row?.hasAttribute('data-payment-row') && !p.is_read) {
-      row.classList.remove('row-unread');
+    if (!p) return;
+    if (canPay && !p.is_read) {
+      p.is_read = true;
+      renderPaymentDashboard();
       button.disabled = true;
       try {
         await postAction(`/api/purchases/${p.id}/read`, id());
-        p.is_read = true;
       } catch (error) {
-        row.classList.add('row-unread');
+        p.is_read = false;
+        renderPaymentDashboard();
         feedback(`Could not save invoice read status. ${error.message}`, true);
       } finally { button.disabled = false; }
     }
@@ -777,11 +786,9 @@ function renderPaymentDashboard() {
   }));
   $$('[data-pay-now]').forEach(button => button.addEventListener('click', () => {
     const p = pending.find(entry => entry.id === Number(button.dataset.payNow));
-    const current = approvedPaymentPurchases.filter(entry => selectedPaymentPurchases.has(entry.id));
-    if (current.length && current[0].supplier_id !== p.supplier_id) { feedback('Pay one supplier at a time.', true); return; }
     selectedPaymentPurchases.add(p.id);
     renderPaymentDashboard();
-    $('#payment-batch-button').click();
+    updatePaymentSelectionBar();
   }));
 }
 function lockPaymentForm() {
@@ -936,35 +943,58 @@ $('#payment-sort-due').addEventListener('click', () => { paymentSortField = 'due
 $('#payment-sort-amount').addEventListener('click', () => { paymentSortField = 'amount'; paymentSortAscending = !paymentSortAscending; $('#payment-sort-amount').textContent = `Amount ${paymentSortAscending ? 'ascending' : 'descending'}`; renderPaymentDashboard(); });
 $('#payment-view-all').addEventListener('click', () => { paymentShowAll = !paymentShowAll; renderPaymentDashboard(); });
 $('#payment-history-button').addEventListener('click', () => { $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#payment-filter').hidden = false; });
+$('#payment-review-selected').addEventListener('click', openPaymentReview);
 $$('[data-close-payment-dialog]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
-$('#payment-batch-button').addEventListener('click', () => {
-  const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
-  if (!rows.length || rows.some(p => p.supplier_id !== rows[0].supplier_id)) { feedback('Select purchases for one supplier.', true); return; }
-  const outstanding = p => Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0));
-  const payee = rows[0];
-  const method = /gcash/i.test(payee.bank_name || '') ? 'GCASH' : 'BANK';
-  const methodLabel = method === 'GCASH' ? 'GCash' : 'Bank transfer';
-  $('#payment-review-content').dataset.method = method;
-  $('#payment-review-content').innerHTML = `<h2>Review payment · ${escapeHTML(payee.supplier_name || 'Supplier not set')}</h2><section class="payment-review-payee"><h3>Payee details</h3><dl><div><dt>Bank / wallet</dt><dd>${escapeHTML(payee.bank_name || 'Not provided')}</dd></div><div><dt>Account name</dt><dd>${escapeHTML(payee.account_name || 'Not provided')}</dd></div><div><dt>Account number</dt><dd>${escapeHTML(payee.account_number || 'Not provided')}</dd></div><div><dt>Payment method</dt><dd>${methodLabel}</dd></div></dl></section><div class="payment-review-invoices"><table><thead><tr><th>Invoice #</th><th>Item</th><th>Amount</th></tr></thead><tbody>${rows.map(p => {
-    const itemNames = Array.isArray(p.items) && p.items.length ? p.items.map(item => `${escapeHTML(item.name)}${item.quantity ? ` · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')}` : ''}`).join(', ') : escapeHTML(p.invoice_description || '—');
-    return `<tr><td>${escapeHTML(p.reference)}</td><td>${itemNames}</td><td>${requestMoney(outstanding(p))}</td></tr>`;
-  }).join('')}</tbody></table></div><p class="payment-review-total"><span>Grand total</span><strong>${requestMoney(rows.reduce((sum,p) => sum + outstanding(p),0))}</strong></p>`;
-  $('#payment-review-dialog').showModal();
-});
-$('#payment-confirm').addEventListener('click', async () => {
-  if (state.busy) return;
-  const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
+function renderPaymentReview() {
+  const groups = new Map();
+  approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id)).forEach(p => {
+    const supplierKey = p.supplier_id == null ? `missing:${p.id}` : String(p.supplier_id);
+    if (!groups.has(supplierKey)) groups.set(supplierKey, []);
+    groups.get(supplierKey).push(p);
+  });
+  const content = $('#payment-review-content');
+  if (!groups.size) {
+    $('#payment-review-dialog').close();
+    content.innerHTML = '';
+    return;
+  }
+  content.innerHTML = [...groups.values()].map(rows => {
+    const payee = rows[0];
+    const method = /gcash/i.test(payee.bank_name || '') ? 'GCASH' : 'BANK';
+    const methodLabel = method === 'GCASH' ? 'GCash' : 'Bank transfer';
+    const supplierName = payee.supplier_name || 'Supplier not set';
+    const itemRows = rows.map(p => {
+      const itemNames = Array.isArray(p.items) && p.items.length ? p.items.map(item => `${escapeHTML(item.name)}${item.quantity ? ` · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')}` : ''}`).join(', ') : escapeHTML(p.invoice_description || '—');
+      return `<tr><td>${escapeHTML(p.reference)}</td><td>${itemNames}</td><td>${requestMoney(Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)))}</td></tr>`;
+    }).join('');
+    const total = rows.reduce((sum,p) => sum + Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)), 0);
+    const validSupplier = payee.supplier_id != null;
+    return `<section class="payment-review-group"><h2>Review payment · ${escapeHTML(supplierName)}</h2><section class="payment-review-payee"><h3>Payee details</h3><dl><div><dt>Bank / wallet</dt><dd>${escapeHTML(payee.bank_name || 'Not provided')}</dd></div><div><dt>Account name</dt><dd>${escapeHTML(payee.account_name || 'Not provided')}</dd></div><div><dt>Account number</dt><dd>${escapeHTML(payee.account_number || 'Not provided')}</dd></div><div><dt>Payment method</dt><dd>${methodLabel}</dd></div></dl></section><div class="payment-review-invoices"><table><thead><tr><th>Invoice #</th><th>Item</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><p class="payment-review-total"><span>Supplier subtotal</span><strong>${requestMoney(total)}</strong></p><button type="button" class="primary" data-payment-confirm-supplier="${escapeHTML(payee.supplier_id ?? '')}" data-payment-method="${method}" ${validSupplier ? '' : 'disabled'}>Pay / Confirm ${escapeHTML(supplierName)}</button></section>`;
+  }).join('');
+}
+function openPaymentReview() {
+  renderPaymentReview();
+  if (selectedPaymentPurchases.size) $('#payment-review-dialog').showModal();
+}
+$('#payment-review-content').addEventListener('click', async event => {
+  const button = event.target.closest('[data-payment-confirm-supplier]');
+  if (!button || state.busy) return;
+  const supplierId = Number(button.dataset.paymentConfirmSupplier);
+  const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id) && p.supplier_id === supplierId);
   if (!rows.length) return;
   state.busy = true;
+  $$('[data-payment-confirm-supplier]', $('#payment-review-content')).forEach(control => { control.disabled = true; });
   try {
-    const method = $('#payment-review-content').dataset.method || 'BANK';
-    await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method });
-    selectedPaymentPurchases.clear();
-    $('#payment-review-dialog').close();
-    feedback('Selected supplier payments released.');
+    await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method: button.dataset.paymentMethod });
+    rows.forEach(p => selectedPaymentPurchases.delete(p.id));
+    feedback(`Payments to ${rows[0].supplier_name || 'supplier'} released.`);
     await loadPayments(1);
-  } catch (error) { feedback(error.message, true); }
-  finally { state.busy = false; }
+    if (selectedPaymentPurchases.size) renderPaymentReview();
+    else $('#payment-review-dialog').close();
+  } catch (error) {
+    feedback(error.message, true);
+    $$('[data-payment-confirm-supplier]', $('#payment-review-content')).forEach(control => { control.disabled = false; });
+  } finally { state.busy = false; }
 });
 function populateActivityFilters() {
   const receipts = state.activityReceipts;

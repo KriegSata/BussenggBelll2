@@ -1284,7 +1284,15 @@ dialog p {
 .payment-dashboard input[type=checkbox] { width:18px; height:18px }
 .payment-dialog { width:min(560px,calc(100vw - 28px)); max-height:85vh; overflow:auto; border:1px solid var(--line); border-radius:16px; padding:24px; color:var(--ink); box-shadow:0 20px 70px #102a2860 }
 .payment-dialog::backdrop { background:#112e2a80 }
-.payment-confirm-actions { display:flex; justify-content:space-between }
+.payment-confirm-actions { display:flex; justify-content:flex-end }
+.payment-review-group { padding:0 0 22px; margin:0 0 22px; border-bottom:1px solid var(--line) }
+.payment-review-group:last-child { padding-bottom:0; margin-bottom:0; border-bottom:0 }
+.payment-review-group > .primary { margin-top:14px }
+.payment-selection-bar { position:fixed; z-index:30; left:50%; bottom:18px; transform:translateX(-50%); display:flex; align-items:center; justify-content:space-between; gap:24px; width:min(720px,calc(100vw - 32px)); padding:14px 18px; border:1px solid var(--line); border-radius:12px; background:var(--card); box-shadow:0 12px 36px rgb(0 0 0 / 18%) }
+.payment-selection-bar[hidden] { display:none }
+.payment-invoice-link { color:var(--ink); font-weight:700; text-decoration:none; text-underline-offset:2px }
+.payment-invoice-link:hover,.payment-invoice-link:focus-visible { color:var(--ink); text-decoration:underline }
+@media (max-width:560px) { .payment-selection-bar { align-items:stretch; flex-direction:column; gap:10px; bottom:10px } }
 #payment-review-content h2 { margin:0 0 20px; font-size:1.2rem }
 .payment-review-payee { margin:0 0 20px; padding:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg) }
 .payment-review-payee h3 { margin:0 0 12px; font-size:.95rem }
@@ -1306,6 +1314,9 @@ dialog p {
 .payment-table-card table { width:100%; border-collapse:collapse }
 .payment-table-card th,.payment-table-card td { padding:12px 14px; border-bottom:1px solid var(--line); text-align:left }
 .payment-table-card td:nth-child(5) { color:var(--teal-dark); font-weight:700; font-variant-numeric:tabular-nums }
+.payment-dashboard td:nth-child(5) { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+.payment-table-card td:last-child { padding-right:20px; white-space:nowrap }
+.payment-table-card td:last-child button { min-height:34px; padding:7px 12px; margin:2px 3px 2px 0 }
 .payment-table-card>p { padding:0 16px }
 .payment-dashboard .table-card { overflow-x:auto }
 @media(max-width:600px) { .payment-dashboard .section-heading { align-items:flex-start; flex-direction:column } .payment-dashboard table { min-width:650px } }

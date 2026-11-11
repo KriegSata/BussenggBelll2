@@ -13,14 +13,16 @@ function harness() {
     if (!nodes.has(selector)) nodes.set(selector, {
       value: '', innerHTML: '', textContent: '', disabled: false, hidden: false,
       classList: { add() {}, remove() {} }, setCustomValidity() {}, setAttribute(name, value) { this[name] = value; }, focus() {},
+      showModal() { this.open = true; }, close() { this.open = false; },
       addEventListener(event, handler) { this[event] = handler; },
+      click(event) { this.click?.(event); },
       reset() { for (const selector of ['#payment-from', '#payment-to', '#payment-filter-amount', '#payment-filter-method']) node(selector).value = ''; }
     });
     return nodes.get(selector);
   };
   const purchases = [
-    { id: 11, reference: 'PR-101', supplier_name: '<Market>', status: 'APPROVED', authorization_limit: 105 },
-    { id: 12, reference: 'PR-102', supplier_name: 'Seafood', status: 'APPROVED', total_estimate: 200 },
+    { id: 11, reference: 'PR-101', supplier_id: 7, supplier_name: '<Market>', status: 'APPROVED', authorization_limit: 105, total_estimate: 100, released_total: 0, bank_name: 'Bank', items: [{ name: 'Tuna', quantity: 2, unit: 'kg' }] },
+    { id: 12, reference: 'PR-102', supplier_id: 8, supplier_name: 'Seafood', status: 'APPROVED', total_estimate: 200, released_total: 0, bank_name: 'GCash' },
     { id: 13, reference: 'PR-999', supplier_name: 'Held supplier', status: 'HELD' }
   ];
   const records = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, reference: `PAY-${i + 1}`, purchase_reference: 'PR-101', created_at: '2026-10-21T00:00:00Z', amount: 10, status: 'APPROVED', method: 'CASH' }));
@@ -28,7 +30,7 @@ function harness() {
     state: { user: { id: 'accountant-1', role: 'ACCOUNTANT' } }, URLSearchParams,
     store: { get: key => stored.get(key), set: (key, value) => stored.set(key, value) }, key: (_kind, task) => task,
     id: () => 'payment-test-key', updateSyncStatus() {},
-    $: node, $$: () => [], escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'), feedback() {},
+    $: node, $$: () => [], requestMoney: value => `₱${Number(value).toFixed(2)}`, escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'), feedback() {},
     api: async (url, options) => {
       calls.push([url, options]);
       if (options?.method === 'POST') return { payment: { id: 99 } };
@@ -39,6 +41,7 @@ function harness() {
   });
   context.postAction = async (url, _key, body) => context.api(url, { method: 'POST', body: JSON.stringify(body) });
   vm.runInContext(code, context);
+  context.selectedPaymentPurchases = vm.runInContext('selectedPaymentPurchases', context);
   return { context, node, calls };
 }
 
@@ -55,6 +58,41 @@ test('payment dates are sent to the API and only five rows display per page', as
   assert.match(ui.node('#payments-page').textContent, /Page 3 of 3/);
   assert.equal(ui.node('#payments-next').disabled, true);
   assert.equal((ui.node('#payments').innerHTML.match(/<tr>/g) || []).length, 3);
+});
+
+test('selection stays synchronized across payment tables and updates the floating review bar', async () => {
+  const ui = harness();
+  await ui.context.loadPayments();
+  ui.context.selectedPaymentPurchases.add(11);
+  ui.context.renderPaymentDashboard();
+  assert.match(ui.node('#payment-pending-list').innerHTML, /class="payment-invoice-link"[^>]*>PR-101/);
+  assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, />View</);
+  assert.match(ui.node('#payment-pending-list').innerHTML, /data-pay-select="11" checked/);
+  assert.match(ui.node('#payment-table').innerHTML, /data-pay-select="11" checked/);
+  assert.equal(ui.node('#payment-selection-bar').hidden, false);
+  assert.match(ui.node('#payment-selection-summary').textContent, /1 invoice selected \| Total:/);
+  assert.match(ui.node('#payment-table').innerHTML, />View<\/button>/);
+  assert.match(ui.node('#payment-table').innerHTML, />Pay now<\/button>/);
+});
+
+test('mixed supplier selection renders separate groups and pays only the clicked supplier group', async () => {
+  const ui = harness();
+  await ui.context.loadPayments();
+  ui.context.selectedPaymentPurchases.add(11);
+  ui.context.selectedPaymentPurchases.add(12);
+  ui.context.openPaymentReview();
+  const modal = ui.node('#payment-review-content').innerHTML;
+  assert.match(modal, /Review payment · &lt;Market&gt;/);
+  assert.match(modal, /Review payment · Seafood/);
+  const payMarket = { dataset: { paymentConfirmSupplier: '7', paymentMethod: 'BANK' }, disabled: false };
+  ui.node('#payment-review-content').click({ target: { closest: () => payMarket } });
+  await new Promise(resolve => setImmediate(resolve));
+  const submission = ui.calls.find(([url, options]) => url === '/api/payments/batch' && options?.method === 'POST');
+  assert.deepEqual(JSON.parse(submission[1].body).purchaseRequestIds, [11]);
+  assert.equal(ui.context.selectedPaymentPurchases.has(11), false);
+  assert.equal(ui.context.selectedPaymentPurchases.has(12), true);
+  assert.match(ui.node('#payment-review-content').innerHTML, /Review payment · Seafood/);
+  assert.doesNotMatch(ui.node('#payment-review-content').innerHTML, /Review payment · &lt;Market&gt;/);
 });
 
 test('typed purchase searches rank reference prefixes and match suppliers without including held purchases', async () => {
