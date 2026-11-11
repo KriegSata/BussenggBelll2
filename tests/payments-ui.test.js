@@ -12,12 +12,12 @@ function harness() {
   const node = selector => {
     if (!nodes.has(selector)) nodes.set(selector, {
       value: '', innerHTML: '', textContent: '', disabled: false, hidden: false,
-      classList: { add() {}, remove() {} }, setCustomValidity() {}, setAttribute(name, value) { this[name] = value; }, focus() {},
+      classList: { classes: new Set(), add(name) { this.classes.add(name); }, remove(name) { this.classes.delete(name); }, contains(name) { return this.classes.has(name); } }, setCustomValidity() {}, setAttribute(name, value) { this[name] = value; }, focus() {},
       showModal() { this.open = true; }, close() { this.open = false; },
       querySelectorAll() { return this.tbodyCheckboxes || []; },
       addEventListener(event, handler) { this[event] = handler; },
       click(event) { this.click?.(event); },
-      reset() { for (const selector of ['#payment-from', '#payment-to', '#payment-filter-amount', '#payment-filter-method']) node(selector).value = ''; }
+      reset() {}
     });
     return nodes.get(selector);
   };
@@ -46,12 +46,10 @@ function harness() {
   return { context, node, calls };
 }
 
-test('payment dates are sent to the API and only five rows display per page', async () => {
+test('payment history keeps five-row pagination without the removed filter controls', async () => {
   const ui = harness();
-  ui.node('#payment-from').value = '2026-10-01';
-  ui.node('#payment-to').value = '2026-10-21';
   await ui.context.loadPayments(1);
-  assert.match(ui.calls[0][0], /page=1&from=2026-10-01&to=2026-10-21/);
+  assert.equal(ui.calls[0][0], '/api/payments?page=1');
   assert.equal((ui.node('#payments').innerHTML.match(/<tr>/g) || []).length, 6);
   assert.equal(ui.node('#payments-previous').disabled, true);
   assert.equal(ui.node('#payments-next').disabled, false);
@@ -61,20 +59,23 @@ test('payment dates are sent to the API and only five rows display per page', as
   assert.equal((ui.node('#payments').innerHTML.match(/<tr>/g) || []).length, 3);
 });
 
-test('Main Ledger selection updates the inline review toolbar and keeps urgent rows separate', async () => {
+test('Main Ledger selection updates the header and floating review bar while urgent rows stay separate', async () => {
   const ui = harness();
   await ui.context.loadPayments();
   ui.context.selectedPaymentPurchases.add(11);
   ui.context.renderPaymentDashboard();
   assert.match(ui.node('#payment-pending-list').innerHTML, /class="payment-invoice-link"[^>]*>PR-101/);
+  assert.equal(ui.node('#payment-form').innerHTML, '');
   assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, />View</);
   assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, /data-pay-select=/);
   assert.match(ui.node('#payment-table').innerHTML, /data-pay-select="11" checked/);
-  assert.equal(ui.node('#payment-review-selected').hidden, false);
-  assert.equal(ui.node('#payment-clear-selection').hidden, false);
+  assert.match(ui.node('#payment-table').innerHTML, /id="payment-select-visible"/);
+  assert.match(ui.node('#payment-table').innerHTML, /id="payment-clear-selection"/);
+  assert.equal(ui.node('#payment-selection-bar').classList.contains('is-visible'), true);
   assert.match(ui.node('#payment-selection-count').textContent, /1 selected/);
+  assert.match(ui.node('#payment-selection-summary').textContent, /1 invoice selected \| Total:.*100\.00/);
   assert.match(ui.node('#payment-table').innerHTML, />View<\/button>/);
-  assert.match(ui.node('#payment-table').innerHTML, />Pay now<\/button>/);
+  assert.match(ui.node('#payment-table').innerHTML, /class="secondary payment-row-pay"[^>]*>Pay now<\/button>/);
 });
 
 test('Main Ledger Select all only updates checkboxes inside its visible tbody', async () => {
@@ -82,7 +83,7 @@ test('Main Ledger Select all only updates checkboxes inside its visible tbody', 
   await ui.context.loadPayments();
   const ledgerCheckbox = { checked: false, dataset: { paySelect: '11' } };
   ui.node('#payment-table').tbodyCheckboxes = [ledgerCheckbox];
-  ui.node('#payment-select-visible').change({ target: { checked: true } });
+  ui.node('#payment-table').change({ target: { checked: true, matches: selector => selector === '#payment-select-visible' } });
   assert.equal(ledgerCheckbox.checked, true);
   assert.equal(ui.context.selectedPaymentPurchases.has(11), true);
   assert.equal(ui.context.selectedPaymentPurchases.has(12), false);
@@ -138,50 +139,6 @@ test('mixed supplier selection renders separate groups and pays only the clicked
   assert.doesNotMatch(ui.node('#payment-review-content').innerHTML, /Review payment · &lt;Market&gt;/);
 });
 
-test('typed purchase searches rank reference prefixes and match suppliers without including held purchases', async () => {
-  const ui = harness();
-  await ui.context.loadPayments();
-  ui.node('#payment-purchase').value = 'pr-10';
-  ui.node('#payment-purchase').input();
-  assert.match(ui.node('#payment-purchase-match').textContent, /Closest match: PR-101/);
-  assert.ok(ui.node('#payment-purchase-options').innerHTML.includes('PR-102'));
-  assert.ok(!ui.node('#payment-purchase-options').innerHTML.includes('PR-999'));
-  ui.node('#payment-purchase').value = 'market';
-  ui.node('#payment-purchase').input();
-  assert.match(ui.node('#payment-purchase-options').innerHTML, /&lt;Market&gt;/);
-  assert.ok(!ui.node('#payment-purchase-options').innerHTML.includes('PR-102'));
-  ui.node('#payment-purchase').value = 'PR-101';
-  ui.node('#payment-purchase').input();
-  assert.match(ui.node('#payment-purchase-match').textContent, /Selected: PR-101/);
-});
-
-test('submission maps the confirmed reference to its purchase ID and rejects incomplete matches', async () => {
-  const ui = harness();
-  await ui.context.loadPayments();
-  ui.node('#payment-purchase').value = 'PR-10';
-  await ui.node('#payment-form').submit({ preventDefault() {}, target: { reset() {} } });
-  assert.ok(!ui.calls.some(([, options]) => options?.method === 'POST'));
-  assert.match(ui.node('#payment-error').textContent, /Choose an approved purchase/);
-  ui.node('#payment-purchase').value = 'PR-101';
-  ui.node('#payment-amount').value = '50';
-  ui.node('#payment-method').value = 'CASH';
-  await ui.node('#payment-form').submit({ preventDefault() {}, target: { reset() {} } });
-  const saved = ui.calls.find(([, options]) => options?.method === 'POST');
-  assert.equal(JSON.parse(saved[1].body).purchaseRequestId, 11);
-});
-
-test('reversed dates block loading, and clearing the date filter resets pagination', async () => {
-  const ui = harness();
-  ui.node('#payment-from').value = '2026-10-22';
-  ui.node('#payment-to').value = '2026-10-21';
-  await ui.context.loadPayments();
-  assert.equal(ui.calls.length, 0);
-  assert.match(ui.node('#payment-filter-status').textContent, /From must/);
-  ui.node('#clear-payment-filter').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ui.calls[0][0], '/api/payments?page=1');
-});
-
 const serverSource = fs.readFileSync(path.join(__dirname, '../src/server.js'), 'utf8');
 const route = serverSource.slice(serverSource.indexOf('    if (req.method === "GET" && pathname === "/api/payments")'), serverSource.indexOf('    const purchaseAction ='));
 async function getPayments(query) {
@@ -215,34 +172,6 @@ test('server rejects invalid dates and page values before querying', async () =>
     assert.equal(result.status, 400, query);
     assert.equal(queries.length, 0);
   }
-});
-
-test('Record payment button opens and closes the form while other roles cannot open it', async () => {
-  const ui = harness();
-  ui.context.setPaymentFormOpen(false);
-  ui.node('#toggle-payment-form').click();
-  assert.equal(ui.node('#payment-form').hidden, false);
-  assert.equal(ui.node('#toggle-payment-form')['aria-expanded'], 'true');
-  ui.node('#toggle-payment-form').click();
-  assert.equal(ui.node('#payment-form').hidden, true);
-  assert.equal(ui.node('#toggle-payment-form').textContent, 'Record payment');
-  ui.context.state.user.role = 'MANAGER';
-  ui.context.setPaymentFormOpen(true);
-  assert.equal(ui.node('#payment-form').hidden, true);
-});
-
-test('amount and method filters combine with dates and clear together', async () => {
-  const ui = harness();
-  ui.node('#payment-filter-amount').value = '50.25';
-  ui.node('#payment-filter-method').value = 'CASH';
-  ui.node('#payment-from').value = '2026-10-01';
-  await ui.context.loadPayments(1);
-  assert.match(ui.calls[0][0], /from=2026-10-01&amount=50.25&method=CASH/);
-  ui.node('#clear-payment-filter').click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(ui.node('#payment-filter-amount').value, '');
-  assert.equal(ui.node('#payment-filter-method').value, '');
-  assert.equal(ui.calls.at(-2)[0], '/api/payments?page=1');
 });
 
 test('server applies exact amount and method predicates before counting and paginating', async () => {

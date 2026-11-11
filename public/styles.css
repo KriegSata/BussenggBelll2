@@ -1289,17 +1289,21 @@ dialog p {
 .payment-review-group { padding:0 0 22px; margin:0 0 22px; border-bottom:1px solid var(--line) }
 .payment-review-group:last-child { padding-bottom:0; margin-bottom:0; border-bottom:0 }
 .payment-review-group > .primary { margin-top:14px }
-.payment-bulk { display:flex; align-items:center; gap:14px; min-height:52px; padding:9px 16px; background:var(--selected); border-bottom:1px solid var(--border-strong) }
-.payment-bulk-select { display:inline-flex; align-items:center; gap:8px; margin:0; color:var(--text); font-weight:650; white-space:nowrap }
-.payment-bulk-select input { width:18px; height:18px; margin:0; accent-color:var(--accent) }
-.payment-selection-count { color:var(--text-muted); font-size:.88rem; white-space:nowrap }
-.payment-bulk-actions { display:flex; align-items:center; gap:8px; margin-left:auto }
-.payment-bulk-actions button { min-height:34px; padding:7px 12px }
-.payment-bulk-actions button.secondary { color:var(--accent); border-color:var(--accent); background:#fff }
-.payment-bulk-actions button[hidden] { display:none }
+.payment-select-heading { min-width:180px; white-space:nowrap }
+.payment-select-heading label { display:inline-flex; align-items:center; gap:8px; margin:0 10px 0 0; cursor:pointer }
+#payment-table .payment-select-heading input[type=checkbox],#payment-table tbody input[data-pay-select] { width:18px; height:18px; min-height:0; margin:0; padding:0; accent-color:var(--accent); vertical-align:middle }
+#payment-table .payment-select-heading > span { color:var(--text-muted); font-size:.8rem; font-weight:500 }
+.payment-actions-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; white-space:nowrap }
+.payment-clear-selection { padding:0; min-height:0; border:0; background:transparent; color:var(--accent); font:inherit; font-size:.78rem; font-weight:650; opacity:0; pointer-events:none; transition:opacity .18s ease }
+.payment-clear-selection:disabled { cursor:default }
+#payment-table.has-payment-selection .payment-clear-selection { opacity:1; pointer-events:auto }
+.payment-selection-bar { position:fixed; z-index:40; left:50%; bottom:20px; display:flex; align-items:center; justify-content:space-between; gap:24px; width:min(760px,calc(100vw - 32px)); padding:14px 18px; border:1px solid #243554; border-radius:14px; background:#0a2152; color:#fff; box-shadow:0 14px 40px rgb(10 33 82 / 28%); opacity:0; visibility:hidden; pointer-events:none; transform:translate(-50%,calc(100% + 28px)); transition:transform .24s ease,opacity .2s ease,visibility .24s }
+.payment-selection-bar.is-visible { opacity:1; visibility:visible; pointer-events:auto; transform:translate(-50%,0) }
+.payment-selection-bar .primary { flex:0 0 auto }
+.payment-table-card .payment-row-pay { color:var(--accent); border-color:var(--accent); background:#fff }
 .payment-invoice-link { color:var(--ink); font-weight:700; text-decoration:none; text-underline-offset:2px }
 .payment-invoice-link:hover,.payment-invoice-link:focus-visible { color:var(--ink); text-decoration:underline }
-@media (max-width:560px) { .payment-bulk { flex-wrap:wrap; gap:8px 12px } .payment-bulk-actions { width:100%; margin-left:0 } .payment-bulk-actions button { flex:1 } }
+@media (max-width:560px) { .payment-selection-bar { align-items:stretch; flex-direction:column; gap:10px; bottom:10px } }
 #payment-review-content h2 { margin:0 0 20px; font-size:1.2rem }
 .payment-review-payee { margin:0 0 20px; padding:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg) }
 .payment-review-payee h3 { margin:0 0 12px; font-size:.95rem }

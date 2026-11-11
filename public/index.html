@@ -41,7 +41,7 @@
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
     <aside id="sync-status" class="card" hidden aria-label="Offline uploads"><p id="sync-message" role="status" aria-live="polite"></p><p class="muted">Cached entries stay on this device. Keep the app open or reopen it to upload after reconnecting.</p><button id="retry-sync" type="button" class="secondary">Retry upload</button></aside>
     <div id="workspace-content" hidden>
-      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2><span id="people-message" role="status" aria-live="polite" hidden></span></div><div><button id="return-to-override" class="secondary hidden">Return to Override choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button data-page-action="payments" type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button><button data-page-action="payments" type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter" hidden>Filter payments</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
+      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2><span id="people-message" role="status" aria-live="polite" hidden></span></div><div><button id="return-to-override" class="secondary hidden">Return to Override choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
       <section class="view" data-panel="override">
         <div class="card override-picker">
           <h2>What do you want to override?</h2>
@@ -67,38 +67,11 @@
         </div>
         <div class="card payment-table-card">
           <div class="payment-table-toolbar"><label class="payment-search">Search<input id="payment-search" type="search" placeholder="Invoice or supplier"></label><label>Supplier<select id="payment-supplier-filter"><option value="">All suppliers</option></select></label><label>View<select id="payment-status-filter"><option value="ALL">All pending</option><option value="OVERDUE">Overdue</option><option value="DUE_SOON">Due soon</option><option value="PENDING">Pending</option></select></label><div class="payment-sort-controls"><button type="button" class="secondary" id="payment-sort-due" aria-label="Sort by due date, ascending">Due date ↑</button><button type="button" class="secondary" id="payment-sort-amount" aria-label="Sort by amount, descending">Amount ↓</button></div></div>
-          <div class="payment-bulk"><label class="payment-bulk-select"><input type="checkbox" id="payment-select-visible" aria-label="Select all visible payments"> <span>Select all</span></label><span id="payment-selection-count" class="payment-selection-count" role="status" aria-live="polite">0 selected</span><div class="payment-bulk-actions"><button type="button" id="payment-review-selected" class="primary" hidden>Review selected payment</button><button type="button" id="payment-clear-selection" class="secondary" hidden>Clear selection</button></div></div>
           <div id="payment-table"></div><p id="payment-table-summary" class="muted"></p>
         </div>
         <dialog id="payment-detail-dialog" class="payment-dialog"><div id="payment-detail-content"></div><div class="form-actions"><button type="button" class="secondary" data-close-payment-dialog>Close</button></div></dialog>
         <dialog id="payment-review-dialog" class="payment-dialog"><div id="payment-review-content"></div><div class="form-actions payment-confirm-actions"><button type="button" class="secondary" data-close-payment-dialog>Cancel</button></div></dialog>
-        <form id="payment-form" class="card entry-form" hidden>
-          <h3>Record payment</h3>
-          <label>Approved purchase
-            <input id="payment-purchase" list="payment-purchase-options" required autocomplete="off" placeholder="Type purchase reference or supplier">
-            <datalist id="payment-purchase-options"></datalist>
-          </label>
-          <p id="payment-purchase-match" class="muted" role="status"></p>
-          <div class="form-grid">
-            <label>Amount<input id="payment-amount" type="number" min="0" step="0.01" required placeholder="Enter amount"></label>
-            <label>Payment method
-              <select id="payment-method" required>
-                <option value="CASH">Cash</option>
-                <option value="BANK">Bank</option>
-                <option value="GCASH">GCash</option>
-              </select>
-            </label>
-          </div>
-          <label>Proof reference<input id="payment-proof" placeholder="Receipt or proof reference"></label>
-          <p class="form-error hidden" id="payment-error" role="alert"></p>
-          <div class="form-actions"><button class="primary" type="submit">Record payment</button></div>
-        </form>
-        <form id="payment-filter" class="card activity-filter" hidden>
-          <h3>Filter payments</h3>
-          <div class="form-grid"><label>From<input id="payment-from" type="date"></label><label>To<input id="payment-to" type="date"></label><label>Amount (₱)<input id="payment-filter-amount" type="number" min="0" step="0.01" placeholder="Any amount"></label><label>Supplier<input id="payment-filter-supplier" placeholder="Any supplier"></label><label>Payment method<select id="payment-filter-method"><option value="">All methods</option><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="GCASH">GCash</option></select></label></div>
-          <div class="form-actions"><button type="button" id="clear-payment-filter" class="secondary">Clear filter</button><button type="submit" class="primary">Apply filter</button></div>
-          <p id="payment-filter-status" class="muted" role="status"></p>
-        </form>
+        <div id="payment-selection-bar" class="payment-selection-bar" aria-hidden="true"><strong id="payment-selection-summary"></strong><button type="button" id="payment-review-selected" class="primary">Review &amp; Pay Selected</button></div>
         <div id="payment-history-section" class="card table-card"><h3>Payment history</h3><p class="muted">Recorded transactions appear here.</p><div id="payments"></div><div class="form-actions"><button type="button" id="payments-previous" class="secondary" disabled>Previous</button><span id="payments-page" role="status"></span><button type="button" id="payments-next" class="secondary" disabled>Next</button></div></div>
       </section>
       <section class="view" data-panel="eod">

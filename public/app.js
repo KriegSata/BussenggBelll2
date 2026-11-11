@@ -64,7 +64,6 @@ async function syncPendingEntries() {
       for (const storageKey of entry.storageKeys) if (store.get(storageKey.slice(5))?.key === entry.key) store.set(storageKey.slice(5), null);
       if (state.user.id === entry.userId) {
         if (forms[entry.task]) restoreForm(entry.task);
-        if (entry.task === 'payment') { $('#payment-form').reset(); setPaymentFormOpen(false); }
         if (entry.task === 'inventory-management') resetInventoryForm();
         if (state.correction?.key === entry.key) { $('#correction-dialog').close(); state.correction = null; }
       }
@@ -88,7 +87,6 @@ async function syncPendingEntries() {
     $('#station-select').disabled = false;
     Object.keys(forms).forEach(task => lockForm(task, false));
     lockInventoryManager();
-    lockPaymentForm();
     updateSyncStatus();
   }
 }
@@ -458,9 +456,7 @@ async function setTask(task, focus = true) {
   $('#refresh-stock').textContent = state.user.role === 'ONLINE_MARKETING' ? 'Refresh takeout' : 'Refresh stock';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
-  $$('[data-page-action]').forEach(button => {
-    button.hidden = button.dataset.pageAction !== task || (button.id === 'toggle-payment-form' && state.user.role !== 'ACCOUNTANT');
-  });
+  $$('[data-page-action]').forEach(button => { button.hidden = button.dataset.pageAction !== task; });
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
   if (forms[task] && focus) $('select, input:not([type=radio]), button', document.getElementById(forms[task]))?.focus();
@@ -704,12 +700,21 @@ function updatePaymentSelectionBar() {
   const canPay = state.user?.role === 'ACCOUNTANT';
   const selectAll = $('#payment-select-visible');
   const selectedVisible = visiblePaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id)).length;
-  selectAll.checked = visiblePaymentPurchases.length > 0 && selectedVisible === visiblePaymentPurchases.length;
-  selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visiblePaymentPurchases.length;
-  selectAll.disabled = !canPay || visiblePaymentPurchases.length === 0;
-  $('#payment-selection-count').textContent = `${rows.length} selected`;
-  $('#payment-review-selected').hidden = !canPay || rows.length === 0;
-  $('#payment-clear-selection').hidden = !canPay || rows.length === 0;
+  if (selectAll) {
+    selectAll.checked = visiblePaymentPurchases.length > 0 && selectedVisible === visiblePaymentPurchases.length;
+    selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visiblePaymentPurchases.length;
+    selectAll.disabled = !canPay || visiblePaymentPurchases.length === 0;
+  }
+  const count = $('#payment-selection-count');
+  if (count) count.textContent = `${rows.length} selected`;
+  const clear = $('#payment-clear-selection');
+  if (clear) clear.disabled = !canPay || rows.length === 0;
+  $('#payment-table').classList[rows.length ? 'add' : 'remove']('has-payment-selection');
+  const total = rows.reduce((sum, p) => sum + Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)), 0);
+  const bar = $('#payment-selection-bar');
+  bar.classList[canPay && rows.length ? 'add' : 'remove']('is-visible');
+  bar.setAttribute('aria-hidden', String(!canPay || rows.length === 0));
+  $('#payment-selection-summary').textContent = `${rows.length} invoice${rows.length === 1 ? '' : 's'} selected | Total: ${requestMoney(total)}`;
 }
 function renderPaymentDashboard() {
   const canPay = state.user?.role === 'ACCOUNTANT';
@@ -748,23 +753,16 @@ function renderPaymentDashboard() {
     return (paymentSortAscending[paymentSortField] ? cmp : -cmp) || a.id-b.id;
   });
   visiblePaymentPurchases = visible;
-  $('#payment-table').innerHTML = visible.length ? `<div class="table-card"><table><thead><tr><th></th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>${visible.map(p => {
+  $('#payment-table').innerHTML = `<div class="table-card"><table><thead><tr><th class="payment-select-heading">${canPay ? '<label><input type="checkbox" id="payment-select-visible" aria-label="Select all visible payments"><span>Select all</span></label><span id="payment-selection-count" role="status" aria-live="polite">0 selected</span>' : ''}</th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th class="payment-actions-heading">Actions${canPay ? '<button type="button" id="payment-clear-selection" class="payment-clear-selection">Clear selection</button>' : ''}</th></tr></thead><tbody>${visible.length ? visible.map(p => {
     const due = dateKey(p), status = due && due < today ? 'Overdue' : due && due <= soonEnd ? 'Due soon' : 'Pending';
-    return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="primary" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
-  }).join('')}</tbody></table></div>` : '<p class="muted">No pending invoices match these filters.</p>';
+    return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="secondary payment-row-pay" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="muted">No pending invoices match these filters.</td></tr>`}</tbody></table></div>`;
   $('#payment-table-summary').textContent = `${visible.length} of ${pending.length} pending invoices · Total payable listed: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
   $('#payment-sort-due').textContent = `Due date ${paymentSortAscending.due_date ? '↑' : '↓'}`;
   $('#payment-sort-due').setAttribute('aria-label', `Sort by due date, ${paymentSortAscending.due_date ? 'ascending' : 'descending'}`);
   $('#payment-sort-amount').textContent = `Amount ${paymentSortAscending.amount ? '↑' : '↓'}`;
   $('#payment-sort-amount').setAttribute('aria-label', `Sort by amount, ${paymentSortAscending.amount ? 'ascending' : 'descending'}`);
   updatePaymentSelectionBar();
-  $$('[data-pay-select]').forEach(input => input.addEventListener('change', () => {
-    const purchase = approvedPaymentPurchases.find(p => p.id === Number(input.dataset.paySelect));
-    if (!purchase) return;
-    input.checked ? selectedPaymentPurchases.add(purchase.id) : selectedPaymentPurchases.delete(purchase.id);
-    renderPaymentDashboard();
-    updatePaymentSelectionBar();
-  }));
   $$('[data-pay-detail]').forEach(button => button.addEventListener('click', async event => {
     event.preventDefault();
     const p = approvedPaymentPurchases.find(entry => entry.id === Number(button.dataset.payDetail));
@@ -787,55 +785,20 @@ function renderPaymentDashboard() {
   }));
   $$('[data-pay-now]').forEach(button => button.addEventListener('click', () => {
     const p = pending.find(entry => entry.id === Number(button.dataset.payNow));
+    selectedPaymentPurchases.clear();
     selectedPaymentPurchases.add(p.id);
     renderPaymentDashboard();
-    updatePaymentSelectionBar();
+    openPaymentReview();
   }));
-}
-function lockPaymentForm() {
-  const pending = store.get(key('pending', 'payment'));
-  $$('input, select, button', $('#payment-form')).forEach(control => { control.disabled = state.busy || Boolean(pending && !pending.blocked); });
-  const submit = $('#payment-form button[type="submit"]');
-  submit.disabled = state.busy;
-  submit.textContent = pending && !pending.blocked ? 'Retry saved payment' : 'Record payment';
-}
-function setPaymentFormOpen(open) {
-  const visible = open && state.user.role === 'ACCOUNTANT';
-  $('#payment-form').hidden = !visible;
-  $('#toggle-payment-form').setAttribute('aria-expanded', String(visible));
-  $('#toggle-payment-form').textContent = visible ? 'Close payment form' : 'Record payment';
-  if (visible) $('#payment-purchase').focus();
-}
-function paymentPurchaseMatches(value) {
-  const query = value.trim().toLowerCase();
-  return approvedPaymentPurchases.filter(purchase => `${purchase.reference} ${purchase.supplier_name || ''}`.toLowerCase().includes(query))
-    .sort((a, b) => Number(b.reference.toLowerCase().startsWith(query)) - Number(a.reference.toLowerCase().startsWith(query)) || a.reference.localeCompare(b.reference));
-}
-function updatePaymentPurchaseMatches() {
-  const input = $('#payment-purchase');
-  const matches = paymentPurchaseMatches(input.value);
-  input.setCustomValidity('');
-  $('#payment-purchase-options').innerHTML = matches.map(purchase => `<option value="${escapeHTML(purchase.reference)}">${escapeHTML(purchase.supplier_name || '')} · Authorized up to ${Number(purchase.authorization_limit ?? purchase.total_estimate ?? 0).toFixed(2)}</option>`).join('');
-  const exact = matches.find(purchase => purchase.reference.toLowerCase() === input.value.trim().toLowerCase());
-  $('#payment-purchase-match').textContent = exact ? `Selected: ${exact.reference} · ${exact.supplier_name || ''}` : input.value.trim() && matches.length ? `Closest match: ${matches[0].reference} · ${matches[0].supplier_name || ''}. Select a suggested purchase to confirm.` : matches.length ? 'Type a purchase reference or supplier to find a match.' : 'No approved purchases match.';
 }
 async function loadPayments(page = paymentPage) {
   const load = ++paymentLoad;
   const userId = state.user.id;
-  const from = $('#payment-from').value, to = $('#payment-to').value;
-  const amount = $('#payment-filter-amount').value, method = $('#payment-filter-method').value;
-  const supplier = $('#payment-filter-supplier').value.trim();
-  if (from && to && from > to) { $('#payments').innerHTML = ''; $('#payments-previous').disabled = true; $('#payments-next').disabled = true; $('#payments-page').textContent = ''; $('#payment-filter-status').textContent = 'From must be on or before To.'; return; }
   $('#payments-previous').disabled = true;
   $('#payments-next').disabled = true;
   $('#payments').innerHTML = '';
   $('#payments-page').textContent = 'Loading…';
   const query = new URLSearchParams({ page: String(page) });
-  if (from) query.set('from', from);
-  if (to) query.set('to', to);
-  if (amount !== '') query.set('amount', amount);
-  if (method) query.set('method', method);
-  if (supplier) query.set('supplier', supplier);
   const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=APPROVED')]);
   if (state.user.id !== userId || load !== paymentLoad) return;
   paymentPage = currentPage;
@@ -844,22 +807,6 @@ async function loadPayments(page = paymentPage) {
   $('#payments-next').disabled = currentPage >= totalPages;
   approvedPaymentPurchases = purchases.filter(purchase => purchase.status === 'APPROVED');
   renderPaymentDashboard();
-  const pendingPayment = store.get(key('pending', 'payment'));
-  if (pendingPayment && !$('#payment-purchase').value && state.user.role === 'ACCOUNTANT') {
-    $('#payment-purchase').value = approvedPaymentPurchases.find(purchase => purchase.id === pendingPayment.body.purchaseRequestId)?.reference || pendingPayment.purchaseReference || '';
-    $('#payment-amount').value = pendingPayment.body.amount;
-    $('#payment-method').value = pendingPayment.body.method;
-    $('#payment-proof').value = pendingPayment.body.proofPhoto || '';
-    setPaymentFormOpen(true);
-  }
-  lockPaymentForm();
-  $('#toggle-payment-form').hidden = state.task !== 'payments' || state.user.role !== 'ACCOUNTANT';
-  if (state.user.role !== 'ACCOUNTANT') setPaymentFormOpen(false);
-  updatePaymentPurchaseMatches();
-  $('#payment-filter-status').textContent = `${payments.length} of ${total} payment records shown. Dates use Asia/Manila.`;
-  if (state.user.role === 'ACCOUNTANT') {
-    $('#payment-form h3').textContent = `Record payment (5% allowance included)`;
-  }
   $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Supplier</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
     const action = payment.status === 'PENDING_APPROVAL' && ['MANAGER', 'OWNER'].includes(state.user.role)
       ? `<button class="secondary" data-payment="${payment.id}" data-action="approve">Approve payment</button>`
@@ -868,7 +815,7 @@ async function loadPayments(page = paymentPage) {
         : '';
     const remaining = Math.max(0, Number(payment.authorization_limit || 0) - Number(payment.payment_total || 0));
     return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${escapeHTML(payment.supplier_name || '')}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
-  }).join('')}</tbody></table>` : `<p class="muted">${from || to || amount !== '' || method || supplier ? 'No payments match these filters.' : 'No payments recorded yet.'}</p>`;
+  }).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>';
   $$('[data-payment]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
     state.busy = true;
@@ -881,60 +828,6 @@ async function loadPayments(page = paymentPage) {
     finally { state.busy = false; }
   }));
 }
-$('#payment-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (state.busy) return;
-  const error = $('#payment-error');
-  error.classList.add('hidden');
-  state.busy = true;
-  const button = $('button[type="submit"]', event.target);
-  button.disabled = true;
-  try {
-    let pending = store.get(key('pending', 'payment'));
-    if (!pending || pending.blocked) {
-      const purchase = approvedPaymentPurchases.find(purchase => purchase.reference.toLowerCase() === $('#payment-purchase').value.trim().toLowerCase());
-      if (!purchase) throw new Error('Choose an approved purchase from the matching suggestions.');
-      pending = { key: id(), path: '/api/payments', purchaseReference: purchase.reference, createdAt: pending?.createdAt || Date.now(), body: {
-        purchaseRequestId: purchase.id,
-        amount: Number($('#payment-amount').value),
-        method: $('#payment-method').value,
-        proofPhoto: $('#payment-proof').value.trim()
-      } };
-      store.set(key('pending', 'payment'), pending);
-    }
-    await postAction(pending.path, pending.key, pending.body);
-    store.set(key('pending', 'payment'), null);
-    event.target.reset();
-    setPaymentFormOpen(false);
-    feedback('Payment recorded and sent for approval.');
-    await loadPayments(1);
-  } catch (apiError) {
-    if (!apiError.uncertain) store.set(key('pending', 'payment'), null);
-    error.textContent = apiError.message;
-    error.classList.remove('hidden');
-  } finally {
-    state.busy = false;
-    lockPaymentForm();
-    updateSyncStatus();
-  }
-});
-$('#payment-purchase').addEventListener('input', updatePaymentPurchaseMatches);
-$('#toggle-payment-form').addEventListener('click', () => { if (!state.busy) setPaymentFormOpen($('#payment-form').hidden); });
-$('#toggle-payment-filter').addEventListener('click', () => {
-  const filter = $('#payment-filter');
-  filter.hidden = !filter.hidden;
-  $('#toggle-payment-filter').setAttribute('aria-expanded', String(!filter.hidden));
-  $('#toggle-payment-filter').textContent = filter.hidden ? 'Filter payments' : 'Hide filters';
-});
-$('#payment-filter').addEventListener('submit', event => {
-  event.preventDefault();
-  loadPayments(1).catch(error => { $('#payments').innerHTML = ''; $('#payment-filter-status').textContent = error.message; });
-});
-$('#clear-payment-filter').addEventListener('click', () => {
-  $('#payment-filter').reset();
-  $('#payment-filter-supplier').value = '';
-  loadPayments(1).catch(error => { $('#payments').innerHTML = ''; $('#payment-filter-status').textContent = error.message; });
-});
 $('#payments-previous').addEventListener('click', () => { if (!state.busy && paymentPage > 1) loadPayments(paymentPage - 1).catch(error => feedback(error.message, true)); });
 $('#payments-next').addEventListener('click', () => { if (!state.busy) loadPayments(paymentPage + 1).catch(error => feedback(error.message, true)); });
 $('#payment-search').addEventListener('input', renderPaymentDashboard);
@@ -943,18 +836,26 @@ $('#payment-status-filter').addEventListener('change', renderPaymentDashboard);
 $('#payment-sort-due').addEventListener('click', () => { paymentSortField = 'due_date'; paymentSortAscending.due_date = !paymentSortAscending.due_date; renderPaymentDashboard(); });
 $('#payment-sort-amount').addEventListener('click', () => { paymentSortField = 'amount'; paymentSortAscending.amount = !paymentSortAscending.amount; renderPaymentDashboard(); });
 $('#payment-view-all').addEventListener('click', () => { paymentShowAll = !paymentShowAll; renderPaymentDashboard(); });
-$('#payment-history-button').addEventListener('click', () => { $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#payment-filter').hidden = false; });
+$('#payment-history-button').addEventListener('click', () => { $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 $('#payment-review-selected').addEventListener('click', openPaymentReview);
-$('#payment-select-visible').addEventListener('change', event => {
-  const ledgerRows = $('#payment-table').querySelectorAll('tbody input[data-pay-select]');
-  ledgerRows.forEach(input => {
-    const purchaseId = Number(input.dataset.paySelect);
-    input.checked = event.target.checked;
-    event.target.checked ? selectedPaymentPurchases.add(purchaseId) : selectedPaymentPurchases.delete(purchaseId);
-  });
+$('#payment-table').addEventListener('change', event => {
+  if (event.target.matches('#payment-select-visible')) {
+    $('#payment-table').querySelectorAll('tbody input[data-pay-select]').forEach(input => {
+      const purchaseId = Number(input.dataset.paySelect);
+      input.checked = event.target.checked;
+      event.target.checked ? selectedPaymentPurchases.add(purchaseId) : selectedPaymentPurchases.delete(purchaseId);
+    });
+    renderPaymentDashboard();
+    return;
+  }
+  const rowCheckbox = event.target.closest('tbody input[data-pay-select]');
+  if (!rowCheckbox) return;
+  const purchaseId = Number(rowCheckbox.dataset.paySelect);
+  rowCheckbox.checked ? selectedPaymentPurchases.add(purchaseId) : selectedPaymentPurchases.delete(purchaseId);
   renderPaymentDashboard();
 });
-$('#payment-clear-selection').addEventListener('click', () => {
+$('#payment-table').addEventListener('click', event => {
+  if (!event.target.closest('#payment-clear-selection')) return;
   selectedPaymentPurchases.clear();
   renderPaymentDashboard();
 });
@@ -1595,8 +1496,6 @@ function useStation(user, initial = false) {
   peopleAttempt = null;
   $('#people-list').innerHTML = '';
   $('#people-message').textContent = '';
-  setPaymentFormOpen(false);
-  $('#toggle-payment-form').hidden = user.role !== 'ACCOUNTANT';
   cookedBatches = [];
   cookedBatchesAvailable = false;
   $('#cooked-batches').innerHTML = '';
