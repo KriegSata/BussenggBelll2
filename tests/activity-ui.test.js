@@ -9,7 +9,7 @@ const code = source.slice(source.indexOf('function populateActivityFilters('), s
 function harness() {
   const nodes = new Map();
   const node = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { value: '', textContent: '', innerHTML: '', addEventListener(event, handler) { this[event] = handler; } });
+    if (!nodes.has(selector)) nodes.set(selector, { value: '', textContent: '', innerHTML: '', insertAdjacentHTML(_,markup) { this.innerHTML+=markup; }, addEventListener(event, handler) { this[event] = handler; } });
     return nodes.get(selector);
   };
   const receipts = [
@@ -156,10 +156,103 @@ test('generated account userIDs appear in Recent activity without creating fake 
   await ui.context.loadActivity();
   assert.ok(ui.node('#activity-user-id').innerHTML.includes('USR-123 (&lt;New person&gt;)'));
   assert.ok(ui.node('#activity-person').innerHTML.includes('value="USR-123">&lt;New person&gt;'));
-  assert.ok(ui.node('#activity').innerHTML.includes('UserID: alex-1'));
+  assert.ok(ui.node('#activity').innerHTML.includes('<dt>UserID</dt><dd>alex-1</dd>'));
   ui.node('#activity-user-id').value = 'USR-123';
   ui.node('#activity-user-id').change();
   assert.equal(ui.node('#activity-person').value, 'USR-123');
   assert.match(ui.node('#activity').innerHTML, /No receipts match/);
   assert.equal(ui.context.state.activityReceipts.length, 6);
+});
+
+test('inbox entry opens in a modal, remembers seen state and restores focus on close', () => {
+  const ui=harness(),saved=new Map(),classes=new Set(['approval-unseen']);
+  const content={hidden:true},row={append(node){this.content=node;},classList:{remove:name=>classes.delete(name),add:name=>classes.add(name)}};
+  const trigger={dataset:{openActivity:'2'},isConnected:true,closest:()=>row,focus(){this.focused=true;},addEventListener(_,handler){this.click=handler;}};
+  const dialog=ui.node('#activity-detail-dialog');
+  dialog.showModal=()=>{dialog.open=true;};dialog.close=()=>{dialog.open=false;dialog.onclose?.();};
+  ui.node('#activity-detail-content').replaceChildren=node=>{dialog.content=node;};
+  ui.context.$=(selector,root)=>root?content:ui.node(selector);
+  ui.context['$'+'$']=selector=>selector==='[data-open-activity]'?[trigger]:[];
+  ui.context.store={get:key=>saved.get(key),set:(key,value)=>saved.set(key,value)};
+  ui.context.renderActivity();
+  assert.ok(!ui.node('#activity').innerHTML.includes('<details'));
+  assert.ok(ui.node('#activity').innerHTML.includes('activity-open'));
+  trigger.click();
+  assert.equal(dialog.open,true);assert.equal(dialog.content,content);assert.equal(content.hidden,false);
+  assert.equal(ui.node('#activity-detail-title').textContent,'RC-2');
+  assert.ok(classes.has('approval-seen'));
+  assert.ok(saved.get('activity-seen:alex-2').includes('2'));
+  ui.node('#activity-detail-close').onclick();
+  assert.equal(dialog.open,false);assert.equal(content.hidden,true);assert.equal(row.content,content);assert.equal(trigger.focused,true);
+});
+
+test('email toolbar selects entries and marks only their local seen state', () => {
+  const ui=harness(),saved=new Map();
+  const checks=['1','2'].map(id=>({checked:false,dataset:{selectActivity:id},addEventListener(_,handler){this.change=handler;},closest(){return {classList:{toggle(){}}};}}));
+  const buttons=['seen','unseen'].map(value=>({dataset:{markActivity:value},addEventListener(_,handler){this.click=handler;}}));
+  ui.context['$'+'$']=selector=>selector==='[data-select-activity]'?checks:selector==='[data-mark-activity]'?buttons:[];
+  ui.context.store={get:key=>saved.get(key),set:(key,value)=>saved.set(key,value)};
+  ui.context.renderActivity();
+  assert.ok(ui.node('#activity').innerHTML.includes('approval-bulk activity-inbox-toolbar'));
+  assert.ok(ui.node('#activity').innerHTML.includes('approval-row activity-row'));
+  ui.node('#activity-select-all').change({target:{checked:true}});
+  assert.equal(ui.node('#activity-selection-count').textContent,'2 selected');
+  assert.equal(buttons[0].disabled,false);
+  buttons[0].click();assert.equal(saved.get('activity-seen:alex-2').length,2);
+  buttons[1].click();assert.equal(saved.get('activity-seen:alex-2').length,0);
+});
+
+test('toolbar Undo checks permission, asks confirmation, and sends newest selected entries first', async () => {
+  const ui=harness(),calls=[],messages=[];
+  ui.context.state.user.role='OWNER';ui.receipts[2].reversible=true;
+  const checks=['2','3'].map(id=>({checked:true,dataset:{selectActivity:id},addEventListener(){}}));
+  ui.context['$'+'$']=selector=>selector==='[data-select-activity]'?checks:[];
+  let confirmed=false;
+  ui.context.confirmAction=async()=>confirmed;
+  ui.context.id=()=> 'undo-test';ui.context.deviceId='test-device';
+  ui.context.postAction=async url=>calls.push(url);
+  ui.context.feedback=(...args)=>messages.push(args);
+  ui.context.refreshStock=async()=>{};ui.context.loadActivity=async()=>{};
+  ui.context.renderActivity();
+  assert.equal(ui.node('#activity-undo-selected').disabled,false);
+  await ui.node('#activity-undo-selected').click();
+  assert.equal(calls.length,0);assert.equal(ui.context.state.busy,false);
+  confirmed=true;await ui.node('#activity-undo-selected').click();
+  assert.deepEqual(calls,['/api/custody/3/undo','/api/custody/2/undo']);
+  assert.match(messages[0][0],/2 entries undone/);
+  assert.equal(ui.node('#station-select').disabled,false);
+  checks[0].dataset.selectActivity='1';ui.context.renderActivity();
+  assert.equal(ui.node('#activity-undo-selected').disabled,true);
+});
+test('toolbar Undo stops on a rejected reversal and reports partial completion', async () => {
+  const ui=harness(),calls=[],messages=[];
+  ui.context.state.user.role='OWNER';ui.receipts[2].reversible=true;
+  const checks=['2','3'].map(id=>({checked:true,dataset:{selectActivity:id},addEventListener(){}}));
+  ui.context['$'+'$']=selector=>selector==='[data-select-activity]'?checks:[];
+  ui.context.confirmAction=async()=>true;ui.context.id=()=> 'undo-test';ui.context.deviceId='test';
+  ui.context.postAction=async url=>{calls.push(url);if(url.includes('/2/'))throw new Error('Later stock movement prevents undo.');};
+  ui.context.feedback=(...args)=>messages.push(args);
+  ui.context.refreshStock=async()=>{};ui.context.loadActivity=async()=>{};
+  ui.context.renderActivity();await ui.node('#activity-undo-selected').click();
+  assert.equal(calls.length,2);assert.match(messages[0][0],/1 entry undone.*Later stock movement/);
+  assert.equal(messages[0][1],true);assert.equal(ui.context.state.busy,false);
+});
+
+test('activity paginates eight rows, clamps pages and resets page when filters change', () => {
+  const ui=harness();
+  ui.context.state.activityReceipts=Array.from({length:19},(_,index)=>({...ui.receipts[1],id:index+100,source_reference:'PAGE-REF-'+index,receipt_number:'PAGE-'+index}));
+  ui.context.renderActivity();
+  let markup=ui.node('#activity').innerHTML;
+  assert.equal((markup.match(/data-open-activity=/g)||[]).length,8);
+  assert.ok(markup.includes('1–8 of 19'));assert.ok(!markup.includes('PAGE-REF-8'));
+  ui.context.renderActivity(2);markup=ui.node('#activity').innerHTML;
+  assert.equal((markup.match(/data-open-activity=/g)||[]).length,8);
+  assert.ok(markup.includes('9–16 of 19'));assert.ok(markup.includes('PAGE-REF-8'));assert.ok(!markup.includes('PAGE-REF-16'));
+  ui.context.renderActivity(99);markup=ui.node('#activity').innerHTML;
+  assert.equal((markup.match(/data-open-activity=/g)||[]).length,3);
+  assert.ok(markup.includes('17–19 of 19'));assert.equal(ui.context.state.activityPage,3);
+  ui.node('#activity-service').value='DINNER';ui.context.renderActivity();
+  assert.equal(ui.context.state.activityPage,1);
+  ui.context.renderActivity(3);ui.node('#activity-filter').submit({preventDefault(){}});
+  assert.equal(ui.context.state.activityPage,1);
 });

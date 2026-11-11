@@ -192,8 +192,8 @@
         </form>
       </section>
       <section class="view" data-panel="activity">
-        <form id="activity-filter" class="card activity-filter">
-          <h3>Filter history</h3>
+        <details class="card activity-filter-menu"><summary>Filter history</summary>
+        <form id="activity-filter" class="activity-filter" aria-label="Filter recent activity">
           <div class="form-grid">
             <label>Person<select id="activity-person"><option value="">All people</option></select></label>
             <label>userID (name of the person)<select id="activity-user-id"><option value="">All users</option></select></label>
@@ -212,6 +212,7 @@
           </div>
           <p id="activity-filter-status" class="muted" aria-live="polite"></p>
         </form>
+        </details>
         <div id="activity" class="stack"></div>
       </section>
       <section class="view" data-panel="overview">
@@ -328,6 +329,7 @@
       </aside>
     </div>
   </main>
+  <dialog id="activity-detail-dialog" aria-labelledby="activity-detail-title"><div class="approval-dialog-heading"><h2 id="activity-detail-title">Activity details</h2><button type="button" id="activity-detail-close" class="secondary">Close</button></div><div id="activity-detail-content"></div></dialog>
   <dialog id="approval-detail-dialog" aria-labelledby="approval-detail-title">
     <div class="approval-dialog-heading"><h2 id="approval-detail-title">Approval details</h2><button type="button" id="approval-detail-close" class="secondary" aria-label="Close approval details">Close</button></div>
     <div id="approval-detail-content"></div>

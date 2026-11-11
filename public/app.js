@@ -877,7 +877,7 @@ function populateActivityFilters() {
     select.value = available || keepMissing ? previous : '';
   }
 }
-function renderActivity() {
+function renderActivity(page = state.activityPage || 1) {
   const from = $('#activity-from').value ? new Date($('#activity-from').value).getTime() : -Infinity;
   const to = $('#activity-to').value ? new Date($('#activity-to').value).getTime() : Infinity;
   if (Number.isNaN(from) || Number.isNaN(to) || from > to) {
@@ -891,19 +891,123 @@ function renderActivity() {
     const timestamp = new Date(receipt.created_at).getTime();
     return timestamp >= from && timestamp <= to && (!person || receipt.actor_id === person) && (!action || receipt.action === action) && (!service || receipt.service === service);
   });
+  const filterKey=JSON.stringify([state.user.id,person,action,service,$('#activity-from').value,$('#activity-to').value]);
+  if(state.activityPageFilter!==filterKey) page=1;
+  state.activityPageFilter=filterKey;
+  const totalPages=Math.max(1,Math.ceil(filtered.length/8));
+  page=Math.max(1,Math.min(totalPages,Number(page)||1));
+  state.activityPage=page;
+  const pageReceipts=filtered.slice((page-1)*8,page*8);
   const reversed = new Set(state.activityReceipts.filter((receipt) => receipt.reversed).map((receipt) => receipt.id));
+  const activityDialog=$('#activity-detail-dialog');
+  if(activityDialog.open) activityDialog.close();
+  const activityStore=typeof store==='undefined'?null:store;
+  const seenKey=`activity-seen:${state.user.id}`;
+  const storedSeen=activityStore?.get(seenKey,[])||[];
+  const seen=new Set(Array.isArray(storedSeen)?storedSeen:[]);
   $('#activity-filter-status').textContent = `${filtered.length} of ${state.activityReceipts.length} receipt${state.activityReceipts.length === 1 ? '' : 's'} shown.`;
-  $('#activity').innerHTML = filtered.length ? filtered.map((receipt) => {
+  $('#activity').innerHTML = filtered.length ? '<div class="approval-bulk activity-inbox-toolbar"><label><input type="checkbox" id="activity-select-all"> Select all</label><span id="activity-selection-count" role="status" aria-live="polite">0 selected</span><span class="activity-inbox-count">'+filtered.length+' entries</span><button type="button" class="secondary" id="activity-undo-selected" disabled>Undo</button><button type="button" class="secondary" data-mark-activity="seen" disabled>Mark seen</button><button type="button" class="secondary" data-mark-activity="unseen" disabled>Mark unseen</button></div>' + pageReceipts.map((receipt) => {
     const takeoutItem = receipt.source_type === 'TAKEOUT' ? JSON.parse(receipt.items_json || '[]')[0] : null;
     const receiptQuantity = takeoutItem ? escapeHTML(`${takeoutItem.quantity} ${takeoutItem.unit}`) : kg(receipt.kilos);
     const eligible = receipt.reversible && !reversed.has(receipt.id) && (receipt.actor_id === state.user.id || ['OWNER', 'MANAGER'].includes(state.user.role));
-    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${receiptQuantity}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · UserID: ${escapeHTML(receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
+    const timestamp=new Date(receipt.created_at).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'});
+    const subject=escapeHTML(receipt.action.replaceAll('_',' '));
+    return `<article class="approval-row activity-row ${seen.has(String(receipt.id))?'approval-seen':'approval-unseen'} ${reversed.has(receipt.id)?'reversed':''}"><input type="checkbox" data-select-activity="${receipt.id}" aria-label="Select ${escapeHTML(receipt.receipt_number)}"><div class="approval-row-content"><button type="button" class="approval-open activity-open" data-open-activity="${receipt.id}" aria-haspopup="dialog"><span class="approval-subject activity-subject"><strong>${subject}${reversed.has(receipt.id)?' · Undone':''}</strong><span class="approval-reference">${escapeHTML(receipt.source_reference)}</span><span class="approval-preview activity-preview">${escapeHTML(receipt.actor_name||receipt.actor_id)}${receipt.service?' · '+escapeHTML(receipt.service):''}</span></span><span class="approval-amount activity-quantity">${Number(receipt.kilos)||takeoutItem ? receiptQuantity : '—'}</span><time datetime="${escapeHTML(receipt.created_at)}">${escapeHTML(timestamp)}</time></button><div class="activity-detail" hidden><h3>${subject} · ${receiptQuantity}${reversed.has(receipt.id)?' · Undone':''}</h3><dl class="activity-metadata"><dt>Person</dt><dd>${escapeHTML(receipt.actor_name||receipt.actor_id)}</dd><dt>UserID</dt><dd>${escapeHTML(receipt.actor_id)}</dd><dt>Reference</dt><dd>${escapeHTML(receipt.source_reference)}</dd><dt>Station</dt><dd>${escapeHTML(receipt.station)}</dd>${receipt.service?'<dt>Service</dt><dd>'+escapeHTML(receipt.service)+'</dd>':''}<dt>Date / time (Manila)</dt><dd>${escapeHTML(new Date(receipt.created_at).toLocaleString('en-PH',{timeZone:'Asia/Manila'}))}</dd><dt>Receipt</dt><dd>${escapeHTML(receipt.receipt_number)}</dd>${receipt.correction_of?'<dt>Linked receipt</dt><dd>#'+escapeHTML(receipt.correction_of)+'</dd>':''}</dl>${receipt.condition?'<p>'+escapeHTML(receipt.condition)+'</p>':''}<div class="actions">${eligible?`<button type="button" class="secondary" data-undo="${receipt.id}">Undo entry</button>`:''}${!receipt.correction_of?`<button type="button" class="text-button" data-correct="${receipt.id}">Add correction note</button>`:''}</div></div></div></article>`;
   }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match these filters.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
+  if(filtered.length) {
+    const pages=[...new Set([1,page-1,page,page+1,totalPages])].filter(number=>number>=1&&number<=totalPages).sort((a,b)=>a-b);
+    let previous=0;
+    const numbered=pages.map(number=>{
+      const gap=previous&&number-previous>1?'<span class="activity-page-gap" aria-hidden="true">…</span>':'';
+      previous=number;
+      return gap+'<button type="button" class="secondary" data-activity-page="'+number+'" aria-label="Page '+number+'"'+(number===page?' aria-current="page"':'')+'>'+number+'</button>';
+    }).join('');
+    $('#activity').insertAdjacentHTML('beforeend','<div class="activity-pagination"><span class="activity-page-range">'+((page-1)*8+1)+'–'+Math.min(page*8,filtered.length)+' of '+filtered.length+'</span><nav aria-label="Recent activity pages"><button type="button" class="secondary" data-activity-page="'+(page-1)+'" '+(page===1?'disabled':'')+'>Previous</button>'+numbered+'<button type="button" class="secondary" data-activity-page="'+(page+1)+'" '+(page===totalPages?'disabled':'')+'>Next</button></nav></div>');
+    $$('[data-activity-page]').forEach(button=>button.addEventListener('click',()=>{
+      if(state.busy||button.disabled)return;
+      renderActivity(Number(button.dataset.activityPage));
+      const current=$('#activity [aria-current="page"]');
+      current?.focus();
+    }));
+  }
+  const activityChecks = $$('[data-select-activity]');
+  const selectedActivity = () => activityChecks.filter(check=>check.checked);
+  const selectedReceipts = () => selectedActivity().map(check=>filtered.find(receipt=>String(receipt.id)===check.dataset.selectActivity));
+  const canUndoActivity = receipt => receipt && receipt.reversible && !receipt.correction_of && !reversed.has(receipt.id) && ['DELIVERY','BATCH','SERVICE_LOG'].includes(receipt.source_type) && (receipt.actor_id===state.user.id || ['OWNER','MANAGER'].includes(state.user.role));
+  const updateActivitySelection = () => {
+    const count=selectedActivity().length,all=$('#activity-select-all');
+    if(!all)return;
+    all.checked=activityChecks.length>0&&count===activityChecks.length;
+    all.indeterminate=count>0&&count<activityChecks.length;
+    $('#activity-selection-count').textContent=count+' selected';
+    $('#activity-undo-selected').disabled=state.busy || !count || !selectedReceipts().every(canUndoActivity);
+    $('#activity-undo-selected').title=count && !selectedReceipts().every(canUndoActivity) ? 'Select only entries you are allowed to undo.' : 'Undo selected entries';
+    $$('[data-mark-activity]').forEach(button=>{button.disabled=!count;});
+  };
+  if(filtered.length) {
+    $('#activity-undo-selected').addEventListener('click',async()=>{
+      if(state.busy) return;
+      const chosen=selectedReceipts().sort((a,b)=>Number(b.id)-Number(a.id));
+      if(!chosen.length || !chosen.every(canUndoActivity)) return;
+      state.busy=true;
+      $('#station-select').disabled=true;
+      const controls=$$('input,button',$('#activity')).map(control=>[control,control.disabled]);
+      let attempted=false,completed=0;
+      try {
+        if(!await confirmAction(`Undo ${chosen.length} selected entr${chosen.length===1?'y':'ies'}? Original receipts will remain in history.`, 'Undo selected')) return;
+        attempted=true;
+        controls.forEach(([control])=>{control.disabled=true;});
+        for(const receipt of chosen) {
+          receipt.undoKey ||= id();
+          await postAction(`/api/custody/${receipt.id}/undo`,receipt.undoKey,{deviceId});
+          completed++;
+        }
+        activityStore?.set(`last-undo:${state.user.id}`,null);
+        feedback(`${completed} entr${completed===1?'y':'ies'} undone. Original receipts remain in history.`);
+      } catch(error) { feedback(`${completed} entr${completed===1?'y':'ies'} undone. ${error.message}`,true); }
+      finally {
+        controls.forEach(([control,disabled])=>{control.disabled=disabled;});
+        state.busy=false;$('#station-select').disabled=false;
+        if(attempted) {
+          try { await refreshStock();await loadActivity(); }
+          catch { feedback('Refresh Recent activity to see the latest undo status.',true); }
+        } else updateActivitySelection();
+      }
+    });
+    $('#activity-select-all').addEventListener('change',event=>{activityChecks.forEach(check=>{check.checked=event.target.checked;});updateActivitySelection();});
+    activityChecks.forEach(check=>check.addEventListener('change',updateActivitySelection));
+    $$('[data-mark-activity]').forEach(button=>button.addEventListener('click',()=>{
+      if(state.busy) return;
+      const markSeen=button.dataset.markActivity==='seen';
+      selectedActivity().forEach(check=>{
+        if(markSeen)seen.add(check.dataset.selectActivity);else seen.delete(check.dataset.selectActivity);
+        const row=check.closest('.activity-row');
+        row.classList.toggle('approval-seen',markSeen);row.classList.toggle('approval-unseen',!markSeen);
+      });
+      activityStore?.set(seenKey,[...seen].slice(-1000));
+    }));
+    updateActivitySelection();
+  }
+  $$('[data-open-activity]').forEach(trigger=>trigger.addEventListener('click',()=>{
+    if(state.busy) return;
+    const row=trigger.closest('.activity-row'),content=$('.activity-detail',row);
+    const receipt=filtered.find(receipt=>String(receipt.id)===trigger.dataset.openActivity);
+    $('#activity-detail-title').textContent=receipt.receipt_number;
+    $('#activity-detail-content').replaceChildren(content);content.hidden=false;
+    activityDialog.onclose=()=>{content.hidden=true;row.append(content);if(trigger.isConnected)trigger.focus();};
+    $('#activity-detail-close').onclick=()=>activityDialog.close();
+    activityDialog.showModal();
+    seen.add(String(receipt.id));activityStore?.set(seenKey,[...seen].slice(-1000));
+    row.classList.remove('approval-unseen');row.classList.add('approval-seen');
+  }));
   $$('[data-undo]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
+    if(activityDialog.open) activityDialog.close();
     if (await confirmAction('Undo this entry? Its original receipt will stay in history.', 'Undo entry')) { button.dataset.key ||= id(); await undoEntry({ path: `/api/custody/${button.dataset.undo}/undo`, key: button.dataset.key }, button); }
   }));
   $$('[data-correct]').forEach((button) => button.addEventListener('click', () => {
+    if(state.busy) return;
+    if(activityDialog.open) activityDialog.close();
     state.correction = { receiptId: button.dataset.correct, key: id() };
     $('#correction-form').reset();
     $('#correction-note').readOnly = false;
@@ -1550,21 +1654,21 @@ $('#display-all').addEventListener('click', () => {
 });
 $('#activity-filter').addEventListener('submit', (event) => {
   event.preventDefault();
-  renderActivity();
+  renderActivity(1);
 });
 $('#activity-person').addEventListener('change', () => {
   populateActivityFilters();
-  renderActivity();
+  renderActivity(1);
 });
 $('#activity-user-id').addEventListener('change', () => {
   $('#activity-person').value = $('#activity-user-id').value;
   populateActivityFilters();
-  renderActivity();
+  renderActivity(1);
 });
 $('#clear-activity-filter').addEventListener('click', () => {
   $('#activity-filter').reset();
   populateActivityFilters();
-  renderActivity();
+  renderActivity(1);
 });
 $('#reports-filter')?.addEventListener('submit', event => { event.preventDefault(); loadReports().catch(error => feedback(error.message, true)); });
 function setReportCustomOpen(open) {
