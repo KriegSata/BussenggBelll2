@@ -1289,14 +1289,19 @@ dialog p {
 .payment-review-group { padding:0 0 22px; margin:0 0 22px; border-bottom:1px solid var(--line) }
 .payment-review-group:last-child { padding-bottom:0; margin-bottom:0; border-bottom:0 }
 .payment-review-group > .primary { margin-top:14px }
-.payment-select-heading { min-width:180px; white-space:nowrap }
-.payment-select-heading label { display:inline-flex; align-items:center; gap:8px; margin:0 10px 0 0; cursor:pointer }
+.payment-select-heading { width:168px; min-width:168px; padding:8px 10px!important; vertical-align:middle; white-space:nowrap }
+.payment-select-heading-content { display:flex; align-items:center; gap:8px; min-height:28px }
+.payment-select-heading label { display:inline-flex; align-items:center; gap:6px; margin:0; cursor:pointer; line-height:1.2 }
 #payment-table .payment-select-heading input[type=checkbox],#payment-table tbody input[data-pay-select] { width:18px; height:18px; min-height:0; margin:0; padding:0; accent-color:var(--accent); vertical-align:middle }
-#payment-table .payment-select-heading > span { color:var(--text-muted); font-size:.8rem; font-weight:500 }
-.payment-actions-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; white-space:nowrap }
-.payment-clear-selection { padding:0; min-height:0; border:0; background:transparent; color:var(--accent); font:inherit; font-size:.78rem; font-weight:650; opacity:0; pointer-events:none; transition:opacity .18s ease }
+.payment-select-heading-content > span { color:var(--text-muted); font-size:.8rem; font-weight:500 }
+.payment-actions-heading { vertical-align:middle; white-space:nowrap }
+.payment-actions-heading-content { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.payment-clear-selection { padding:4px 12px; min-height:0; border:1px solid var(--accent); border-radius:4px; background:var(--accent); color:var(--on-accent); font:inherit; font-size:.78rem; font-weight:650; opacity:0; pointer-events:none; transition:opacity .3s ease,background-color .15s ease,color .15s ease }
+.payment-clear-selection:hover:not(:disabled) { background:var(--accent-hover); border-color:var(--accent-hover); color:var(--on-accent) }
+.payment-clear-selection:focus-visible { outline:3px solid var(--focus); outline-offset:2px }
 .payment-clear-selection:disabled { cursor:default }
-#payment-table.has-payment-selection .payment-clear-selection { opacity:1; pointer-events:auto }
+.payment-clear-selection.is-visible { opacity:1; pointer-events:auto }
+#payment-table thead th { vertical-align:middle }
 .payment-selection-bar { position:fixed; z-index:40; left:50%; bottom:20px; display:flex; align-items:center; justify-content:space-between; gap:24px; width:min(760px,calc(100vw - 32px)); padding:14px 18px; border:1px solid #243554; border-radius:14px; background:#0a2152; color:#fff; box-shadow:0 14px 40px rgb(10 33 82 / 28%); opacity:0; visibility:hidden; pointer-events:none; transform:translate(-50%,calc(100% + 28px)); transition:transform .24s ease,opacity .2s ease,visibility .24s }
 .payment-selection-bar.is-visible { opacity:1; visibility:visible; pointer-events:auto; transform:translate(-50%,0) }
 .payment-selection-bar .primary { flex:0 0 auto }

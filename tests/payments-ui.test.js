@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+const indexSource = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
 const code = source.slice(source.indexOf('let approvedPaymentPurchases ='), source.indexOf('function populateActivityFilters('));
 
 function harness() {
@@ -68,14 +69,18 @@ test('Main Ledger selection updates the header and floating review bar while urg
   assert.equal(ui.node('#payment-form').innerHTML, '');
   assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, />View</);
   assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, /data-pay-select=/);
-  assert.match(ui.node('#payment-table').innerHTML, /data-pay-select="11" checked/);
-  assert.match(ui.node('#payment-table').innerHTML, /id="payment-select-visible"/);
-  assert.match(ui.node('#payment-table').innerHTML, /id="payment-clear-selection"/);
+  assert.match(ui.node('#payment-ledger-rows').innerHTML, /data-pay-select="11" checked/);
+  assert.match(indexSource, /<th class="payment-select-heading">[\s\S]*id="payment-select-visible"/);
+  assert.match(indexSource, /id="payment-clear-selection"/);
   assert.equal(ui.node('#payment-selection-bar').classList.contains('is-visible'), true);
+  assert.equal(ui.node('#payment-clear-selection').classList.contains('is-visible'), true);
   assert.match(ui.node('#payment-selection-count').textContent, /1 selected/);
   assert.match(ui.node('#payment-selection-summary').textContent, /1 invoice selected \| Total:.*100\.00/);
-  assert.match(ui.node('#payment-table').innerHTML, />View<\/button>/);
-  assert.match(ui.node('#payment-table').innerHTML, /class="secondary payment-row-pay"[^>]*>Pay now<\/button>/);
+  assert.match(ui.node('#payment-ledger-rows').innerHTML, />View<\/button>/);
+  assert.match(ui.node('#payment-ledger-rows').innerHTML, /class="secondary payment-row-pay"[^>]*>Pay now<\/button>/);
+  ui.context.selectedPaymentPurchases.clear();
+  ui.context.renderPaymentDashboard();
+  assert.equal(ui.node('#payment-clear-selection').classList.contains('is-visible'), false);
 });
 
 test('Main Ledger Select all only updates checkboxes inside its visible tbody', async () => {

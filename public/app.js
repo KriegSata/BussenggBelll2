@@ -704,12 +704,17 @@ function updatePaymentSelectionBar() {
     selectAll.checked = visiblePaymentPurchases.length > 0 && selectedVisible === visiblePaymentPurchases.length;
     selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visiblePaymentPurchases.length;
     selectAll.disabled = !canPay || visiblePaymentPurchases.length === 0;
+    const selectAllLabel = selectAll.closest?.('label');
+    if (selectAllLabel) selectAllLabel.hidden = !canPay;
   }
   const count = $('#payment-selection-count');
-  if (count) count.textContent = `${rows.length} selected`;
+  if (count) { count.textContent = `${rows.length} selected`; count.hidden = !canPay; }
   const clear = $('#payment-clear-selection');
-  if (clear) clear.disabled = !canPay || rows.length === 0;
-  $('#payment-table').classList[rows.length ? 'add' : 'remove']('has-payment-selection');
+  if (clear) {
+    clear.disabled = !canPay || rows.length === 0;
+    clear.hidden = !canPay;
+    clear.classList[canPay && rows.length ? 'add' : 'remove']('is-visible');
+  }
   const total = rows.reduce((sum, p) => sum + Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)), 0);
   const bar = $('#payment-selection-bar');
   bar.classList[canPay && rows.length ? 'add' : 'remove']('is-visible');
@@ -753,10 +758,10 @@ function renderPaymentDashboard() {
     return (paymentSortAscending[paymentSortField] ? cmp : -cmp) || a.id-b.id;
   });
   visiblePaymentPurchases = visible;
-  $('#payment-table').innerHTML = `<div class="table-card"><table><thead><tr><th class="payment-select-heading">${canPay ? '<label><input type="checkbox" id="payment-select-visible" aria-label="Select all visible payments"><span>Select all</span></label><span id="payment-selection-count" role="status" aria-live="polite">0 selected</span>' : ''}</th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th class="payment-actions-heading">Actions${canPay ? '<button type="button" id="payment-clear-selection" class="payment-clear-selection">Clear selection</button>' : ''}</th></tr></thead><tbody>${visible.length ? visible.map(p => {
+  $('#payment-ledger-rows').innerHTML = visible.length ? visible.map(p => {
     const due = dateKey(p), status = due && due < today ? 'Overdue' : due && due <= soonEnd ? 'Due soon' : 'Pending';
     return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="secondary payment-row-pay" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
-  }).join('') : `<tr><td colspan="7" class="muted">No pending invoices match these filters.</td></tr>`}</tbody></table></div>`;
+  }).join('') : `<tr><td colspan="7" class="muted">No pending invoices match these filters.</td></tr>`;
   $('#payment-table-summary').textContent = `${visible.length} of ${pending.length} pending invoices · Total payable listed: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
   $('#payment-sort-due').textContent = `Due date ${paymentSortAscending.due_date ? '↑' : '↓'}`;
   $('#payment-sort-due').setAttribute('aria-label', `Sort by due date, ${paymentSortAscending.due_date ? 'ascending' : 'descending'}`);
