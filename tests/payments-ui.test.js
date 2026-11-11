@@ -128,20 +128,21 @@ test('Top urgent payment due dates show the right urgency class and badge', asyn
   const ui = harness();
   await ui.context.loadPayments();
   const overdue = vm.runInContext("paymentDueUrgency('2026-11-10', '2026-11-11')", ui.context);
-  assert.equal(overdue.className, 'payment-due-overdue');
+  assert.equal(overdue.badgeClass, 'payment-due-badge-overdue');
   assert.equal(overdue.label, 'Overdue by 1 day');
   const today = vm.runInContext("paymentDueUrgency('2026-11-11', '2026-11-11')", ui.context);
   assert.equal(today.label, 'Due today');
-  assert.equal(today.className, 'payment-due-overdue');
+  assert.equal(today.badgeClass, 'payment-due-badge-overdue');
   const tomorrow = vm.runInContext("paymentDueUrgency('2026-11-12', '2026-11-11')", ui.context);
   assert.equal(tomorrow.label, 'Due tomorrow');
-  assert.equal(tomorrow.className, 'payment-due-urgent');
+  assert.equal(tomorrow.badgeClass, 'payment-due-badge-urgent');
   const warning = vm.runInContext("paymentDueUrgency('2026-11-15', '2026-11-11')", ui.context);
-  assert.equal(warning.className, 'payment-due-warning');
+  assert.equal(warning.badgeClass, 'payment-due-badge-warning');
   assert.equal(warning.label, '4 days left');
   const normal = vm.runInContext("paymentDueUrgency('2026-11-16', '2026-11-11')", ui.context);
-  assert.equal(normal.className, 'payment-due-normal');
+  assert.equal(normal.badgeClass, 'payment-due-badge-normal');
   assert.equal(normal.label, '5 days left');
+  assert.match(source, /class="payment-due-date">\$\{due\}<\/span>\$\{dueBadge\}/);
 });
 
 test('mixed supplier selection renders separate groups and pays only the clicked supplier group', async () => {

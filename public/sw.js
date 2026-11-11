@@ -1,4 +1,4 @@
-const CACHE = 'tong-buffet-shell-v89';
+const CACHE = 'tong-buffet-shell-v90';
 const SHELL = ['/', '/index.html', '/styles.css', '/pending-sync.js', '/app.js', '/approval-inbox.js', '/takeout.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
 self.addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (event) => event.waitUntil(Promise.all([

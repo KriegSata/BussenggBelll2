@@ -698,22 +698,22 @@ let paymentSortAscending = { due_date: true, amount: false };
 const mutedUnreadPaymentReferences = new Set(['INV-1001', 'INV-1007']);
 const paymentPriceChangeReasons = ['Market Fluctuation', 'Supplier Discount', 'Correction'];
 function paymentDueUrgency(dueDate, today) {
-  if (!dueDate || !today) return { className: '', badgeClass: '', label: '' };
+  if (!dueDate || !today) return { badgeClass: '', label: '' };
   const dueDay = Date.parse(`${String(dueDate).slice(0, 10)}T00:00:00Z`);
   const todayDay = Date.parse(`${String(today).slice(0, 10)}T00:00:00Z`);
-  if (!Number.isFinite(dueDay) || !Number.isFinite(todayDay)) return { className: '', badgeClass: '', label: '' };
+  if (!Number.isFinite(dueDay) || !Number.isFinite(todayDay)) return { badgeClass: '', label: '' };
   const daysLeft = Math.round((dueDay - todayDay) / 86400000);
   if (daysLeft < 0) {
     const overdueDays = Math.abs(daysLeft);
-    return { className: 'payment-due-overdue', badgeClass: 'payment-due-badge-overdue', label: `Overdue by ${overdueDays} day${overdueDays === 1 ? '' : 's'}` };
+    return { badgeClass: 'payment-due-badge-overdue', label: `Overdue by ${overdueDays} day${overdueDays === 1 ? '' : 's'}` };
   }
   if (daysLeft <= 2) {
-    if (daysLeft === 0) return { className: 'payment-due-overdue', badgeClass: 'payment-due-badge-overdue', label: 'Due today' };
+    if (daysLeft === 0) return { badgeClass: 'payment-due-badge-overdue', label: 'Due today' };
     const label = daysLeft === 1 ? 'Due tomorrow' : '2 days left';
-    return { className: 'payment-due-urgent', badgeClass: 'payment-due-badge-urgent', label };
+    return { badgeClass: 'payment-due-badge-urgent', label };
   }
-  if (daysLeft <= 4) return { className: 'payment-due-warning', badgeClass: 'payment-due-badge-warning', label: `${daysLeft} days left` };
-  return { className: 'payment-due-normal', badgeClass: 'payment-due-badge-normal', label: `${daysLeft} days left` };
+  if (daysLeft <= 4) return { badgeClass: 'payment-due-badge-warning', label: `${daysLeft} days left` };
+  return { badgeClass: 'payment-due-badge-normal', label: `${daysLeft} days left` };
 }
 function paymentReviewLines(purchase) {
   return Array.isArray(purchase.items) && purchase.items.length ? purchase.items : [{ id: null, name: purchase.invoice_description || 'Invoice total', quantity: 1, unit: 'invoice', unitPrice: Number(purchase.total_estimate || 0), actualPaidPrice: Number(purchase.effective_total_estimate ?? purchase.total_estimate ?? 0) }];
@@ -774,7 +774,7 @@ function renderPaymentDashboard() {
     const urgency = paymentDueUrgency(p.due_date, today);
     const unread = canPay && !p.is_read && !mutedUnreadPaymentReferences.has(String(p.reference || '').trim().toUpperCase());
     const dueBadge = urgency.label ? ` <span class="payment-due-badge ${urgency.badgeClass}">${urgency.label}</span>` : '';
-    return `<tr data-payment-row="${p.id}" class="${unread ? 'row-unread' : ''}"><td></td><td><a href="#payment-detail-${p.id}" class="payment-invoice-link" data-pay-detail="${p.id}">${escapeHTML(p.reference)}</a></td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td><span class="payment-due-date ${urgency.className}">${due}</span>${dueBadge}</td><td>₱${remaining.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>`;
+    return `<tr data-payment-row="${p.id}" class="${unread ? 'row-unread' : ''}"><td></td><td><a href="#payment-detail-${p.id}" class="payment-invoice-link" data-pay-detail="${p.id}">${escapeHTML(p.reference)}</a></td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td><span class="payment-due-date">${due}</span>${dueBadge}</td><td>₱${remaining.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No approved purchases have an unpaid balance.</p>';
   $('#payment-view-all').hidden = pending.length <= 5;
   $('#payment-view-all').textContent = paymentShowAll ? 'Show top 5' : `View all (${pending.length})`;
