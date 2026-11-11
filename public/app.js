@@ -620,6 +620,7 @@ async function loadRequests() {
   const { requests } = await api('/api/requests');
   $('#requests').innerHTML = requests.length ? `<table><thead><tr><th>Request</th><th>Requested by</th><th>Service / quantity</th><th>Overall cost</th><th>Status</th><th>Action</th></tr></thead><tbody>${requests.map((request) => {
     const actions = [];
+    if (request.status === 'DRAFT') actions.push(`<button class="secondary" data-request="${request.id}" data-action="decline">Decline</button>`);
     if (request.status === 'DRAFT' && ['MANAGER', 'OWNER'].includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="approve">Approve</button>`);
     if (request.status === 'APPROVED' && oversightRoles.includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="reserve">Reserve stock</button>`);
     if (oversightRoles.includes(state.user.role)) {
@@ -637,10 +638,11 @@ async function loadRequests() {
     button.disabled = true;
     $('#station-select').disabled = true;
     try {
+      if (button.dataset.action === 'decline' && !await confirmAction('Decline this request?', 'Decline request')) return;
       if (button.dataset.action === 'cancel' && !await confirmAction('Cancel this draft request?', 'Cancel request')) return;
       button.dataset.key ||= id();
       await postAction(`/api/requests/${button.dataset.request}/${button.dataset.action}`, button.dataset.key);
-      const messages = { cancel: 'cancelled', approve: 'approved', reserve: 'stock reserved', received: 'marked received' };
+      const messages = { decline: 'declined', cancel: 'cancelled', approve: 'approved', reserve: 'stock reserved', received: 'marked received' };
       feedback(`Request ${messages[button.dataset.action] || button.dataset.action}.`);
       await loadRequests(); await refreshStock();
     } catch (error) { feedback(error.message, true); }
@@ -654,6 +656,7 @@ async function loadApprovals() {
   const load = ++approvalLoad;
   const list = $('#approvals-list');
   const status = $('#approvals-status');
+  list.before(status);
   list.replaceChildren();
   status.textContent = 'Loading approvals…';
   let results;
@@ -682,32 +685,9 @@ async function loadApprovals() {
     }))
   ];
   status.textContent = entries.length ? `${entries.length} item${entries.length === 1 ? '' : 's'} to review.` : 'All clear. No pending approvals or stock reservations.';
-  list.innerHTML = entries.map((entry, index) => {
-    const ownEntry = entry.kind !== 'requests' && entry.prepared_by === userId;
-    return `<article class="receipt"><h3>${escapeHTML(entry.label)} · ${escapeHTML(entry.reference)}</h3><p>${escapeHTML(entry.detail)}</p><p class="small">${entry.action === 'reserve' ? 'Approved · awaiting stock reservation' : 'Awaiting approval'}</p>${ownEntry ? '<p class="muted">Another manager or owner must approve this entry because you prepared it.</p>' : ''}<div class="actions"><button class="primary" data-approval-index="${index}" ${ownEntry ? 'disabled' : ''}>${entry.button}</button></div></article>`;
-  }).join('');
-  $$('[data-approval-index]', list).forEach((button) => button.addEventListener('click', async () => {
-    if (state.busy || state.user.id !== userId) return;
-    const entry = entries[Number(button.dataset.approvalIndex)];
-    state.busy = true;
-    button.disabled = true;
-    $('#station-select').disabled = true;
-    $('#refresh-approvals').disabled = true;
-    try {
-      if (!await confirmAction(`${entry.reference} · ${entry.detail}. ${entry.button}?`, entry.button)) return;
-      await postAction(`/api/${entry.kind}/${entry.id}/${entry.action}`, button.dataset.key ||= id());
-      feedback(`${entry.reference}: ${entry.action === 'reserve' ? 'stock reserved' : 'approved'}.`);
-      try { await loadApprovals(); }
-      catch { feedback(`${entry.reference} saved. Refresh approvals to update the list.`); }
-    } catch (error) {
-      feedback(error.message, true);
-    } finally {
-      state.busy = false;
-      button.disabled = false;
-      $('#station-select').disabled = false;
-      $('#refresh-approvals').disabled = false;
-    }
-  }));
+  renderApprovalInbox({ list, entries, userId, state, $, $$, escapeHTML, requestMoney, confirmAction, postAction, id, feedback, reload: loadApprovals, store });
+  const selectionCount = $('[data-selection-count]', list);
+  if (entries.length) selectionCount.after(status);
 }
 let approvedPaymentPurchases = [];
 let paymentPage = 1;

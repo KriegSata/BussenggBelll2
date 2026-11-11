@@ -765,7 +765,7 @@ async function route(req, res) {
         ${where} ORDER BY p.id DESC LIMIT ? OFFSET ?
       `).all(PAYMENT_ALLOWANCE_RATE, ...params, limit, (page - 1) * limit) });
     }
-    const purchaseAction = pathname.match(/^\/api\/purchases\/(\d+)\/(approve|hold)$/);
+    const purchaseAction = pathname.match(/^\/api\/purchases\/(\d+)\/(approve|decline|hold)$/);
     if (req.method === "POST" && purchaseAction) {
       const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
@@ -773,7 +773,9 @@ async function route(req, res) {
       const purchase = await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId);
       if (!purchase) return await json(res, 404, { error: "Purchase request not found." });
       if (purchase.prepared_by === user.id) return await json(res, 403, { error: "Maker-checker rule: the preparer cannot approve this purchase." });
-      const status = purchaseAction[2] === "approve" ? "APPROVED" : "HELD";
+      if (purchaseAction[2] === "decline" && purchase.status !== "PENDING_APPROVAL") return await json(res, 409, { error: "Only pending purchases can be declined." });
+      if (purchaseAction[2] === "approve" && !["PENDING_APPROVAL", "HELD"].includes(purchase.status)) return await json(res, 409, { error: "This purchase has already been reviewed." });
+      const status = purchaseAction[2] === "approve" ? "APPROVED" : purchaseAction[2] === "decline" ? "DECLINED" : "HELD";
       await db.prepare("UPDATE purchase_requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(status, user.id, status === "APPROVED" ? now() : null, purchaseId);
       await audit(user, `PURCHASE_${purchaseAction[2].toUpperCase()}`, "purchase_request", purchaseId, { reference: purchase.reference });
       if (status === "APPROVED") await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchase.reference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
@@ -798,14 +800,20 @@ async function route(req, res) {
       await audit(user, "PAYMENT_PREPARED", "payment", result.lastInsertRowid, { reference, amount, method: body.method });
       return await json(res, 201, { payment: await db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid) });
     }
-    const paymentAction = pathname.match(/^\/api\/payments\/(\d+)\/(approve|release)$/);
+    const paymentAction = pathname.match(/^\/api\/payments\/(\d+)\/(approve|decline|release)$/);
     if (req.method === "POST" && paymentAction) {
       const user = await requireUser(req, res, ["MANAGER", "OWNER", "ACCOUNTANT"]);
       if (!user) return;
       const paymentId = Number(paymentAction[1]);
       const payment = await db.prepare("SELECT * FROM payments WHERE id = ?").get(paymentId);
       if (!payment) return await json(res, 404, { error: "Payment not found." });
-      if (paymentAction[2] === "approve") {
+      if (paymentAction[2] === "decline") {
+        if (!["MANAGER", "OWNER"].includes(user.role) || payment.prepared_by === user.id) return await json(res, 403, { error: "Another Manager or Owner must review this payment." });
+        if (payment.status !== "PENDING_APPROVAL") return await json(res, 409, { error: "Only pending payments can be declined." });
+        await db.prepare("UPDATE payments SET status = 'DECLINED' WHERE id = ?").run(paymentId);
+        await audit(user, "PAYMENT_DECLINED", "payment", paymentId, { reference: payment.reference });
+      } else if (paymentAction[2] === "approve") {
+        if (payment.status !== "PENDING_APPROVAL") return await json(res, 409, { error: "This payment has already been reviewed." });
         if (!["MANAGER", "OWNER"].includes(user.role)) return await json(res, 403, { error: "Only Manager or Owner can approve payments." });
         if (payment.prepared_by === user.id) return await json(res, 403, { error: "Maker-checker rule: the preparer cannot approve this payment." });
         await db.prepare("UPDATE payments SET status = 'APPROVED', approved_by = ?, approved_at = ? WHERE id = ?").run(user.id, now(), paymentId);
@@ -843,7 +851,7 @@ async function route(req, res) {
         ORDER BY b.service_date, b.id DESC LIMIT 100
       `).all() });
     }
-    const requestApproval = pathname.match(/^\/api\/requests\/(\d+)\/(approve|return|cancel|reserve|received)$/);
+    const requestApproval = pathname.match(/^\/api\/requests\/(\d+)\/(approve|decline|return|cancel|reserve|received)$/);
     if (req.method === "POST" && requestApproval) {
       const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
       if (!user) return;
@@ -857,7 +865,7 @@ async function route(req, res) {
         await audit(user, "REQUEST_RECEIVED", "request", requestId, { reference: request.reference });
         return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
       }
-      if (["cancel", "return", "approve"].includes(action) && request.status !== "DRAFT") return await json(res, 409, { error: "This request has progressed. Refresh to see its current status." });
+      if (["cancel", "decline", "return", "approve"].includes(action) && request.status !== "DRAFT") return await json(res, 409, { error: "This request has progressed. Refresh to see its current status." });
       if (action === "reserve" && request.status !== "APPROVED") return await json(res, 409, { error: "Only approved requests can be reserved once." });
       if (action === "approve" && !["MANAGER", "OWNER"].includes(user.role)) return await json(res, 403, { error: "Only Manager or Owner can approve requests." });
       if (action === "reserve") {
@@ -881,7 +889,7 @@ async function route(req, res) {
         }
         return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
       }
-      const nextStatus = action === "approve" ? "APPROVED" : action === "return" ? "RETURNED" : "CANCELLED";
+      const nextStatus = action === "approve" ? "APPROVED" : action === "decline" ? "DECLINED" : action === "return" ? "RETURNED" : "CANCELLED";
       await db.prepare("UPDATE requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(nextStatus, action === "approve" ? user.id : null, action === "approve" ? now() : null, requestId);
       await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });

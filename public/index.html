@@ -325,6 +325,10 @@
       </aside>
     </div>
   </main>
+  <dialog id="approval-detail-dialog" aria-labelledby="approval-detail-title">
+    <div class="approval-dialog-heading"><h2 id="approval-detail-title">Approval details</h2><button type="button" id="approval-detail-close" class="secondary" aria-label="Close approval details">Close</button></div>
+    <div id="approval-detail-content"></div>
+  </dialog>
   <dialog id="export-dialog" aria-labelledby="export-title">
     <form id="export-options-form">
       <h2 id="export-title">Export</h2>
@@ -356,6 +360,7 @@
   <script src="/export-options.js"></script>
   <script src="/export-ui.js"></script>
   <script src="/takeout.js"></script>
+  <script src="/approval-inbox.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

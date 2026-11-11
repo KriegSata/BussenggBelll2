@@ -1024,6 +1024,54 @@ dialog p {
 }
 @media print { .eod-info { display:none } }
 
+#approvals-list { display:block; border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden }
+#approvals-list:empty { display:none }
+.approval-bulk { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 16px; background:var(--selected); border-bottom:1px solid var(--border-strong) }
+.approval-bulk [data-selection-count] { color:var(--text-muted); font-size:.85rem }
+.approval-bulk #approvals-status { margin:0 auto 0 0; font-size:.85rem }
+.approval-bulk label { display:flex; align-items:center; gap:8px; margin:0 }
+.approval-bulk input, .approval-row > input { width:18px; height:18px; min-height:0; margin:0; flex-shrink:0 }
+.approval-bulk button { min-height:36px; padding:6px 12px }
+.approval-row { display:flex; align-items:flex-start; gap:12px; padding:0 16px; border-bottom:1px solid var(--border); transition:background .15s }
+.approval-row:last-child { border-bottom:0 }
+.approval-row.approval-unseen { background:#eef5ff; box-shadow:inset 3px 0 0 var(--positive) }
+.approval-row.approval-seen { background:var(--surface) }
+.approval-seen .approval-subject > strong { font-weight:500 }
+.approval-row:hover { background:var(--bg) }
+.approval-row:has(> input:checked) { background:var(--selected) }
+.approval-row > input { margin-top:25px; accent-color:var(--accent); cursor:pointer }
+.approval-row > input:disabled { cursor:default }
+.approval-row-content { flex:1; min-width:0; padding:0; margin:0; border:0; background:transparent }
+.approval-row .approval-open { display:grid; grid-template-columns:minmax(0,1fr) 120px 160px; align-items:center; gap:16px; min-height:70px; padding:12px 0; margin:0; font-size:.9rem; color:var(--text); background:transparent; border:0; border-radius:0; width:100%; text-align:left; font-weight:400; cursor:pointer; list-style:none }
+.approval-row .approval-open::-webkit-details-marker { display:none }
+.approval-row .approval-open::before { content:none }
+.approval-row .approval-open { margin-bottom:0 }
+.approval-row .approval-open:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; border-radius:6px }
+.approval-subject { min-width:0; overflow-wrap:anywhere; line-height:1.5 }
+.approval-reference { display:block; color:var(--text-muted); font-size:.78rem; font-weight:400 }
+.approval-amount { text-align:right; font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap }
+.approval-preview { display:block; font-size:.8rem; font-weight:400 }
+.approval-status { font-size:.75rem; font-weight:500; text-align:center; background:var(--bg); border:1px solid var(--border); border-radius:20px; padding:4px 8px; color:var(--text-muted) }
+.approval-detail { padding:16px; margin:0 0 16px; border:1px solid var(--border); border-radius:8px; background:var(--surface); font-size:.9rem; overflow-wrap:anywhere }
+.approval-detail > p { margin:0 0 12px }
+.approval-detail .actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; padding-top:12px; border-top:1px solid var(--border) }
+.approval-items { overflow-x:auto; margin-bottom:16px }
+.approval-items table { width:100%; font-size:.85rem }
+.approval-items th:not(:first-child), .approval-items td:not(:first-child) { text-align:right }
+@media (max-width:650px) {
+  .approval-bulk { gap:8px; padding:12px }
+  .approval-bulk label { flex:1 }
+  .approval-bulk [data-selection-count] { margin:0 }
+  .approval-bulk #approvals-status { margin:0 }
+  .approval-bulk button { flex:1 1 40% }
+  .approval-row { gap:10px; padding:0 12px }
+  .approval-row .approval-open { grid-template-columns:minmax(0,1fr) auto; gap:8px }
+  .approval-subject { grid-column:1; grid-row:1 }
+  .approval-reference { display:block; margin-left:0 }
+  .approval-amount { grid-column:2; grid-row:1; font-size:.85rem }
+  .approval-status { grid-column:1 / 3; justify-self:start }
+  .approval-detail { padding:12px }
+}
 .stock-overview-toolbar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px }
 .stock-overview td { font-variant-numeric:tabular-nums }
 @media print {
@@ -1257,3 +1305,9 @@ dialog p {
 }
 
 .people-layout:has(.people-role-card:nth-child(6)) { height:auto; min-height:max(520px, calc(100dvh - 280px)) }
+
+#approval-detail-dialog { width:min(680px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); padding:24px; overflow:auto }
+.approval-dialog-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:20px }
+.approval-dialog-heading h2 { margin:0; font-size:1.2rem; overflow-wrap:anywhere }
+#approval-detail-content .approval-detail { margin:0; padding:0; border:0; background:transparent }
+@media (max-width:650px) { #approval-detail-dialog { padding:16px } }
