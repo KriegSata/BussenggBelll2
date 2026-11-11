@@ -1389,13 +1389,7 @@ async function loadBackups() {
   if (load !== backupLoad || state.user.id !== userId) return;
   const { backups } = result;
   if (container) container.innerHTML = backups.length ? `<table><thead><tr><th>Backup</th><th>Created</th><th>Size</th><th>Actions</th></tr></thead><tbody>${backups.map((backup) => `<tr><td>${escapeHTML(backup.name)}</td><td>${escapeHTML(new Date(backup.created).toLocaleString())}</td><td>${(backup.size / 1024 / 1024).toFixed(2)} MB</td><td><button class="secondary" data-download-backup="${escapeHTML(backup.name)}">Download</button>${state.user.role === 'OWNER' ? ` <button class="secondary" data-restore-backup="${escapeHTML(backup.name)}">Restore</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No backups yet. Create one above.</p>';
-  $$('[data-download-backup]').forEach((button) => button.addEventListener('click', async () => {
-    try {
-      const response = await fetch('/api/backups/download?name=' + encodeURIComponent(button.dataset.downloadBackup), { headers: { 'x-user-id': state.user.id } });
-      if (!response.ok) throw new Error('Could not download backup.');
-      const blob = await response.blob(); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = button.dataset.downloadBackup; link.click(); URL.revokeObjectURL(link.href);
-    } catch (error) { feedback(error.message, true); }
-  }));
+  $$('[data-download-backup]').forEach(button => button.addEventListener('click', () => exportUI.backups(backups, button.dataset.downloadBackup)));
   $$('[data-restore-backup]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy || state.user.id !== userId) return;
     state.busy = true;
@@ -1524,7 +1518,7 @@ $$('[data-eod-method]').forEach(button => button.addEventListener('click', () =>
 }));
 $('#eod-service').addEventListener('change', () => { store.set('eod-service', $('#eod-service').value); resetEodPreview(); });
 $('#eod-date').addEventListener('change', resetEodPreview);
-$('#print-eod').addEventListener('click', () => window.print());
+$('#print-eod').addEventListener('click', () => exportUI.open('eod', 'print'));
 
 $('#override-task').addEventListener('change', (event) => setTask(event.target.value));
 $('#return-to-override').addEventListener('click', () => setTask('override'));
@@ -1537,7 +1531,7 @@ $('#station-select').addEventListener('change', event => {
 });
 $('#current-service').addEventListener('change', () => { store.set('service', $('#current-service').value); Object.keys(forms).forEach(updateSummary); });
 $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.undo, $('#undo-button')));
-$('#print-custody').addEventListener('click', () => window.print());
+$('#print-custody').addEventListener('click', () => exportUI.open('activity', 'print'));
 $('#refresh-cooked').addEventListener('click', () => { if (!state.busy) loadCookedBatches().catch(error => feedback(error.message, true)); });
 $('#refresh-dishes').addEventListener('click', () => { if (!state.busy) loadDishStatus(); });
 $('#display-all').addEventListener('click', () => {
@@ -1598,21 +1592,12 @@ $('#review-report-eods').addEventListener('click', () => {
   const pending = $('[data-eod-pending]', panel);
   if (pending) { pending.open = true; pending.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('summary', pending).focus({ preventScroll: true }); }
 });
-$$('[data-report-export]').forEach(button => button.addEventListener('click', async () => {
-  const exportType = button.dataset.reportExport;
-  button.disabled = true;
-  try {
-    const response = await fetch('/api/reports/export' + reportQuery() + '&type=' + encodeURIComponent(exportType), { headers: { 'x-user-id': state.user.id } });
-    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'Export failed.');
-    const blob = await response.blob();
-    const filename = response.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || exportType + '-report.csv';
-    const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; link.click(); URL.revokeObjectURL(link.href);
-    $('#reports-export-menu').open = false;
-  } catch (error) { feedback(error.message, true); }
-  finally { button.disabled = $('#reports-results').hidden || reportRefreshing; }
+$$('[data-report-export]').forEach(button => button.addEventListener('click', () => {
+  $('#reports-export-menu').open = false;
+  exportUI.open('reports', 'csv', button.dataset.reportExport);
 }));
 $('#reports-retry').addEventListener('click', () => loadReports().catch(error => feedback(error.message, true)));
-$('#print-reports').addEventListener('click', () => { $('#reports-export-menu').open = false; window.print(); });
+$('#print-reports').addEventListener('click', () => { $('#reports-export-menu').open = false; exportUI.open('reports', 'print'); });
 document.addEventListener('click', event => {
   if (!event.target.closest('#reports-export-menu')) $('#reports-export-menu').open = false;
   if (!event.target.closest('.reports-custom-menu')) setReportCustomOpen(false);
@@ -1674,22 +1659,8 @@ $('#stock-overview-table').addEventListener('click', event => {
   renderStockOverview();
   $('#' + id).focus();
 });
-$('#export-stock-xlsx').addEventListener('click', () => {
-  const blob = createStockWorkbook(overviewStockItems(), $('#stock-overview-date').textContent);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `stock-on-hand-${manilaDishDate()}.xlsx`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
-$('#print-stock-pdf').addEventListener('click', () => {
-  document.body.classList.add('printing-stock');
-  window.print();
-});
-window.addEventListener('afterprint', () => document.body.classList.remove('printing-stock'));
+$('#export-stock-xlsx').addEventListener('click', () => exportUI.open('stock', 'xlsx'));
+$('#print-stock-pdf').addEventListener('click', () => exportUI.open('stock', 'print'));
 $('#manage-inventory').addEventListener('click', () => {
   if (state.busy || !oversightRoles.includes(state.user.role)) return;
   setTask('inventory');
@@ -2016,6 +1987,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
-const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id, createStockWorkbook });
+const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
+const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();

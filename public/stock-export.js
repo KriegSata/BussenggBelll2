@@ -19,7 +19,7 @@
     const local = [], central = [];
     let offset = 0, centralSize = 0;
     for (const [path, content] of Object.entries(files)) {
-      const name = encode(path), data = encode(content), crc = crc32(data);
+      const name = encode(path), data = content instanceof Uint8Array ? content : encode(content), crc = crc32(data);
       const entry = header(30, [[0, 0x04034b50, 4], [4, 20], [12, 33], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, name.length]]);
       const directory = header(46, [[0, 0x02014b50, 4], [4, 20], [6, 20], [14, 33], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, name.length], [42, offset, 4]]);
       local.push(entry, name, data);
@@ -39,9 +39,23 @@
         return [item.name, item.category, item.unit || 'kg', stock, reserved, stock - reserved, price, Math.round(stock * price * 100) / 100, item.status || (stock - reserved <= Number(item.reorderPoint || 0) ? 'Reorder soon' : 'Available')];
       })
     ];
+    return createRowsWorkbook(rows);
+  }
+  function createExportWorkbook(sections, title, timestamp) {
+    const rows = [[title], [timestamp]], headings = [];
+    for (const section of sections) {
+      rows.push([section.title]);
+      headings.push(rows.length);
+      rows.push(section.headers, ...section.rows);
+      if (!section.rows.length) rows.push(['No records for this selection.']);
+      rows.push([]);
+    }
+    return createRowsWorkbook(rows, headings, false);
+  }
+  function createRowsWorkbook(rows, headings = [2], filter = true) {
     const sheet = rows.map((row, r) => `<row r="${r + 1}">${row.map((value, c) => {
       const ref = String.fromCharCode(65 + c) + (r + 1);
-      return typeof value === 'number' && Number.isFinite(value) ? `<c r="${ref}" s="${c >= 6 ? 2 : 3}"><v>${value}</v></c>` : `<c r="${ref}" t="inlineStr" s="${r === 2 ? 1 : 0}"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
+      return typeof value === 'number' && Number.isFinite(value) ? `<c r="${ref}" s="${filter ? c >= 6 ? 2 : 3 : 2}"><v>${value}</v></c>` : `<c r="${ref}" t="inlineStr" s="${headings.includes(r) ? 1 : 0}"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
     }).join('')}</row>`).join('');
     return zip({
       '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
@@ -49,9 +63,11 @@
       'xl/workbook.xml': '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Stock on hand" sheetId="1" r:id="rId1"/></sheets></workbook>',
       'xl/_rels/workbook.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
       'xl/styles.xml': '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf xfId="0"/><xf fontId="1" xfId="0" applyFont="1"/><xf numFmtId="4" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
-      'xl/worksheets/sheet1.xml': `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="30" customWidth="1"/><col min="3" max="9" width="19" customWidth="1"/></cols><sheetData>${sheet}</sheetData><autoFilter ref="A3:I${Math.max(3, rows.length)}"/><pageSetup orientation="landscape" paperSize="9"/></worksheet>`
+      'xl/worksheets/sheet1.xml': `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="30" customWidth="1"/><col min="3" max="9" width="19" customWidth="1"/></cols><sheetData>${sheet}</sheetData>${filter ? `<autoFilter ref="A3:I${Math.max(3, rows.length)}"/>` : ""}<pageSetup orientation="landscape" paperSize="9"/></worksheet>`
     });
   }
   root.createStockWorkbook = createStockWorkbook;
-  if (typeof module !== 'undefined') module.exports = { createStockWorkbook };
+  root.createExportWorkbook = createExportWorkbook;
+  root.createDownloadArchive = files => new Blob([zip(files)], { type: 'application/zip' });
+  if (typeof module !== 'undefined') module.exports = { createStockWorkbook, createExportWorkbook };
 })(globalThis);

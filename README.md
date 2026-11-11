@@ -130,7 +130,10 @@ source and backup directory.
 
 Overview includes a separate takeout availability table with quantity, kind, unit,
 price and availability status. It starts with five foods; Show all expands it.
-Column headings sort the table. Excel and Print / Save PDF export its current view.
+Column headings sort the table. Excel and Print / Save PDF open a checklist of
+related stock categories and an inclusive Manila date range. Exports include all
+items in selected categories, regardless of the five-row display limit. Balances
+and prices are current; dates filter the accompanying stock movements.
 
 Owner and Manager use **Manage takeout foods** to add Bilao varieties, party trays,
 packed meals or any other food kind. Each food has its own counting unit and price.
@@ -193,11 +196,21 @@ and refill logs over all 30 days, including days with no entries; freezer transf
 are excluded. Record each serving once to avoid overstating demand. Forecasts use
 logged kilos as a planning estimate without converting cooked kilos to raw stock.
 
-Use the single **Export** menu for **Print / Save as PDF** or CSV downloads of
-waste, inventory, purchases, or payments. Printing expands the report details and
-restores their previous open state afterwards. Inventory
-exports current stock; the other exports include records created during the
-selected period. Empty exports still contain column headers.
+Every export and print button opens a selection popup. Choose related sections
+and a From/To date range before preparing the file. Reports offers KPI totals,
+waste, stock, purchases, payments, turnover, supplier performance, costs,
+fulfillment, service estimates, forecasts and (for supervisors) staff EOD reports.
+Multiple selections produce one CSV or Excel workbook. Print / Save PDF prepares
+a separate document without rearranging the dashboard. Empty sections retain
+their headings. Exports use inclusive Manila dates; current stock balances and
+prices are labeled separately from dated stock movements. Forecast and supplier
+exports use the selected range even though their dashboard cards use fixed windows.
+
+Recent Activity prints all matching receipts in the selected range. EOD printing
+uses the selected station and service, with a choice of totals, recorded activity,
+saved submission details, and deliveries or spoilage. Unsaved EOD form edits are
+not included. Backup downloads offer a checklist of saved snapshots; dates filter
+snapshot creation dates, and multiple snapshots download together as a ZIP.
 
 ## Backups and recovery
 

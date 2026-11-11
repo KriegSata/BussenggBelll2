@@ -222,7 +222,7 @@
         </article>
         <article id="takeout-availability" class="card table-card takeout-availability">
           <div class="section-heading"><h3>Available for takeout</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div>
-          <div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button><button type="button" id="export-takeout-xlsx" class="secondary">Export Excel (.xlsx)</button><button type="button" id="print-takeout" class="secondary">Print / Save PDF</button></div>
+          <div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button></div>
           <p id="takeout-overview-date" class="muted"></p><p id="takeout-overview-status" role="status" aria-live="polite"></p><button type="button" class="secondary" data-takeout-retry hidden>Retry takeout change</button>
           <div id="takeout-overview-table"></div>
         </article>
@@ -326,6 +326,16 @@
       </aside>
     </div>
   </main>
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <form id="export-options-form">
+      <h2 id="export-title">Export</h2>
+      <fieldset><legend>Include</legend><div id="export-sections" class="export-checklist"></div></fieldset>
+      <div class="form-grid"><label>From<input type="date" id="export-from" required></label><label>To<input type="date" id="export-to" required></label></div>
+      <p id="export-date-note" class="muted"></p>
+      <p id="export-error" class="form-error" role="alert" hidden></p>
+      <div class="form-actions"><button type="button" id="export-cancel" class="secondary">Cancel</button><button type="submit" id="export-confirm" class="primary">Export</button></div>
+    </form>
+  </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">Check this entry</h2><p id="confirm-message"></p><div class="form-actions"><button value="cancel" class="secondary" autofocus>Go back</button><button value="confirm" class="primary">Confirm</button></div></form></dialog>
   <dialog id="correction-dialog" aria-labelledby="correction-title"><form id="correction-form"><h2 id="correction-title">Add a correction note</h2><textarea id="correction-note" aria-label="Correction note" required rows="4"></textarea><p class="form-error hidden" role="alert"></p><div class="form-actions"><button type="button" id="cancel-correction" class="secondary">Cancel</button><button class="primary">Save note</button></div></form></dialog>
   <dialog id="takeout-editor" aria-labelledby="takeout-editor-title">
@@ -344,6 +354,8 @@
   </dialog>
   <script src="/pending-sync.js"></script>
   <script src="/stock-export.js"></script>
+  <script src="/export-options.js"></script>
+  <script src="/export-ui.js"></script>
   <script src="/takeout.js"></script>
   <script src="/app.js"></script>
 </body>

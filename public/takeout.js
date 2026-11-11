@@ -1,4 +1,4 @@
-function createTakeoutUI({ api, state, $, $$, escapeHTML: esc, requestMoney: money, confirmAction, refreshStock, id, createStockWorkbook }) {
+function createTakeoutUI({ api, state, $, $$, escapeHTML: esc, requestMoney: money, confirmAction, refreshStock, id }) {
   let items = [], available = false, expanded = false, attempt = null, request = 0;
   let sort = { key: 'order', direction: 1 }, drag = null;
   const admin = () => ['OWNER', 'MANAGER'].includes(state.user?.role);
@@ -63,7 +63,7 @@ function createTakeoutUI({ api, state, $, $$, escapeHTML: esc, requestMoney: mon
     $('#takeout-record-save').textContent = prepare ? 'Save takeout preparation' : 'Save takeout served';
   }
   function lock() {
-    $$('#takeout-editor input, #takeout-editor select, #takeout-editor button, #takeout-record-form input, #takeout-record-form select, #takeout-record-form textarea, #takeout-record-form button, [data-open-takeout-editor], #export-takeout-xlsx, #print-takeout').forEach(control => { control.disabled = state.busy || !available || Boolean(attempt); });
+    $$('#takeout-editor input, #takeout-editor select, #takeout-editor button, #takeout-record-form input, #takeout-record-form select, #takeout-record-form textarea, #takeout-record-form button, [data-open-takeout-editor]').forEach(control => { control.disabled = state.busy || !available || Boolean(attempt); });
     $('#close-takeout-editor').disabled = state.busy;
     $$('[data-takeout-retry]').forEach(button => { button.hidden = !attempt; button.disabled = state.busy; });
     updateRecordFields();
@@ -217,14 +217,6 @@ function createTakeoutUI({ api, state, $, $$, escapeHTML: esc, requestMoney: mon
     await mutate('/api/takeout/manage', { action: 'move', id: rows[index].id, targetId: target.id, position: event.key === 'ArrowUp' ? 'before' : 'after' });
     $(`[data-takeout-drag="${rows[index].id}"]`)?.focus();
   });
-  $('#export-takeout-xlsx').addEventListener('click', () => {
-    const data = viewItems().map(item => ({ ...item, category: item.kind, reserved: 0, status: status(item) }));
-    const blob = createStockWorkbook(data, $('#takeout-overview-date').textContent, 'Tong Seafood Buffet — Takeout availability');
-    const url = URL.createObjectURL(blob), link = document.createElement('a');
-    link.href = url; link.download = 'takeout-availability.xlsx'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
-  $('#print-takeout').addEventListener('click', () => { document.body.classList.add('printing-takeout'); window.print(); });
-  window.addEventListener('afterprint', () => document.body.classList.remove('printing-takeout'));
   window.setInterval(() => { if (state.user && ['overview', 'takeout'].includes(state.task) && !state.busy && !attempt && !$('#takeout-editor').open) load({ quiet: true }); }, 30000);
   return { load, reset };
 }

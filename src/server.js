@@ -20,6 +20,7 @@ const { eligibleSpoilage, linkedSpoilage } = require('./eod-spoilage');
 const PAYMENT_ALLOWANCE_RATE = 0.05;
 
 const { reportRange, reportDate, reportTotals } = require('./reporting');
+const { exportStock } = require('./export-stock');
 
 const roleNames = {
   OWNER: "Owner / SuperAdmin",
@@ -220,7 +221,7 @@ async function route(req, res) {
 
   try {
     const currentActor = await getUser(req);
-    if (currentActor?.role === 'ONLINE_MARKETING' && !(req.method === 'GET' && ['/api/bootstrap', '/api/takeout'].includes(pathname))) return await json(res, 403, { error: 'Online Marketing can view takeout availability only.' });
+    if (currentActor?.role === 'ONLINE_MARKETING' && !(req.method === 'GET' && ['/api/bootstrap', '/api/takeout', '/api/exports/stock'].includes(pathname))) return await json(res, 403, { error: 'Online Marketing can view takeout availability only.' });
     if (req.method === "POST") {
       req.parsedBody = await parseJson(req);
       const key = req.headers["idempotency-key"];
@@ -325,6 +326,14 @@ async function route(req, res) {
       if (user.role === 'ONLINE_MARKETING') return await json(res, 200, { users: await db.prepare('SELECT id, name, role, station FROM users ORDER BY id').all(), currentUser: user, buckets: [], items: [], dishes: [], suppliers: [], settings: {} });
       return await json(res, 200, { ...await listBootstrap(), currentUser: user });
     }
+    if (req.method === 'GET' && pathname === '/api/exports/stock') {
+      const user = await requireUser(req, res);
+      if (!user) return;
+      const range = reportRange(url);
+      const selected = [...new Set((url.searchParams.get('sections') || '').split(',').filter(Boolean))];
+      try { return await json(res, 200, await exportStock(db, user, range, selected)); }
+      catch (error) { if (error.status) return await json(res, error.status, { error: error.message }); throw error; }
+    }
     if (req.method === "GET" && pathname === "/api/dashboard") {
       const user = await requireUser(req, res);
       if (!user) return;
@@ -368,6 +377,11 @@ async function route(req, res) {
         clauses.push("c.actor_id = ?");
         params.push(url.searchParams.get("actorId"));
       }
+      const exportRange = url.searchParams.get('period') ? reportRange(url) : null;
+      if (exportRange) {
+        clauses.push(reportDate('c.created_at', exportRange));
+        if (user.role === 'ACCOUNTANT') clauses.push("u.role NOT IN ('OWNER','MANAGER')");
+      }
       const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
       return await json(res, 200, {
         people: await listActivityPeople(db),
@@ -381,7 +395,7 @@ async function route(req, res) {
             EXISTS (SELECT 1 FROM reversible_entries e WHERE e.receipt_id = c.id) AS reversible,
             EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id) AS reversed
           FROM custody_receipts c JOIN users u ON u.id = c.actor_id
-          ${where} ORDER BY c.id DESC LIMIT 200
+          ${where} ORDER BY c.id DESC ${exportRange ? '' : 'LIMIT 200'}
         `).all(...params)
       });
     }
@@ -554,11 +568,14 @@ async function route(req, res) {
       const user = await requireUser(req, res, ['MANAGER', 'OWNER']);
       if (!user) return;
       const status = url.searchParams.get('status');
-      const where = status && ['SUBMITTED','CORRECTION_REQUESTED','RESUBMITTED','REVIEWED'].includes(status) ? 'WHERE e.status = ?' : '';
-      const params = where ? [status] : [];
+      const clauses = [], params = [];
+      if (status && ['SUBMITTED','CORRECTION_REQUESTED','RESUBMITTED','REVIEWED'].includes(status)) { clauses.push('e.status = ?'); params.push(status); }
+      const exportRange = url.searchParams.has('period') ? reportRange(url) : null;
+      if (exportRange) { clauses.push('e.report_date BETWEEN ?::date AND ?::date'); params.push(exportRange.start, exportRange.end); }
+      const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
       const reports = await db.prepare(`SELECT e.*, u.name AS submitted_by_name, r.name AS reviewer_name
         FROM eod_reports e JOIN users u ON u.id = e.submitted_by LEFT JOIN users r ON r.id = e.reviewer_id
-        ${where} ORDER BY CASE WHEN e.status IN ('SUBMITTED','RESUBMITTED') THEN 0 ELSE 1 END, e.report_date DESC, e.created_at DESC LIMIT 300`).all(...params);
+        ${where} ORDER BY CASE WHEN e.status IN ('SUBMITTED','RESUBMITTED') THEN 0 ELSE 1 END, e.report_date DESC, e.created_at DESC ${exportRange ? '' : 'LIMIT 300'}`).all(...params);
       const spoilage = await linkedSpoilage(db, reports.map(report => report.id));
       for (const report of reports) {
         report.spoilage = spoilage.filter(row => row.eod_report_id === report.id);
@@ -1134,7 +1151,7 @@ async function route(req, res) {
           ROUND((AVG(CASE WHEN (SELECT SUM(rejected_kilos) FROM delivery_items WHERE delivery_id = d.id) > 0 THEN 0 ELSE 100 END))::numeric, 1) AS quality_score,
           MAX(COALESCE(d.received_at, d.created_at)) AS last_delivery
         FROM deliveries d
-        WHERE d.status = 'RECEIVED' AND ${reportDate('COALESCE(d.received_at, d.created_at)', 90)}
+        WHERE d.status = 'RECEIVED' AND ${reportDate('COALESCE(d.received_at, d.created_at)', url.searchParams.has('period') ? reportRange(url) : 90)}
           AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)
         GROUP BY d.supplier_name ORDER BY delivery_count DESC
       `).all();
@@ -1201,7 +1218,8 @@ async function route(req, res) {
     if (req.method === "GET" && pathname === "/api/reports/forecast") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
-      const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
+      const range = url.searchParams.has('period') ? reportRange(url) : null;
+      const days = range ? range.days : Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
       if (!Number.isInteger(days)) throw new Error('A valid whole number of forecast days is required.');
       const forecast = await db.prepare(`
         WITH weekly_usage AS (
@@ -1210,7 +1228,7 @@ async function route(req, res) {
             SUM(kilos) AS kilos
           FROM service_logs
           WHERE kind IN ('REFILL', 'DISPLAY')
-            AND ${reportDate('created_at', days)}
+            AND ${reportDate('created_at', range || days)}
             AND NOT EXISTS (
               SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id
               WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || service_logs.id
@@ -1347,6 +1365,7 @@ async function route(req, res) {
         payments: ['reference', 'amount', 'method', 'status', 'created_at', 'approved_at', 'released_at', 'purchase_reference', 'prepared_by', 'approved_by', 'released_by']
       };
       const headers = columns[type];
+      if (url.searchParams.get('format') === 'json') return await json(res, 200, { columns: headers, rows: data });
       const csv = [headers.join(","), ...data.map((row) => headers.map((h) => {
         let val = String(row[h] ?? '');
         if (typeof row[h] === 'string' && /^[\s]*[=+@-]/.test(val)) val = "'" + val;

@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { crc32 } = require('node:zlib');
-const { createStockWorkbook } = require('../public/stock-export');
+const { createStockWorkbook, createExportWorkbook } = require('../public/stock-export');
 
-async function entries(items) {
-  const workbook = createStockWorkbook(items, '2026-11-09 · Manila');
+async function entries(items, prepared) {
+  const workbook = prepared || createStockWorkbook(items, '2026-11-09 · Manila');
   assert.equal(workbook.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   const bytes = Buffer.from(await workbook.arrayBuffer()), files = new Map();
   let offset = 0;
@@ -32,6 +32,21 @@ test('Excel workbook includes inventory prices, numeric quantities, safe text an
   assert.match(sheet, /r="H4" s="2"><v>67.87<\/v>/);
   assert.match(sheet, /orientation="landscape"/);
   assert.ok(!sheet.includes('<f>'));
+});
+
+test('selected export sections keep headings, safe text and decimal quantities in one workbook', async () => {
+  const workbook = createExportWorkbook([
+    { title: 'Current balances', headers: ['Item', 'Quantity'], rows: [['=SUM(A1)', 1.25]] },
+    { title: 'Selected movements', headers: ['Item', 'Change'], rows: [['<fish>', -0.5]] }
+  ], 'Stock export', '2026-11-01 – 2026-11-10');
+  const files = await entries([], workbook);
+  const sheet = files.get('xl/worksheets/sheet1.xml');
+  assert.match(sheet, /Current balances/);
+  assert.match(sheet, /Selected movements/);
+  assert.match(sheet, /<v>1.25<\/v>/);
+  assert.match(sheet, /<v>-0.5<\/v>/);
+  assert.match(sheet, /&lt;fish&gt;/);
+  assert.ok(!sheet.includes('<f>') && !sheet.includes('<autoFilter'));
 });
 test('empty overview produces a workbook with table headings and no data rows', async () => {
   const files = await entries([]);
