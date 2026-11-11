@@ -14,6 +14,7 @@ function harness() {
       value: '', innerHTML: '', textContent: '', disabled: false, hidden: false,
       classList: { add() {}, remove() {} }, setCustomValidity() {}, setAttribute(name, value) { this[name] = value; }, focus() {},
       showModal() { this.open = true; }, close() { this.open = false; },
+      querySelectorAll() { return this.tbodyCheckboxes || []; },
       addEventListener(event, handler) { this[event] = handler; },
       click(event) { this.click?.(event); },
       reset() { for (const selector of ['#payment-from', '#payment-to', '#payment-filter-amount', '#payment-filter-method']) node(selector).value = ''; }
@@ -60,19 +61,61 @@ test('payment dates are sent to the API and only five rows display per page', as
   assert.equal((ui.node('#payments').innerHTML.match(/<tr>/g) || []).length, 3);
 });
 
-test('selection stays synchronized across payment tables and updates the floating review bar', async () => {
+test('Main Ledger selection updates the inline review toolbar and keeps urgent rows separate', async () => {
   const ui = harness();
   await ui.context.loadPayments();
   ui.context.selectedPaymentPurchases.add(11);
   ui.context.renderPaymentDashboard();
   assert.match(ui.node('#payment-pending-list').innerHTML, /class="payment-invoice-link"[^>]*>PR-101/);
   assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, />View</);
-  assert.match(ui.node('#payment-pending-list').innerHTML, /data-pay-select="11" checked/);
+  assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, /data-pay-select=/);
   assert.match(ui.node('#payment-table').innerHTML, /data-pay-select="11" checked/);
-  assert.equal(ui.node('#payment-selection-bar').hidden, false);
-  assert.match(ui.node('#payment-selection-summary').textContent, /1 invoice selected \| Total:/);
+  assert.equal(ui.node('#payment-review-selected').hidden, false);
+  assert.equal(ui.node('#payment-clear-selection').hidden, false);
+  assert.match(ui.node('#payment-selection-count').textContent, /1 selected/);
   assert.match(ui.node('#payment-table').innerHTML, />View<\/button>/);
   assert.match(ui.node('#payment-table').innerHTML, />Pay now<\/button>/);
+});
+
+test('Main Ledger Select all only updates checkboxes inside its visible tbody', async () => {
+  const ui = harness();
+  await ui.context.loadPayments();
+  const ledgerCheckbox = { checked: false, dataset: { paySelect: '11' } };
+  ui.node('#payment-table').tbodyCheckboxes = [ledgerCheckbox];
+  ui.node('#payment-select-visible').change({ target: { checked: true } });
+  assert.equal(ledgerCheckbox.checked, true);
+  assert.equal(ui.context.selectedPaymentPurchases.has(11), true);
+  assert.equal(ui.context.selectedPaymentPurchases.has(12), false);
+  assert.match(ui.node('#payment-selection-count').textContent, /^1 selected$/);
+  assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, /type="checkbox"/);
+});
+
+test('Due Date and Amount sort buttons independently toggle arrow direction', async () => {
+  const ui = harness();
+  await ui.context.loadPayments();
+  assert.equal(ui.node('#payment-sort-due').textContent, 'Due date ↑');
+  assert.equal(ui.node('#payment-sort-amount').textContent, 'Amount ↓');
+  ui.node('#payment-sort-due').click();
+  assert.equal(vm.runInContext('paymentSortField', ui.context), 'due_date');
+  assert.equal(vm.runInContext('paymentSortAscending.due_date', ui.context), false);
+  assert.equal(ui.node('#payment-sort-due').textContent, 'Due date ↓');
+  ui.node('#payment-sort-amount').click();
+  assert.equal(vm.runInContext('paymentSortField', ui.context), 'amount');
+  assert.equal(vm.runInContext('paymentSortAscending.amount', ui.context), true);
+  assert.equal(ui.node('#payment-sort-amount').textContent, 'Amount ↑');
+});
+
+test('urgent rows INV-1001 and INV-1007 do not get the blue unread highlight', async () => {
+  const ui = harness();
+  await ui.context.loadPayments();
+  const purchases = vm.runInContext('approvedPaymentPurchases', ui.context);
+  purchases[0].reference = 'INV-1001';
+  purchases[1].reference = 'INV-1007';
+  ui.context.renderPaymentDashboard();
+  assert.doesNotMatch(ui.node('#payment-pending-list').innerHTML, /class="row-unread"/);
+  purchases[1].reference = 'INV-2000';
+  ui.context.renderPaymentDashboard();
+  assert.match(ui.node('#payment-pending-list').innerHTML, /class="row-unread"/);
 });
 
 test('mixed supplier selection renders separate groups and pays only the clicked supplier group', async () => {

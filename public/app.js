@@ -695,14 +695,21 @@ let paymentPage = 1;
 let paymentLoad = 0;
 let paymentShowAll = false;
 let selectedPaymentPurchases = new Set();
+let visiblePaymentPurchases = [];
 let paymentSortField = 'due_date';
-let paymentSortAscending = true;
+let paymentSortAscending = { due_date: true, amount: false };
+const mutedUnreadPaymentReferences = new Set(['INV-1001', 'INV-1007']);
 function updatePaymentSelectionBar() {
-  const bar = $('#payment-selection-bar');
   const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
-  const selectedTotal = rows.reduce((sum, p) => sum + Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0)), 0);
-  bar.hidden = !rows.length || state.user?.role !== 'ACCOUNTANT';
-  $('#payment-selection-summary').textContent = `${rows.length} invoice${rows.length === 1 ? '' : 's'} selected | Total: ${requestMoney(selectedTotal)}`;
+  const canPay = state.user?.role === 'ACCOUNTANT';
+  const selectAll = $('#payment-select-visible');
+  const selectedVisible = visiblePaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id)).length;
+  selectAll.checked = visiblePaymentPurchases.length > 0 && selectedVisible === visiblePaymentPurchases.length;
+  selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visiblePaymentPurchases.length;
+  selectAll.disabled = !canPay || visiblePaymentPurchases.length === 0;
+  $('#payment-selection-count').textContent = `${rows.length} selected`;
+  $('#payment-review-selected').hidden = !canPay || rows.length === 0;
+  $('#payment-clear-selection').hidden = !canPay || rows.length === 0;
 }
 function renderPaymentDashboard() {
   const canPay = state.user?.role === 'ACCOUNTANT';
@@ -714,11 +721,11 @@ function renderPaymentDashboard() {
   const soonEnd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(tomorrow3);
   const priority = [...pending].sort((a,b) => dateKey(a).localeCompare(dateKey(b)) || amountDue(b)-amountDue(a));
   const shown = paymentShowAll ? priority : priority.slice(0, 5);
-  $('#payment-pending-list').innerHTML = shown.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? '<input type="checkbox" data-payment-select-all="urgent" aria-label="Select visible urgent payments">' : ''}</th><th>Invoice #</th><th>Supplier</th><th>Due date</th><th>Remaining</th></tr></thead><tbody>${shown.map(p => {
+  $('#payment-pending-list').innerHTML = shown.length ? `<div class="table-card"><table><thead><tr><th></th><th>Invoice #</th><th>Supplier</th><th>Due date</th><th>Remaining</th></tr></thead><tbody>${shown.map(p => {
     const remaining = amountDue(p);
     const due = p.due_date ? dateKey(p) : 'Not set';
-    const unread = canPay && !p.is_read;
-    return `<tr data-payment-row="${p.id}" class="${unread ? 'row-unread' : ''}"><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td><a href="#payment-detail-${p.id}" class="payment-invoice-link" data-pay-detail="${p.id}">${escapeHTML(p.reference)}</a></td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${due}</td><td>₱${remaining.toFixed(2)}</td></tr>`;
+    const unread = canPay && !p.is_read && !mutedUnreadPaymentReferences.has(String(p.reference || '').trim().toUpperCase());
+    return `<tr data-payment-row="${p.id}" class="${unread ? 'row-unread' : ''}"><td></td><td><a href="#payment-detail-${p.id}" class="payment-invoice-link" data-pay-detail="${p.id}">${escapeHTML(p.reference)}</a></td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${due}</td><td>₱${remaining.toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No approved purchases have an unpaid balance.</p>';
   $('#payment-view-all').hidden = pending.length <= 5;
   $('#payment-view-all').textContent = paymentShowAll ? 'Show top 5' : `View all (${pending.length})`;
@@ -738,24 +745,18 @@ function renderPaymentDashboard() {
     return (!supplierFilter || String(p.supplier_id) === supplierFilter) && (!query || `${p.reference} ${p.supplier_name || ''}`.toLowerCase().includes(query)) && (statusFilter === 'ALL' || statusFilter === invoiceStatus);
   }).sort((a,b) => {
     const cmp = paymentSortField === 'amount' ? amountDue(a)-amountDue(b) : dateKey(a).localeCompare(dateKey(b));
-    return (paymentSortAscending ? cmp : -cmp) || a.id-b.id;
+    return (paymentSortAscending[paymentSortField] ? cmp : -cmp) || a.id-b.id;
   });
-  $('#payment-table').innerHTML = visible.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? '<input type="checkbox" data-payment-select-all="ledger" aria-label="Select visible payments">' : ''}</th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>${visible.map(p => {
+  visiblePaymentPurchases = visible;
+  $('#payment-table').innerHTML = visible.length ? `<div class="table-card"><table><thead><tr><th></th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>${visible.map(p => {
     const due = dateKey(p), status = due && due < today ? 'Overdue' : due && due <= soonEnd ? 'Due soon' : 'Pending';
     return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="primary" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No pending invoices match these filters.</p>';
   $('#payment-table-summary').textContent = `${visible.length} of ${pending.length} pending invoices · Total payable listed: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
-  $$('[data-payment-select-all]').forEach(selectAll => selectAll.addEventListener('change', () => {
-    const rows = selectAll.dataset.paymentSelectAll === 'urgent' ? shown : visible;
-    rows.forEach(p => selectAll.checked ? selectedPaymentPurchases.add(p.id) : selectedPaymentPurchases.delete(p.id));
-    renderPaymentDashboard();
-  }));
-  $$('[data-payment-select-all]').forEach(selectAll => {
-    const rows = selectAll.dataset.paymentSelectAll === 'urgent' ? shown : visible;
-    const selectedCount = rows.filter(p => selectedPaymentPurchases.has(p.id)).length;
-    selectAll.checked = rows.length > 0 && selectedCount === rows.length;
-    selectAll.indeterminate = selectedCount > 0 && selectedCount < rows.length;
-  });
+  $('#payment-sort-due').textContent = `Due date ${paymentSortAscending.due_date ? '↑' : '↓'}`;
+  $('#payment-sort-due').setAttribute('aria-label', `Sort by due date, ${paymentSortAscending.due_date ? 'ascending' : 'descending'}`);
+  $('#payment-sort-amount').textContent = `Amount ${paymentSortAscending.amount ? '↑' : '↓'}`;
+  $('#payment-sort-amount').setAttribute('aria-label', `Sort by amount, ${paymentSortAscending.amount ? 'ascending' : 'descending'}`);
   updatePaymentSelectionBar();
   $$('[data-pay-select]').forEach(input => input.addEventListener('change', () => {
     const purchase = approvedPaymentPurchases.find(p => p.id === Number(input.dataset.paySelect));
@@ -939,11 +940,24 @@ $('#payments-next').addEventListener('click', () => { if (!state.busy) loadPayme
 $('#payment-search').addEventListener('input', renderPaymentDashboard);
 $('#payment-supplier-filter').addEventListener('change', renderPaymentDashboard);
 $('#payment-status-filter').addEventListener('change', renderPaymentDashboard);
-$('#payment-sort-due').addEventListener('click', () => { paymentSortField = 'due_date'; paymentSortAscending = !paymentSortAscending; $('#payment-sort-due').textContent = `Due date ${paymentSortAscending ? 'ascending' : 'descending'}`; renderPaymentDashboard(); });
-$('#payment-sort-amount').addEventListener('click', () => { paymentSortField = 'amount'; paymentSortAscending = !paymentSortAscending; $('#payment-sort-amount').textContent = `Amount ${paymentSortAscending ? 'ascending' : 'descending'}`; renderPaymentDashboard(); });
+$('#payment-sort-due').addEventListener('click', () => { paymentSortField = 'due_date'; paymentSortAscending.due_date = !paymentSortAscending.due_date; renderPaymentDashboard(); });
+$('#payment-sort-amount').addEventListener('click', () => { paymentSortField = 'amount'; paymentSortAscending.amount = !paymentSortAscending.amount; renderPaymentDashboard(); });
 $('#payment-view-all').addEventListener('click', () => { paymentShowAll = !paymentShowAll; renderPaymentDashboard(); });
 $('#payment-history-button').addEventListener('click', () => { $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#payment-filter').hidden = false; });
 $('#payment-review-selected').addEventListener('click', openPaymentReview);
+$('#payment-select-visible').addEventListener('change', event => {
+  const ledgerRows = $('#payment-table').querySelectorAll('tbody input[data-pay-select]');
+  ledgerRows.forEach(input => {
+    const purchaseId = Number(input.dataset.paySelect);
+    input.checked = event.target.checked;
+    event.target.checked ? selectedPaymentPurchases.add(purchaseId) : selectedPaymentPurchases.delete(purchaseId);
+  });
+  renderPaymentDashboard();
+});
+$('#payment-clear-selection').addEventListener('click', () => {
+  selectedPaymentPurchases.clear();
+  renderPaymentDashboard();
+});
 $$('[data-close-payment-dialog]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 function renderPaymentReview() {
   const groups = new Map();
