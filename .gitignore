@@ -5,5 +5,8 @@ data/*.db-*
 data/backups/
 coverage/
 .env
+.snapshot-local.json
+.local-snapshot/
+snapshots/*.tmp
 .DS_Store
 agents (1).md

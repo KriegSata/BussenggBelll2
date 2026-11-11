@@ -1,0 +1,10 @@
+# Main is the authoritative development dataset. Require owner review for these paths.
+/snapshots/ @KriegSata
+/scripts/snapshot.js @KriegSata
+/scripts/start.js @KriegSata
+/.github/ @KriegSata
+/AGENTS.md @KriegSata
+/README.md @KriegSata
+/.gitignore @KriegSata
+/package.json @KriegSata
+/src/server.js @KriegSata

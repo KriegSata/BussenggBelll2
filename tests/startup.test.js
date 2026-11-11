@@ -12,7 +12,7 @@ test('occupied startup port prints a useful message and closes PostgreSQL connec
   const server = new EventEmitter();
   const errors = [];
   let closed = false;
-  const processState = {};
+  const processState = { env: {} };
   server.listen = () => { server.emit('error', Object.assign(new Error('address already in use'), { code: 'EADDRINUSE' })); };
   await vm.runInNewContext(startup, {
     require: { main: mainModule }, module: mainModule, server, ready: Promise.resolve(), PORT: 3001,
@@ -32,7 +32,7 @@ test('successful startup keeps the database open and removes its temporary bind 
   server.listen = (_, callback) => callback();
   await vm.runInNewContext(startup, {
     require: { main: mainModule }, module: mainModule, server, ready: Promise.resolve(), PORT: 3001,
-    db: { close: async () => assert.fail('Database should remain open') }, process: {},
+    db: { close: async () => assert.fail('Database should remain open') }, process: { env: {} },
     console: { error: () => assert.fail('Startup should succeed'), log: message => logs.push(message) }
   });
   assert.match(logs[0], /localhost:3001/);

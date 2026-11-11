@@ -7,8 +7,11 @@
   "scripts": {
     "build": "node scripts/build.js",
     "prices:check": "node prices/check-prices.js",
-    "start": "npm run build && node src/server.js",
-    "dev": "npm run build && node --watch src/server.js",
+    "start": "npm run build && node scripts/start.js",
+    "dev": "npm run build && node scripts/start.js --watch",
+    "snapshot:source": "node scripts/snapshot.js source",
+    "snapshot:capture": "node scripts/snapshot.js capture",
+    "snapshot:restore": "node scripts/snapshot.js restore",
     "test": "node --test",
     "backup": "node scripts/backup.js create manual",
     "backup:list": "node scripts/backup.js list",

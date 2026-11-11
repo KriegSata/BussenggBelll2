@@ -19,6 +19,45 @@ Kitchen station and remembers the selected station, task, and service on this
 device. The application stores its data in PostgreSQL. `DATABASE_URL` is required; use
 `PGSSL=disable` for a local non-TLS PostgreSQL instance.
 
+## Shared development snapshot
+
+`main` is the authoritative development dataset. The designated source is Kael's current PC, operated by GitHub user `@KriegSata`. There is one tracked snapshot: `snapshots/latest.sql`. Read [AGENTS.md](AGENTS.md) before changing this workflow.
+
+The snapshot contains all application schema objects and records in PostgreSQL's `public` schema, including accounts/password hashes, stock, requests, payments, audit records, and saved submissions. It excludes uploaded receipt/proof files and PostgreSQL server credentials/roles. Database references to excluded files are retained, so those attachments may be unavailable on another machine.
+
+### Source PC
+
+With `DATABASE_URL` set to the existing **development** database, run once:
+
+```powershell
+npm run snapshot:source
+npm start
+```
+
+This captures the existing database and creates an ignored `.snapshot-local.json` containing `{"mode":"source"}`. Successful application POST requests schedule an export. Rapid inputs are grouped for up to two seconds; exports run one at a time, and changes arriving during an export trigger another export. The previous SQL file stays intact if export fails. Export errors appear in the server terminal and do not undo saved data.
+
+Before publishing, run `npm run snapshot:capture` to flush the current database state into the latest file, inspect the diff, then commit and push through the authorized owner workflow. No automatic commits or pushes occur. Direct SQL edits require this manual capture. Graceful server shutdown flushes queued work; a forced process kill may require a manual capture afterward.
+
+### Other machines
+
+Create a dedicated local PostgreSQL database, set `DATABASE_URL`, pull the repository and run `npm start` (or `npm run dev`). The default mode is `replica`:
+
+1. Before starting the server, compare the pulled snapshot's SHA-256 with this database's last-applied marker.
+2. If changed, export the current local database to ignored `.local-snapshot/before-restore.sql`, then replace the application schema in one transaction. A failed restore rolls back and leaves the marker unchanged.
+3. If unchanged, preserve local edits. Subsequent successful inputs export only ignored `.local-snapshot/latest.sql`.
+
+The local database must already exist. PostgreSQL client tools (`pg_dump` and `psql`) must be available; Windows installations under Program Files/PostgreSQL are detected automatically. Set `PG_BIN` for a custom installation. Use a PostgreSQL client version compatible with the source dump and target server (prefer the same major version on every machine).
+
+Local records are **replaced, not merged**, when a newer authoritative snapshot is pulled and the app restarts. Pulling while the server is running does not restore immediately. Ignore `.local-snapshot/` and `.snapshot-local.json`; never commit either. Other machines must not run `snapshot:source` or commit their local exports. `npm run snapshot:restore` performs the same changed-snapshot restore manually; stop the server first. `TONG_SNAPSHOT_MODE=off` opts an independent development database out of this workflow.
+
+### Repository protection and VPS transition
+
+`main` requires a pull request with one approval and code-owner review. New commits dismiss stale approvals; conversations must be resolved. Force pushes and deletion are blocked. `.github/CODEOWNERS` assigns snapshot and workflow changes to `@KriegSata`. The repository administrator retains bypass access to publish the authoritative snapshot, including owner-authored updates that cannot be self-approved. Other contributors must use their own GitHub accounts: protection applies to identities, not PCs. Do not share the owner's credentials.
+
+README/AGENTS.md are guidance; GitHub branch protection is the enforcement. CODEOWNERS takes effect after that file reaches `main`.
+
+On the VPS, set `NODE_ENV=production`. This unconditionally disables shared-snapshot restoration and automatic export. All clients then use the shared deployed database. Keep production backups independent of this temporary development workflow.
+
 ## Station workspace
 
 Prepared dishes and raw stock are separate lists. **Stock on hand**, receiving,

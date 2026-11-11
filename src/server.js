@@ -1402,6 +1402,9 @@ function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer(async (req, res) => {
+  if (req.method === 'POST') res.once('finish', () => {
+    if (res.statusCode >= 200 && res.statusCode < 300) require('../scripts/snapshot').recordChange();
+  });
   await ready.catch(() => {});
   db.withSession(req.method === "POST", () => route(req, res)).catch(async (error) => {
     console.error(error);
@@ -1410,6 +1413,18 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
+  if (process.env.TONG_SNAPSHOT_ACTIVE === '1') {
+    let stopping = false;
+    for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => {
+      if (stopping) return;
+      stopping = true;
+      server.close(async () => {
+        await require('../scripts/snapshot').flushPending();
+        await db.close();
+        process.exit(0);
+      });
+    });
+  }
   ready.then(() => new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(PORT, () => {
