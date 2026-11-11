@@ -35,12 +35,25 @@ function tool(name, env) {
   return name;
 }
 async function postgres(name, args, config) {
+  const env = connection(config.env);
   try {
-    return await run(tool(name, config.env), ['--no-password', ...args], { env: connection(config.env), windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
+    return await run(tool(name, config.env), ['--no-password', ...args], { env, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
   } catch (error) {
-    // Never include the connection URL or password in errors or command arguments.
-    throw new Error(`${name} failed. Check DATABASE_URL credentials and PostgreSQL tools (PG_BIN).${error.code === 'ENOENT' ? ' PostgreSQL tool not found.' : ''}`);
+    throw new Error(toolFailure(name, error, env));
   }
+}
+function toolFailure(name, error, env) {
+  if (error.code === 'ENOENT') return `${name} failed: PostgreSQL tool not found. Set PG_BIN to the PostgreSQL bin directory.`;
+  let detail = String(error.stderr || '').trim();
+  for (const secret of [env.DATABASE_URL, env.PGPASSWORD, env.PGPASSWORD && encodeURIComponent(env.PGPASSWORD)]) {
+    if (secret) detail = detail.split(secret).join('[redacted]');
+  }
+  detail = detail.replace(/postgres(?:ql)?:\/\/[^\s]+/gi, '[redacted connection]');
+  const hint = /no password supplied|password authentication failed/i.test(detail)
+    ? ' Re-enter the PostgreSQL password and set DATABASE_URL in this terminal.'
+    : /version mismatch/i.test(detail) ? ' Set PG_BIN to client tools matching the PostgreSQL server version.'
+    : /connection refused|could not connect|timeout expired/i.test(detail) ? ' Check that PostgreSQL is running and DATABASE_URL has the correct host and port.' : '';
+  return `${name} failed: ${detail.slice(0, 1600) || 'Check database access and PostgreSQL tools (PG_BIN).'}${hint}`;
 }
 const hash = value => createHash('sha256').update(value).digest('hex');
 function markerPath(config) {
@@ -128,4 +141,4 @@ async function cli() {
   } else throw new Error('Usage: node scripts/snapshot.js source | capture | restore');
 }
 if (require.main === module) cli().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { configuration, capture, prepare, createQueue, recordChange, flushPending };
+module.exports = { configuration, capture, prepare, createQueue, recordChange, flushPending, toolFailure };

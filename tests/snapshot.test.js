@@ -4,7 +4,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createTestDatabase } = require('./helpers/postgres');
-const { configuration, capture, prepare, createQueue } = require('../scripts/snapshot');
+const { configuration, capture, prepare, createQueue, toolFailure } = require('../scripts/snapshot');
+
+test('snapshot diagnostics explain authentication failures without exposing credentials', () => {
+  const env = { DATABASE_URL: 'postgresql://postgres:secret%40value@localhost/tong', PGPASSWORD: 'secret@value' };
+  const message = toolFailure('pg_dump', { stderr: `password authentication failed: ${env.DATABASE_URL} secret@value secret%40value` }, env);
+  assert.match(message, /Re-enter the PostgreSQL password/);
+  assert.ok(!message.includes('secret'));
+  assert.match(toolFailure('pg_dump', { code: 'ENOENT' }, env), /PG_BIN/);
+});
 
 test('snapshot queue groups inputs and reruns once after changes during an export', async () => {
   let calls = 0, release;

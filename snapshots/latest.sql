@@ -1,0 +1,2895 @@
+--
+-- PostgreSQL database dump
+--
+
+\restrict 2ferbsh0eUb9thuXnUknDdqjnB3p98ng4uwIsR6cjb9dwDRww5PxtN4v8fpvczX
+
+-- Dumped from database version 18.1
+-- Dumped by pg_dump version 18.1
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_takeout_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_raw_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_batch_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.reversible_entries DROP CONSTRAINT IF EXISTS reversible_entries_receipt_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.reversals DROP CONSTRAINT IF EXISTS reversals_receipt_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_requested_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_received_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_approved_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.request_items DROP CONSTRAINT IF EXISTS request_items_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.request_items DROP CONSTRAINT IF EXISTS request_items_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_supplier_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_prepared_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_approved_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_items DROP CONSTRAINT IF EXISTS purchase_items_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_items DROP CONSTRAINT IF EXISTS purchase_items_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.people_accounts DROP CONSTRAINT IF EXISTS people_accounts_created_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_released_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_prepared_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_approved_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.inventory_preferences DROP CONSTRAINT IF EXISTS inventory_preferences_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.inventory_ledger DROP CONSTRAINT IF EXISTS inventory_ledger_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.inventory_ledger DROP CONSTRAINT IF EXISTS inventory_ledger_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_service_log_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_eod_report_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_created_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_review_events DROP CONSTRAINT IF EXISTS eod_review_events_revision_id_eod_report_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_review_events DROP CONSTRAINT IF EXISTS eod_review_events_reviewer_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_review_events DROP CONSTRAINT IF EXISTS eod_review_events_eod_report_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_reports_submitted_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_reports_reviewer_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_eod_report_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.delivery_items DROP CONSTRAINT IF EXISTS delivery_items_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.delivery_items DROP CONSTRAINT IF EXISTS delivery_items_delivery_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_received_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_quality_confirmed_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS custody_receipts_correction_of_fkey;
+ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS custody_receipts_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_created_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_dish_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_created_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.audit_log DROP CONSTRAINT IF EXISTS audit_log_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.alerts DROP CONSTRAINT IF EXISTS alerts_acknowledged_by_fkey;
+DROP TRIGGER IF EXISTS immutable_eod_revisions ON public.eod_report_revisions;
+DROP TRIGGER IF EXISTS immutable_eod_reviews ON public.eod_review_events;
+DROP INDEX IF EXISTS public.takeout_items_name_unique;
+DROP INDEX IF EXISTS public.people_accounts_username_unique;
+DROP INDEX IF EXISTS public.people_accounts_user_id_unique;
+ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
+ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_pkey;
+ALTER TABLE IF EXISTS ONLY public.takeout_items DROP CONSTRAINT IF EXISTS takeout_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.suppliers DROP CONSTRAINT IF EXISTS suppliers_pkey;
+ALTER TABLE IF EXISTS ONLY public.stock_items DROP CONSTRAINT IF EXISTS stock_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.stock_items DROP CONSTRAINT IF EXISTS stock_items_name_key;
+ALTER TABLE IF EXISTS ONLY public.settings DROP CONSTRAINT IF EXISTS settings_pkey;
+ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_pkey;
+ALTER TABLE IF EXISTS ONLY public.saved_submissions DROP CONSTRAINT IF EXISTS saved_submissions_pkey;
+ALTER TABLE IF EXISTS ONLY public.reversible_entries DROP CONSTRAINT IF EXISTS reversible_entries_source_type_source_reference_key;
+ALTER TABLE IF EXISTS ONLY public.reversible_entries DROP CONSTRAINT IF EXISTS reversible_entries_pkey;
+ALTER TABLE IF EXISTS ONLY public.reversals DROP CONSTRAINT IF EXISTS reversals_pkey;
+ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_reference_key;
+ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_pkey;
+ALTER TABLE IF EXISTS ONLY public.request_items DROP CONSTRAINT IF EXISTS request_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_reference_key;
+ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_pkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_items DROP CONSTRAINT IF EXISTS purchase_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.people_accounts DROP CONSTRAINT IF EXISTS people_accounts_pkey;
+ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_reference_key;
+ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_pkey;
+ALTER TABLE IF EXISTS ONLY public.inventory_preferences DROP CONSTRAINT IF EXISTS inventory_preferences_pkey;
+ALTER TABLE IF EXISTS ONLY public.inventory_ledger DROP CONSTRAINT IF EXISTS inventory_ledger_pkey;
+ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_pkey;
+ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_eod_report_id_service_log_id_key;
+ALTER TABLE IF EXISTS ONLY public.eod_review_events DROP CONSTRAINT IF EXISTS eod_review_events_pkey;
+ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_reports_submitted_by_role_report_date_service_key;
+ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_reports_reference_key;
+ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_reports_pkey;
+ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_pkey;
+ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_id_eod_report_id_key;
+ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_eod_report_id_revision_number_key;
+ALTER TABLE IF EXISTS ONLY public.delivery_items DROP CONSTRAINT IF EXISTS delivery_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_reference_key;
+ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_pkey;
+ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS custody_receipts_receipt_number_key;
+ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS custody_receipts_pkey;
+ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_reference_key;
+ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_pkey;
+ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_reference_key;
+ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_pkey;
+ALTER TABLE IF EXISTS ONLY public.audit_log DROP CONSTRAINT IF EXISTS audit_log_pkey;
+ALTER TABLE IF EXISTS ONLY public.alerts DROP CONSTRAINT IF EXISTS alerts_pkey;
+ALTER TABLE IF EXISTS public.takeout_movements ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.takeout_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.suppliers ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.stock_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.service_logs ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.requests ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.request_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.purchase_requests ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.purchase_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.people_accounts ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.payments ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.inventory_ledger ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.eod_spoilage_entries ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.eod_review_events ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.eod_reports ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.eod_report_revisions ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.delivery_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.deliveries ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.custody_receipts ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.bookings ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.batches ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.audit_log ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.alerts ALTER COLUMN id DROP DEFAULT;
+DROP TABLE IF EXISTS public.users;
+DROP SEQUENCE IF EXISTS public.takeout_movements_id_seq;
+DROP TABLE IF EXISTS public.takeout_movements;
+DROP SEQUENCE IF EXISTS public.takeout_items_id_seq;
+DROP TABLE IF EXISTS public.takeout_items;
+DROP SEQUENCE IF EXISTS public.suppliers_id_seq;
+DROP TABLE IF EXISTS public.suppliers;
+DROP SEQUENCE IF EXISTS public.stock_items_id_seq;
+DROP TABLE IF EXISTS public.stock_items;
+DROP TABLE IF EXISTS public.settings;
+DROP SEQUENCE IF EXISTS public.service_logs_id_seq;
+DROP TABLE IF EXISTS public.service_logs;
+DROP TABLE IF EXISTS public.saved_submissions;
+DROP TABLE IF EXISTS public.reversible_entries;
+DROP TABLE IF EXISTS public.reversals;
+DROP SEQUENCE IF EXISTS public.requests_id_seq;
+DROP TABLE IF EXISTS public.requests;
+DROP SEQUENCE IF EXISTS public.request_items_id_seq;
+DROP TABLE IF EXISTS public.request_items;
+DROP SEQUENCE IF EXISTS public.purchase_requests_id_seq;
+DROP TABLE IF EXISTS public.purchase_requests;
+DROP SEQUENCE IF EXISTS public.purchase_items_id_seq;
+DROP TABLE IF EXISTS public.purchase_items;
+DROP SEQUENCE IF EXISTS public.people_accounts_id_seq;
+DROP TABLE IF EXISTS public.people_accounts;
+DROP SEQUENCE IF EXISTS public.payments_id_seq;
+DROP TABLE IF EXISTS public.payments;
+DROP TABLE IF EXISTS public.inventory_preferences;
+DROP SEQUENCE IF EXISTS public.inventory_ledger_id_seq;
+DROP TABLE IF EXISTS public.inventory_ledger;
+DROP SEQUENCE IF EXISTS public.eod_spoilage_entries_id_seq;
+DROP TABLE IF EXISTS public.eod_spoilage_entries;
+DROP SEQUENCE IF EXISTS public.eod_review_events_id_seq;
+DROP TABLE IF EXISTS public.eod_review_events;
+DROP SEQUENCE IF EXISTS public.eod_reports_id_seq;
+DROP TABLE IF EXISTS public.eod_reports;
+DROP SEQUENCE IF EXISTS public.eod_report_revisions_id_seq;
+DROP TABLE IF EXISTS public.eod_report_revisions;
+DROP SEQUENCE IF EXISTS public.delivery_items_id_seq;
+DROP TABLE IF EXISTS public.delivery_items;
+DROP SEQUENCE IF EXISTS public.deliveries_id_seq;
+DROP TABLE IF EXISTS public.deliveries;
+DROP SEQUENCE IF EXISTS public.custody_receipts_id_seq;
+DROP TABLE IF EXISTS public.custody_receipts;
+DROP SEQUENCE IF EXISTS public.bookings_id_seq;
+DROP TABLE IF EXISTS public.bookings;
+DROP SEQUENCE IF EXISTS public.batches_id_seq;
+DROP TABLE IF EXISTS public.batches;
+DROP SEQUENCE IF EXISTS public.audit_log_id_seq;
+DROP TABLE IF EXISTS public.audit_log;
+DROP SEQUENCE IF EXISTS public.alerts_id_seq;
+DROP TABLE IF EXISTS public.alerts;
+DROP FUNCTION IF EXISTS public.reject_eod_history_change();
+DROP SCHEMA IF EXISTS public;
+--
+-- Name: public; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA public;
+
+
+--
+-- Name: SCHEMA public; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON SCHEMA public IS 'standard public schema';
+
+
+--
+-- Name: reject_eod_history_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reject_eod_history_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+      BEGIN RAISE EXCEPTION 'EOD history is immutable'; END $$;
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: alerts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.alerts (
+    id integer NOT NULL,
+    type text NOT NULL,
+    message text NOT NULL,
+    target_role text NOT NULL,
+    source_reference text,
+    status text DEFAULT 'OPEN'::text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    acknowledged_by text,
+    acknowledged_at timestamp with time zone
+);
+
+
+--
+-- Name: alerts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.alerts_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: alerts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.alerts_id_seq OWNED BY public.alerts.id;
+
+
+--
+-- Name: audit_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_log (
+    id integer NOT NULL,
+    actor_id text NOT NULL,
+    action text NOT NULL,
+    entity_type text NOT NULL,
+    entity_id text NOT NULL,
+    details_json text DEFAULT '{}'::text NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: audit_log_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.audit_log_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: audit_log_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.audit_log_id_seq OWNED BY public.audit_log.id;
+
+
+--
+-- Name: batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.batches (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    stock_item_id integer NOT NULL,
+    raw_kilos double precision NOT NULL,
+    cooked_kilos double precision NOT NULL,
+    freezer_kilos double precision DEFAULT 0 NOT NULL,
+    service text NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    dish_id integer
+);
+
+
+--
+-- Name: batches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.batches_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: batches_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.batches_id_seq OWNED BY public.batches.id;
+
+
+--
+-- Name: bookings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bookings (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    customer_name text NOT NULL,
+    headcount integer NOT NULL,
+    service_date text NOT NULL,
+    discount double precision DEFAULT 0 NOT NULL,
+    status text DEFAULT 'BOOKED'::text NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: bookings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.bookings_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: bookings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.bookings_id_seq OWNED BY public.bookings.id;
+
+
+--
+-- Name: custody_receipts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.custody_receipts (
+    id integer NOT NULL,
+    receipt_number text NOT NULL,
+    source_type text NOT NULL,
+    source_reference text NOT NULL,
+    action text NOT NULL,
+    actor_id text NOT NULL,
+    actor_role text NOT NULL,
+    station text NOT NULL,
+    device_id text NOT NULL,
+    items_json text DEFAULT '[]'::text NOT NULL,
+    kilos double precision DEFAULT 0 NOT NULL,
+    condition text,
+    photo_path text,
+    correction_of integer,
+    created_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: custody_receipts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.custody_receipts_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: custody_receipts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.custody_receipts_id_seq OWNED BY public.custody_receipts.id;
+
+
+--
+-- Name: deliveries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.deliveries (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    purchase_request_id integer,
+    supplier_name text NOT NULL,
+    status text DEFAULT 'EXPECTED'::text NOT NULL,
+    eta text,
+    receipt_photo text,
+    notes text,
+    received_by text,
+    quality_confirmed_by text,
+    created_at timestamp with time zone NOT NULL,
+    received_at timestamp with time zone
+);
+
+
+--
+-- Name: deliveries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.deliveries_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: deliveries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.deliveries_id_seq OWNED BY public.deliveries.id;
+
+
+--
+-- Name: delivery_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.delivery_items (
+    id integer NOT NULL,
+    delivery_id integer NOT NULL,
+    stock_item_id integer NOT NULL,
+    ordered_kilos double precision NOT NULL,
+    accepted_kilos double precision DEFAULT 0 NOT NULL,
+    rejected_kilos double precision DEFAULT 0 NOT NULL,
+    condition text DEFAULT 'PENDING'::text NOT NULL
+);
+
+
+--
+-- Name: delivery_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.delivery_items_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: delivery_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.delivery_items_id_seq OWNED BY public.delivery_items.id;
+
+
+--
+-- Name: eod_report_revisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.eod_report_revisions (
+    id integer NOT NULL,
+    eod_report_id integer NOT NULL,
+    revision_number integer NOT NULL,
+    legacy_baseline boolean NOT NULL,
+    report_snapshot jsonb NOT NULL,
+    spoilage_snapshot jsonb NOT NULL,
+    stock_snapshot jsonb,
+    actor_id text NOT NULL,
+    captured_at timestamp with time zone NOT NULL,
+    CONSTRAINT eod_report_revisions_revision_number_check CHECK ((revision_number > 0))
+);
+
+
+--
+-- Name: eod_report_revisions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.eod_report_revisions_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eod_report_revisions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.eod_report_revisions_id_seq OWNED BY public.eod_report_revisions.id;
+
+
+--
+-- Name: eod_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.eod_reports (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    submitted_by text NOT NULL,
+    role text NOT NULL,
+    report_date date NOT NULL,
+    service text NOT NULL,
+    payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'SUBMITTED'::text NOT NULL,
+    reviewer_id text,
+    reviewer_note text,
+    created_at timestamp with time zone NOT NULL,
+    reviewed_at timestamp with time zone,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT eod_reports_role_check CHECK ((role = ANY (ARRAY['WAITER'::text, 'KITCHEN'::text, 'ACCOUNTANT'::text]))),
+    CONSTRAINT eod_reports_service_check CHECK ((service = ANY (ARRAY['ALL'::text, 'LUNCH'::text, 'DINNER'::text, 'CATERING'::text]))),
+    CONSTRAINT eod_reports_status_check CHECK ((status = ANY (ARRAY['SUBMITTED'::text, 'CORRECTION_REQUESTED'::text, 'RESUBMITTED'::text, 'REVIEWED'::text])))
+);
+
+
+--
+-- Name: eod_reports_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.eod_reports_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eod_reports_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.eod_reports_id_seq OWNED BY public.eod_reports.id;
+
+
+--
+-- Name: eod_review_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.eod_review_events (
+    id integer NOT NULL,
+    eod_report_id integer NOT NULL,
+    revision_id integer NOT NULL,
+    action text NOT NULL,
+    reviewer_id text NOT NULL,
+    note text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT eod_review_events_action_check CHECK ((action = ANY (ARRAY['correction'::text, 'review'::text])))
+);
+
+
+--
+-- Name: eod_review_events_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.eod_review_events_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eod_review_events_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.eod_review_events_id_seq OWNED BY public.eod_review_events.id;
+
+
+--
+-- Name: eod_spoilage_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.eod_spoilage_entries (
+    id integer NOT NULL,
+    eod_report_id integer NOT NULL,
+    service_log_id integer NOT NULL,
+    stock_item_id integer NOT NULL,
+    kilos double precision NOT NULL,
+    reason text NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT eod_spoilage_entries_kilos_check CHECK (((kilos > (0)::double precision) AND (kilos < 'Infinity'::double precision))),
+    CONSTRAINT eod_spoilage_entries_reason_check CHECK ((TRIM(BOTH FROM reason) <> ''::text))
+);
+
+
+--
+-- Name: eod_spoilage_entries_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.eod_spoilage_entries_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eod_spoilage_entries_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.eod_spoilage_entries_id_seq OWNED BY public.eod_spoilage_entries.id;
+
+
+--
+-- Name: inventory_ledger; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_ledger (
+    id integer NOT NULL,
+    stock_item_id integer NOT NULL,
+    action text NOT NULL,
+    kilos double precision NOT NULL,
+    reference text NOT NULL,
+    actor_id text NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: inventory_ledger_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.inventory_ledger_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: inventory_ledger_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.inventory_ledger_id_seq OWNED BY public.inventory_ledger.id;
+
+
+--
+-- Name: inventory_preferences; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_preferences (
+    stock_item_id integer NOT NULL,
+    visible integer DEFAULT 1 NOT NULL,
+    removed integer DEFAULT 0 NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payments (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    purchase_request_id integer NOT NULL,
+    amount double precision NOT NULL,
+    method text NOT NULL,
+    status text DEFAULT 'PENDING_APPROVAL'::text NOT NULL,
+    prepared_by text NOT NULL,
+    approved_by text,
+    released_by text,
+    proof_photo text,
+    created_at timestamp with time zone NOT NULL,
+    approved_at timestamp with time zone,
+    released_at timestamp with time zone,
+    CONSTRAINT payments_amount_check CHECK ((amount >= (0)::double precision)),
+    CONSTRAINT payments_method_check CHECK ((method = ANY (ARRAY['CASH'::text, 'BANK'::text, 'GCASH'::text])))
+);
+
+
+--
+-- Name: payments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.payments_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: payments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.payments_id_seq OWNED BY public.payments.id;
+
+
+--
+-- Name: people_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.people_accounts (
+    id integer NOT NULL,
+    full_name text NOT NULL,
+    username text NOT NULL,
+    role text NOT NULL,
+    created_by text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    user_id text GENERATED ALWAYS AS (('USR-'::text || (id)::text)) STORED,
+    password_hash text,
+    CONSTRAINT people_accounts_role_check CHECK ((role = ANY (ARRAY['OWNER'::text, 'MANAGER'::text, 'ACCOUNTANT'::text, 'KITCHEN'::text, 'WAITER'::text, 'ONLINE_MARKETING'::text])))
+);
+
+
+--
+-- Name: people_accounts_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.people_accounts_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: people_accounts_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.people_accounts_id_seq OWNED BY public.people_accounts.id;
+
+
+--
+-- Name: purchase_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_items (
+    id integer NOT NULL,
+    purchase_request_id integer NOT NULL,
+    stock_item_id integer NOT NULL,
+    kilos double precision NOT NULL,
+    estimated_price double precision DEFAULT 0 NOT NULL,
+    CONSTRAINT purchase_items_kilos_check CHECK ((kilos > (0)::double precision))
+);
+
+
+--
+-- Name: purchase_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.purchase_items_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: purchase_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.purchase_items_id_seq OWNED BY public.purchase_items.id;
+
+
+--
+-- Name: purchase_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_requests (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    request_id integer,
+    supplier_id integer,
+    status text DEFAULT 'PENDING_APPROVAL'::text NOT NULL,
+    total_estimate double precision DEFAULT 0 NOT NULL,
+    prepared_by text NOT NULL,
+    approved_by text,
+    created_at timestamp with time zone NOT NULL,
+    approved_at timestamp with time zone
+);
+
+
+--
+-- Name: purchase_requests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.purchase_requests_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: purchase_requests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.purchase_requests_id_seq OWNED BY public.purchase_requests.id;
+
+
+--
+-- Name: request_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.request_items (
+    id integer NOT NULL,
+    request_id integer NOT NULL,
+    stock_item_id integer NOT NULL,
+    kilos double precision NOT NULL,
+    unit_price numeric(16,2),
+    description text DEFAULT ''::text NOT NULL,
+    unit text,
+    CONSTRAINT request_items_kilos_check CHECK ((kilos > (0)::double precision)),
+    CONSTRAINT request_items_unit_price_check CHECK ((unit_price >= (0)::numeric))
+);
+
+
+--
+-- Name: request_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.request_items_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: request_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.request_items_id_seq OWNED BY public.request_items.id;
+
+
+--
+-- Name: requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.requests (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    service text NOT NULL,
+    requested_by text NOT NULL,
+    approved_by text,
+    status text DEFAULT 'DRAFT'::text NOT NULL,
+    notes text,
+    created_at timestamp with time zone NOT NULL,
+    approved_at timestamp with time zone,
+    received_by text,
+    received_at timestamp with time zone
+);
+
+
+--
+-- Name: requests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.requests_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: requests_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.requests_id_seq OWNED BY public.requests.id;
+
+
+--
+-- Name: reversals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reversals (
+    receipt_id integer NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: reversible_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reversible_entries (
+    receipt_id integer NOT NULL,
+    source_type text NOT NULL,
+    source_reference text NOT NULL
+);
+
+
+--
+-- Name: saved_submissions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.saved_submissions (
+    key text NOT NULL,
+    fingerprint text NOT NULL,
+    status integer NOT NULL,
+    response text NOT NULL
+);
+
+
+--
+-- Name: service_logs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.service_logs (
+    id integer NOT NULL,
+    kind text NOT NULL,
+    stock_item_id integer,
+    kilos double precision DEFAULT 0 NOT NULL,
+    service text,
+    decision text,
+    reason text,
+    actor_id text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    batch_id integer
+);
+
+
+--
+-- Name: service_logs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.service_logs_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: service_logs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.service_logs_id_seq OWNED BY public.service_logs.id;
+
+
+--
+-- Name: settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.settings (
+    key text NOT NULL,
+    value text NOT NULL
+);
+
+
+--
+-- Name: stock_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stock_items (
+    id integer NOT NULL,
+    name text NOT NULL,
+    category text NOT NULL,
+    unit text DEFAULT 'kg'::text NOT NULL,
+    on_hand double precision DEFAULT 0 NOT NULL,
+    reserved double precision DEFAULT 0 NOT NULL,
+    freezer double precision DEFAULT 0 NOT NULL,
+    reorder_point double precision DEFAULT 0 NOT NULL,
+    usual_price double precision DEFAULT 0 NOT NULL,
+    item_type text DEFAULT 'RAW'::text NOT NULL,
+    CONSTRAINT stock_items_item_type_check CHECK ((item_type = ANY (ARRAY['RAW'::text, 'DISH'::text])))
+);
+
+
+--
+-- Name: stock_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.stock_items_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: stock_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.stock_items_id_seq OWNED BY public.stock_items.id;
+
+
+--
+-- Name: suppliers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.suppliers (
+    id integer NOT NULL,
+    name text NOT NULL,
+    source_type text DEFAULT 'SUPPLIER'::text NOT NULL,
+    active integer DEFAULT 1 NOT NULL
+);
+
+
+--
+-- Name: suppliers_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.suppliers_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: suppliers_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.suppliers_id_seq OWNED BY public.suppliers.id;
+
+
+--
+-- Name: takeout_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.takeout_items (
+    id integer NOT NULL,
+    name text NOT NULL,
+    kind text NOT NULL,
+    unit text NOT NULL,
+    unit_price numeric(16,2) DEFAULT 0 NOT NULL,
+    on_hand integer DEFAULT 0 NOT NULL,
+    reorder_point integer DEFAULT 0 NOT NULL,
+    visible integer DEFAULT 1 NOT NULL,
+    removed integer DEFAULT 0 NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    CONSTRAINT takeout_items_on_hand_check CHECK ((on_hand >= 0)),
+    CONSTRAINT takeout_items_reorder_point_check CHECK ((reorder_point >= 0)),
+    CONSTRAINT takeout_items_unit_price_check CHECK ((unit_price >= (0)::numeric))
+);
+
+
+--
+-- Name: takeout_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.takeout_items_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: takeout_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.takeout_items_id_seq OWNED BY public.takeout_items.id;
+
+
+--
+-- Name: takeout_movements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.takeout_movements (
+    id integer NOT NULL,
+    takeout_item_id integer NOT NULL,
+    action text NOT NULL,
+    quantity integer NOT NULL,
+    unit text NOT NULL,
+    raw_stock_item_id integer,
+    raw_kilos double precision DEFAULT 0 NOT NULL,
+    cooked_kilos double precision,
+    actor_id text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT takeout_movements_action_check CHECK ((action = ANY (ARRAY['PREPARE'::text, 'SERVE'::text, 'ADJUSTMENT'::text]))),
+    CONSTRAINT takeout_movements_cooked_kilos_check CHECK (((cooked_kilos > (0)::double precision) AND (cooked_kilos <= (1000000)::double precision))),
+    CONSTRAINT takeout_movements_quantity_check CHECK ((quantity <> 0))
+);
+
+
+--
+-- Name: takeout_movements_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.takeout_movements_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: takeout_movements_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.takeout_movements_id_seq OWNED BY public.takeout_movements.id;
+
+
+--
+-- Name: users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.users (
+    id text NOT NULL,
+    name text NOT NULL,
+    role text NOT NULL,
+    station text NOT NULL,
+    CONSTRAINT users_role_check CHECK ((role = ANY (ARRAY['OWNER'::text, 'MANAGER'::text, 'ACCOUNTANT'::text, 'KITCHEN'::text, 'WAITER'::text, 'ONLINE_MARKETING'::text])))
+);
+
+
+--
+-- Name: alerts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alerts ALTER COLUMN id SET DEFAULT nextval('public.alerts_id_seq'::regclass);
+
+
+--
+-- Name: audit_log id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_log ALTER COLUMN id SET DEFAULT nextval('public.audit_log_id_seq'::regclass);
+
+
+--
+-- Name: batches id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batches ALTER COLUMN id SET DEFAULT nextval('public.batches_id_seq'::regclass);
+
+
+--
+-- Name: bookings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bookings ALTER COLUMN id SET DEFAULT nextval('public.bookings_id_seq'::regclass);
+
+
+--
+-- Name: custody_receipts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.custody_receipts ALTER COLUMN id SET DEFAULT nextval('public.custody_receipts_id_seq'::regclass);
+
+
+--
+-- Name: deliveries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries ALTER COLUMN id SET DEFAULT nextval('public.deliveries_id_seq'::regclass);
+
+
+--
+-- Name: delivery_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.delivery_items ALTER COLUMN id SET DEFAULT nextval('public.delivery_items_id_seq'::regclass);
+
+
+--
+-- Name: eod_report_revisions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_report_revisions ALTER COLUMN id SET DEFAULT nextval('public.eod_report_revisions_id_seq'::regclass);
+
+
+--
+-- Name: eod_reports id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_reports ALTER COLUMN id SET DEFAULT nextval('public.eod_reports_id_seq'::regclass);
+
+
+--
+-- Name: eod_review_events id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_review_events ALTER COLUMN id SET DEFAULT nextval('public.eod_review_events_id_seq'::regclass);
+
+
+--
+-- Name: eod_spoilage_entries id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_spoilage_entries ALTER COLUMN id SET DEFAULT nextval('public.eod_spoilage_entries_id_seq'::regclass);
+
+
+--
+-- Name: inventory_ledger id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_ledger ALTER COLUMN id SET DEFAULT nextval('public.inventory_ledger_id_seq'::regclass);
+
+
+--
+-- Name: payments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments ALTER COLUMN id SET DEFAULT nextval('public.payments_id_seq'::regclass);
+
+
+--
+-- Name: people_accounts id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.people_accounts ALTER COLUMN id SET DEFAULT nextval('public.people_accounts_id_seq'::regclass);
+
+
+--
+-- Name: purchase_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_items ALTER COLUMN id SET DEFAULT nextval('public.purchase_items_id_seq'::regclass);
+
+
+--
+-- Name: purchase_requests id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requests ALTER COLUMN id SET DEFAULT nextval('public.purchase_requests_id_seq'::regclass);
+
+
+--
+-- Name: request_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_items ALTER COLUMN id SET DEFAULT nextval('public.request_items_id_seq'::regclass);
+
+
+--
+-- Name: requests id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.requests ALTER COLUMN id SET DEFAULT nextval('public.requests_id_seq'::regclass);
+
+
+--
+-- Name: service_logs id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_logs ALTER COLUMN id SET DEFAULT nextval('public.service_logs_id_seq'::regclass);
+
+
+--
+-- Name: stock_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_items ALTER COLUMN id SET DEFAULT nextval('public.stock_items_id_seq'::regclass);
+
+
+--
+-- Name: suppliers id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suppliers ALTER COLUMN id SET DEFAULT nextval('public.suppliers_id_seq'::regclass);
+
+
+--
+-- Name: takeout_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.takeout_items ALTER COLUMN id SET DEFAULT nextval('public.takeout_items_id_seq'::regclass);
+
+
+--
+-- Name: takeout_movements id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.takeout_movements ALTER COLUMN id SET DEFAULT nextval('public.takeout_movements_id_seq'::regclass);
+
+
+--
+-- Data for Name: alerts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.alerts (id, type, message, target_role, source_reference, status, created_at, acknowledged_by, acknowledged_at) FROM stdin;
+1	PENDING APPROVAL	Purchase PR-20261015-C90718 is waiting for Manager approval.	MANAGER	PR-20261015-C90718	ACKNOWLEDGED	2026-10-16 03:03:43.739+08	manager-1	2026-10-18 09:27:44.221+08
+2	PENDING APPROVAL	Payment PAY-20261015-2B5F33 is waiting for approval.	MANAGER	PAY-20261015-2B5F33	ACKNOWLEDGED	2026-10-16 03:03:43.758+08	manager-1	2026-10-18 08:54:36.996+08
+3	PENDING APPROVAL	Purchase PR-20261015-8C5EAB is waiting for Manager approval.	MANAGER	PR-20261015-8C5EAB	ACKNOWLEDGED	2026-10-16 03:15:29.851+08	manager-1	2026-10-17 01:37:54.792+08
+4	PENDING APPROVAL	Payment PAY-20261015-99C9F2 is waiting for approval.	MANAGER	PAY-20261015-99C9F2	ACKNOWLEDGED	2026-10-16 03:15:29.862+08	manager-1	2026-10-17 01:37:25.351+08
+5	PENDING APPROVAL	Payment PAY-20261016-188D0A is waiting for approval.	MANAGER	PAY-20261016-188D0A	ACKNOWLEDGED	2026-10-17 01:37:00.301+08	manager-1	2026-10-17 01:37:11.971+08
+\.
+
+
+--
+-- Data for Name: audit_log; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_json, created_at) FROM stdin;
+1	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	1	{"receiptNumber":"ACK-20261015-C4128F","sourceReference":"DR-20261015-5E1A2E","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 02:47:32.098+08
+2	accountant-1	DELIVERY_RECEIVED	delivery	1	{"reference":"DR-20261015-5E1A2E"}	2026-10-16 02:47:32.099+08
+3	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	2	{"receiptNumber":"ACK-20261015-BEBD0E","sourceReference":"DR-20261015-E3B72D","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 02:49:48.318+08
+4	accountant-1	DELIVERY_RECEIVED	delivery	2	{"reference":"DR-20261015-E3B72D"}	2026-10-16 02:49:48.318+08
+5	kitchen-1	REQUEST_CREATED	request	1	{"reference":"RF-20261015-FD2104"}	2026-10-16 02:49:48.33+08
+6	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	3	{"receiptNumber":"ACK-20261015-506360","sourceReference":"DR-20261015-F34F99","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 03:03:43.708+08
+7	accountant-1	DELIVERY_RECEIVED	delivery	3	{"reference":"DR-20261015-F34F99"}	2026-10-16 03:03:43.708+08
+8	kitchen-1	REQUEST_CREATED	request	2	{"reference":"RF-20261015-E1D0A8"}	2026-10-16 03:03:43.724+08
+9	accountant-1	PURCHASE_REQUEST_CREATED	purchase_request	1	{"reference":"PR-20261015-C90718","totalEstimate":0}	2026-10-16 03:03:43.738+08
+10	accountant-1	ALERT_CREATED	alert	1	{"type":"PENDING APPROVAL","message":"Purchase PR-20261015-C90718 is waiting for Manager approval."}	2026-10-16 03:03:43.739+08
+11	manager-1	PURCHASE_APPROVE	purchase_request	1	{"reference":"PR-20261015-C90718"}	2026-10-16 03:03:43.746+08
+12	manager-1	CUSTODY_ACKNOWLEDGED	custody_receipt	4	{"receiptNumber":"ACK-20261015-1CDDEB","sourceReference":"PR-20261015-C90718","action":"PURCHASE_APPROVED","kilos":0}	2026-10-16 03:03:43.75+08
+13	accountant-1	PAYMENT_PREPARED	payment	1	{"reference":"PAY-20261015-2B5F33","amount":1050,"method":"GCASH"}	2026-10-16 03:03:43.757+08
+14	accountant-1	ALERT_CREATED	alert	2	{"type":"PENDING APPROVAL","message":"Payment PAY-20261015-2B5F33 is waiting for approval."}	2026-10-16 03:03:43.76+08
+15	manager-1	PAYMENT_APPROVED	payment	1	{"reference":"PAY-20261015-2B5F33"}	2026-10-16 03:03:43.765+08
+16	accountant-1	PAYMENT_RELEASED	payment	1	{"reference":"PAY-20261015-2B5F33"}	2026-10-16 03:03:43.771+08
+17	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	5	{"receiptNumber":"ACK-20261015-BF3B70","sourceReference":"PAY-20261015-2B5F33","action":"PAYMENT_RELEASED","kilos":0}	2026-10-16 03:03:43.774+08
+18	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	6	{"receiptNumber":"ACK-20261015-AD484C","sourceReference":"DR-20261015-444B84","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 03:15:29.836+08
+19	accountant-1	DELIVERY_RECEIVED	delivery	4	{"reference":"DR-20261015-444B84"}	2026-10-16 03:15:29.836+08
+20	kitchen-1	REQUEST_CREATED	request	3	{"reference":"RF-20261015-03F8D8"}	2026-10-16 03:15:29.844+08
+21	accountant-1	PURCHASE_REQUEST_CREATED	purchase_request	2	{"reference":"PR-20261015-8C5EAB","totalEstimate":0}	2026-10-16 03:15:29.851+08
+22	accountant-1	ALERT_CREATED	alert	3	{"type":"PENDING APPROVAL","message":"Purchase PR-20261015-8C5EAB is waiting for Manager approval."}	2026-10-16 03:15:29.851+08
+23	manager-1	PURCHASE_APPROVE	purchase_request	2	{"reference":"PR-20261015-8C5EAB"}	2026-10-16 03:15:29.855+08
+24	manager-1	CUSTODY_ACKNOWLEDGED	custody_receipt	7	{"receiptNumber":"ACK-20261015-694EAB","sourceReference":"PR-20261015-8C5EAB","action":"PURCHASE_APPROVED","kilos":0}	2026-10-16 03:15:29.857+08
+25	accountant-1	PAYMENT_PREPARED	payment	2	{"reference":"PAY-20261015-99C9F2","amount":1050,"method":"GCASH"}	2026-10-16 03:15:29.861+08
+26	accountant-1	ALERT_CREATED	alert	4	{"type":"PENDING APPROVAL","message":"Payment PAY-20261015-99C9F2 is waiting for approval."}	2026-10-16 03:15:29.863+08
+27	manager-1	PAYMENT_APPROVED	payment	2	{"reference":"PAY-20261015-99C9F2"}	2026-10-16 03:15:29.867+08
+28	accountant-1	PAYMENT_RELEASED	payment	2	{"reference":"PAY-20261015-99C9F2"}	2026-10-16 03:15:29.87+08
+29	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	8	{"receiptNumber":"ACK-20261015-CF0756","sourceReference":"PAY-20261015-99C9F2","action":"PAYMENT_RELEASED","kilos":0}	2026-10-16 03:15:29.871+08
+30	kitchen-1	REQUEST_CREATED	request	4	{"reference":"RF-20261016-C08997"}	2026-10-16 23:45:35.616+08
+31	manager-1	REQUEST_APPROVE	request	4	{"reference":"RF-20261016-C08997"}	2026-10-17 00:16:52.803+08
+32	manager-1	REQUEST_RESERVED	request	4	{"reference":"RF-20261016-C08997"}	2026-10-17 00:17:36.174+08
+33	accountant-1	PAYMENT_PREPARED	payment	3	{"reference":"PAY-20261016-188D0A","amount":6969,"method":"BANK"}	2026-10-17 01:37:00.3+08
+34	accountant-1	ALERT_CREATED	alert	5	{"type":"PENDING APPROVAL","message":"Payment PAY-20261016-188D0A is waiting for approval."}	2026-10-17 01:37:00.302+08
+35	manager-1	ALERT_ACKNOWLEDGED	alert	5	{}	2026-10-17 01:37:11.971+08
+36	manager-1	ALERT_ACKNOWLEDGED	alert	4	{}	2026-10-17 01:37:25.352+08
+37	manager-1	ALERT_ACKNOWLEDGED	alert	3	{}	2026-10-17 01:37:54.792+08
+38	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	9	{"receiptNumber":"ACK-20261016-E01A53","sourceReference":"BATCH-20261016-80624A","action":"RAW_RELEASED_TO_COOK","kilos":2}	2026-10-17 02:51:45.397+08
+39	kitchen-1	BATCH_CREATED	batch	1	{"reference":"BATCH-20261016-80624A"}	2026-10-17 02:51:45.397+08
+40	manager-1	ALERT_ACKNOWLEDGED	alert	2	{}	2026-10-18 08:54:36.997+08
+41	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	10	{"receiptNumber":"ACK-20261018-DFE8C2","sourceReference":"SERVICE-1","action":"DISPLAY","kilos":1}	2026-10-18 09:27:22.161+08
+42	kitchen-1	REQUEST_CREATED	request	5	{"reference":"RF-20261018-ADE929"}	2026-10-18 09:27:34.992+08
+43	manager-1	ALERT_ACKNOWLEDGED	alert	1	{}	2026-10-18 09:27:44.221+08
+44	kitchen-1	REQUEST_CREATED	request	6	{"reference":"RF-20261019-B36388"}	2026-10-19 13:48:07.725+08
+45	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	11	{"receiptNumber":"ACK-20261019-31611B","sourceReference":"BATCH-20261019-05C300","action":"RAW_RELEASED_TO_COOK","kilos":5}	2026-10-19 13:48:39.91+08
+46	kitchen-1	BATCH_CREATED	batch	2	{"reference":"BATCH-20261019-05C300"}	2026-10-19 13:48:39.91+08
+47	owner-1	INVENTORY_EDIT	stock_item	4	{"before":{"id":4,"name":"Humba Prepared","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4},"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reorderPoint":5,"usualPrice":240,"reason":"detail change"}	2026-10-21 11:34:06.329+08
+48	owner-1	INVENTORY_REORDERED	stock_item	3	{"direction":"up","ids":[1,3,2,4]}	2026-10-21 11:34:10.92+08
+49	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[1,3,4,2]}	2026-10-21 11:34:13.3+08
+50	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[1,4,3,2]}	2026-10-21 11:34:14.56+08
+51	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[4,1,3,2]}	2026-10-21 11:34:15.944+08
+52	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:36:56.492+08
+53	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:36:58.002+08
+54	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:37:01.883+08
+55	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:04.329+08
+56	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:05.292+08
+57	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:05.895+08
+58	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:06.583+08
+59	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:07.211+08
+60	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:07.765+08
+61	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:08.351+08
+62	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:08.889+08
+63	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:09.555+08
+64	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:10.072+08
+65	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:10.66+08
+66	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:11.169+08
+67	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:11.676+08
+68	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:12.235+08
+69	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:12.76+08
+70	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:13.266+08
+71	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:13.826+08
+72	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:14.307+08
+73	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:15.003+08
+74	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:25.597+08
+75	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:26.627+08
+76	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:30.182+08
+77	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:30.693+08
+78	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.215+08
+79	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.577+08
+80	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.917+08
+81	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:32.376+08
+82	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:33.243+08
+83	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:33.961+08
+84	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:34.61+08
+85	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:35.392+08
+86	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:37.242+08
+87	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:19.103+08
+88	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:19.461+08
+89	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:23.558+08
+90	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:24.034+08
+91	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:24.448+08
+92	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:24.595+08
+93	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:39:24.743+08
+94	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:25.308+08
+95	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:25.429+08
+96	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:25.574+08
+97	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:28.187+08
+98	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:28.569+08
+99	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:39:28.749+08
+100	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:29.019+08
+101	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:29.158+08
+102	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:29.304+08
+103	owner-1	INVENTORY_ADD	stock_item	6	{"before":null,"name":"Champorado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.041+08
+104	owner-1	INVENTORY_ADD	stock_item	7	{"before":null,"name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.068+08
+105	owner-1	INVENTORY_ADD	stock_item	8	{"before":null,"name":"Corn Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.075+08
+106	owner-1	INVENTORY_ADD	stock_item	9	{"before":null,"name":"Fried Chicken","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.081+08
+107	owner-1	INVENTORY_ADD	stock_item	10	{"before":null,"name":"Fried Kangkong","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.087+08
+108	owner-1	INVENTORY_ADD	stock_item	11	{"before":null,"name":"Ginataang Kalabasa with Pork","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.092+08
+109	owner-1	INVENTORY_ADD	stock_item	12	{"before":null,"name":"Ginataang Nangka","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.1+08
+110	owner-1	INVENTORY_ADD	stock_item	13	{"before":null,"name":"Grilled Tuna Panga","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.11+08
+111	owner-1	INVENTORY_ADD	stock_item	14	{"before":null,"name":"Gulaman with Papaya","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.117+08
+112	owner-1	INVENTORY_ADD	stock_item	15	{"before":null,"name":"Guso Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.122+08
+113	owner-1	INVENTORY_ADD	stock_item	16	{"before":null,"name":"Kamote Tops Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.127+08
+114	owner-1	INVENTORY_ADD	stock_item	17	{"before":null,"name":"Native Biko","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.132+08
+115	owner-1	INVENTORY_ADD	stock_item	18	{"before":null,"name":"Maja Blanca","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.137+08
+116	owner-1	INVENTORY_ADD	stock_item	19	{"before":null,"name":"Monggo Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.143+08
+117	owner-1	INVENTORY_ADD	stock_item	20	{"before":null,"name":"Mongo Soup (1 Kilo)","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.148+08
+118	owner-1	INVENTORY_ADD	stock_item	21	{"before":null,"name":"Pancit Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.155+08
+119	owner-1	INVENTORY_ADD	stock_item	22	{"before":null,"name":"Pork Dinuguan","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.16+08
+120	owner-1	INVENTORY_ADD	stock_item	23	{"before":null,"name":"Pork Humba","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.169+08
+121	owner-1	INVENTORY_ADD	stock_item	24	{"before":null,"name":"Sinigang Bangus Belly","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.174+08
+122	owner-1	INVENTORY_ADD	stock_item	25	{"before":null,"name":"Tahong Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.179+08
+123	owner-1	INVENTORY_REMOVE	stock_item	4	{"name":"Humba men"}	2026-10-21 17:23:24.186+08
+124	owner-1	INVENTORY_REMOVE	stock_item	6	{"name":"Champorado"}	2026-10-21 17:31:03.212+08
+125	owner-1	INVENTORY_REMOVE	stock_item	7	{"name":"Chicharon Chicken Skin"}	2026-10-21 17:31:03.229+08
+126	owner-1	INVENTORY_REMOVE	stock_item	8	{"name":"Corn Soup"}	2026-10-21 17:31:03.234+08
+127	owner-1	INVENTORY_REMOVE	stock_item	9	{"name":"Fried Chicken"}	2026-10-21 17:31:03.24+08
+128	owner-1	INVENTORY_REMOVE	stock_item	10	{"name":"Fried Kangkong"}	2026-10-21 17:31:03.246+08
+129	owner-1	INVENTORY_REMOVE	stock_item	11	{"name":"Ginataang Kalabasa with Pork"}	2026-10-21 17:31:03.25+08
+130	owner-1	INVENTORY_REMOVE	stock_item	12	{"name":"Ginataang Nangka"}	2026-10-21 17:31:03.256+08
+131	owner-1	INVENTORY_REMOVE	stock_item	13	{"name":"Grilled Tuna Panga"}	2026-10-21 17:31:03.262+08
+132	owner-1	INVENTORY_REMOVE	stock_item	14	{"name":"Gulaman with Papaya"}	2026-10-21 17:31:03.267+08
+133	owner-1	INVENTORY_REMOVE	stock_item	15	{"name":"Guso Kinilaw"}	2026-10-21 17:31:03.271+08
+134	owner-1	INVENTORY_REMOVE	stock_item	16	{"name":"Kamote Tops Kinilaw"}	2026-10-21 17:31:03.275+08
+135	owner-1	INVENTORY_REMOVE	stock_item	17	{"name":"Native Biko"}	2026-10-21 17:31:03.28+08
+136	owner-1	INVENTORY_REMOVE	stock_item	18	{"name":"Maja Blanca"}	2026-10-21 17:31:03.285+08
+137	owner-1	INVENTORY_REMOVE	stock_item	19	{"name":"Monggo Soup"}	2026-10-21 17:31:03.291+08
+138	owner-1	INVENTORY_REMOVE	stock_item	20	{"name":"Mongo Soup (1 Kilo)"}	2026-10-21 17:31:03.296+08
+139	owner-1	INVENTORY_REMOVE	stock_item	21	{"name":"Pancit Guisado"}	2026-10-21 17:31:03.301+08
+140	owner-1	INVENTORY_REMOVE	stock_item	22	{"name":"Pork Dinuguan"}	2026-10-21 17:31:03.306+08
+141	owner-1	INVENTORY_REMOVE	stock_item	23	{"name":"Pork Humba"}	2026-10-21 17:31:03.311+08
+142	owner-1	INVENTORY_REMOVE	stock_item	24	{"name":"Sinigang Bangus Belly"}	2026-10-21 17:31:03.316+08
+143	owner-1	INVENTORY_REMOVE	stock_item	25	{"name":"Tahong Guisado"}	2026-10-21 17:31:03.322+08
+144	owner-1	PERSON_ADDED	people_account	1	{"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"passwordChanged":true}	2026-11-10 15:17:09.601+08
+145	owner-1	PERSON_UPDATED	people_account	1	{"before":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"MANAGER"},"passwordChanged":false}	2026-11-10 15:17:15.347+08
+\.
+
+
+--
+-- Data for Name: batches; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.batches (id, reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at, dish_id) FROM stdin;
+1	BATCH-20261016-80624A	2	2	2	0	LUNCH	kitchen-1	2026-10-17 02:51:45.395+08	\N
+2	BATCH-20261019-05C300	2	5	5	0	LUNCH	kitchen-1	2026-10-19 13:48:39.904+08	\N
+\.
+
+
+--
+-- Data for Name: bookings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.bookings (id, reference, customer_name, headcount, service_date, discount, status, created_by, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: custody_receipts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.custody_receipts (id, receipt_number, source_type, source_reference, action, actor_id, actor_role, station, device_id, items_json, kilos, condition, photo_path, correction_of, created_at) FROM stdin;
+1	ACK-20261015-C4128F	DELIVERY	DR-20261015-5E1A2E	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 02:47:32.098+08
+2	ACK-20261015-BEBD0E	DELIVERY	DR-20261015-E3B72D	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 02:49:48.318+08
+3	ACK-20261015-506360	DELIVERY	DR-20261015-F34F99	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 03:03:43.708+08
+4	ACK-20261015-1CDDEB	PURCHASE_REQUEST	PR-20261015-C90718	PURCHASE_APPROVED	manager-1	MANAGER	Manager PC	browser-station	[]	0	APPROVED	\N	\N	2026-10-16 03:03:43.748+08
+5	ACK-20261015-BF3B70	PAYMENT	PAY-20261015-2B5F33	PAYMENT_RELEASED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[]	0	GCASH	\N	\N	2026-10-16 03:03:43.773+08
+6	ACK-20261015-AD484C	DELIVERY	DR-20261015-444B84	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 03:15:29.836+08
+7	ACK-20261015-694EAB	PURCHASE_REQUEST	PR-20261015-8C5EAB	PURCHASE_APPROVED	manager-1	MANAGER	Manager PC	browser-station	[]	0	APPROVED	\N	\N	2026-10-16 03:15:29.856+08
+8	ACK-20261015-CF0756	PAYMENT	PAY-20261015-99C9F2	PAYMENT_RELEASED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[]	0	GCASH	\N	\N	2026-10-16 03:15:29.871+08
+9	ACK-20261016-E01A53	BATCH	BATCH-20261016-80624A	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":2,"cookedKilos":2,"freezerKilos":0}]	2	COOKING_STARTED	\N	\N	2026-10-17 02:51:45.397+08
+10	ACK-20261018-DFE8C2	SERVICE_LOG	SERVICE-1	DISPLAY	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"kilos":1}]	1	RECORDED	\N	\N	2026-10-18 09:27:22.16+08
+11	ACK-20261019-31611B	BATCH	BATCH-20261019-05C300	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":5,"cookedKilos":5,"freezerKilos":0}]	5	COOKING_STARTED	\N	\N	2026-10-19 13:48:39.909+08
+\.
+
+
+--
+-- Data for Name: deliveries; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.deliveries (id, reference, purchase_request_id, supplier_name, status, eta, receipt_photo, notes, received_by, quality_confirmed_by, created_at, received_at) FROM stdin;
+1	DR-20261015-5E1A2E	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 02:47:32.096+08	\N
+2	DR-20261015-E3B72D	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 02:49:48.318+08	\N
+3	DR-20261015-F34F99	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 03:03:43.707+08	\N
+4	DR-20261015-444B84	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 03:15:29.835+08	\N
+\.
+
+
+--
+-- Data for Name: delivery_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.delivery_items (id, delivery_id, stock_item_id, ordered_kilos, accepted_kilos, rejected_kilos, condition) FROM stdin;
+1	1	5	4	4	0	ACCEPTED
+2	2	5	4	4	0	ACCEPTED
+3	3	5	4	4	0	ACCEPTED
+4	4	5	4	4	0	ACCEPTED
+\.
+
+
+--
+-- Data for Name: eod_report_revisions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.eod_report_revisions (id, eod_report_id, revision_number, legacy_baseline, report_snapshot, spoilage_snapshot, stock_snapshot, actor_id, captured_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: eod_reports; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.eod_reports (id, reference, submitted_by, role, report_date, service, payload, status, reviewer_id, reviewer_note, created_at, reviewed_at, updated_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: eod_review_events; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.eod_review_events (id, eod_report_id, revision_id, action, reviewer_id, note, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: eod_spoilage_entries; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.eod_spoilage_entries (id, eod_report_id, service_log_id, stock_item_id, kilos, reason, created_by, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: inventory_ledger; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.inventory_ledger (id, stock_item_id, action, kilos, reference, actor_id, created_at) FROM stdin;
+1	5	RECEIPT_ACCEPTED	4	DR-20261015-5E1A2E	accountant-1	2026-10-16 02:47:32.097+08
+2	5	RECEIPT_ACCEPTED	4	DR-20261015-E3B72D	accountant-1	2026-10-16 02:49:48.318+08
+3	5	RECEIPT_ACCEPTED	4	DR-20261015-F34F99	accountant-1	2026-10-16 03:03:43.707+08
+4	5	RECEIPT_ACCEPTED	4	DR-20261015-444B84	accountant-1	2026-10-16 03:15:29.836+08
+\.
+
+
+--
+-- Data for Name: inventory_preferences; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.inventory_preferences (stock_item_id, visible, removed, sort_order) FROM stdin;
+6	1	0	1
+7	1	0	2
+8	1	0	3
+9	1	0	4
+10	1	0	5
+11	1	0	6
+12	1	0	7
+13	1	0	8
+14	1	0	9
+15	1	0	10
+16	1	0	11
+17	1	0	12
+18	1	0	13
+19	1	0	14
+20	1	0	15
+21	1	0	16
+22	1	0	17
+23	1	0	18
+24	1	0	19
+25	1	0	20
+4	1	1	1
+1	1	0	2
+3	1	0	3
+2	1	0	4
+\.
+
+
+--
+-- Data for Name: payments; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.payments (id, reference, purchase_request_id, amount, method, status, prepared_by, approved_by, released_by, proof_photo, created_at, approved_at, released_at) FROM stdin;
+1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08
+2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08
+3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	accountant-1	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N
+\.
+
+
+--
+-- Data for Name: people_accounts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.people_accounts (id, full_name, username, role, created_by, created_at, updated_at, password_hash) FROM stdin;
+1	Kael pogi	kael123	MANAGER	owner-1	2026-11-10 15:17:09.59+08	2026-11-10 15:17:15.314+08	scrypt$e15b9335d8ea01429eb3abb681c3f3bd$caf537fc83bfa6d300ee24968c9e3366fcd2b7591057358c8482ed0524cf6375174fe43b9c7c58a3a53a3d2606e942e8ae0d3d1f4eba5c26ae9787b655513ba9
+\.
+
+
+--
+-- Data for Name: purchase_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.purchase_items (id, purchase_request_id, stock_item_id, kilos, estimated_price) FROM stdin;
+1	1	1	3	0
+2	2	1	3	0
+\.
+
+
+--
+-- Data for Name: purchase_requests; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.purchase_requests (id, reference, request_id, supplier_id, status, total_estimate, prepared_by, approved_by, created_at, approved_at) FROM stdin;
+1	PR-20261015-C90718	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:03:43.738+08	2026-10-16 03:03:43.745+08
+2	PR-20261015-8C5EAB	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:15:29.851+08	2026-10-16 03:15:29.854+08
+\.
+
+
+--
+-- Data for Name: request_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.request_items (id, request_id, stock_item_id, kilos, unit_price, description, unit) FROM stdin;
+1	1	1	2	\N		\N
+2	2	1	2	\N		\N
+3	3	1	2	\N		\N
+4	4	2	10	\N		\N
+5	5	2	20	\N		\N
+6	6	1	12	\N		\N
+\.
+
+
+--
+-- Data for Name: requests; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.requests (id, reference, service, requested_by, approved_by, status, notes, created_at, approved_at, received_by, received_at) FROM stdin;
+1	RF-20261015-FD2104	DINNER	kitchen-1	\N	DRAFT	\N	2026-10-16 02:49:48.33+08	\N	\N	\N
+2	RF-20261015-E1D0A8	DINNER	kitchen-1	\N	DRAFT	\N	2026-10-16 03:03:43.724+08	\N	\N	\N
+3	RF-20261015-03F8D8	DINNER	kitchen-1	\N	DRAFT	\N	2026-10-16 03:15:29.844+08	\N	\N	\N
+4	RF-20261016-C08997	LUNCH	kitchen-1	manager-1	PENDING_FULFILLMENT	\N	2026-10-16 23:45:35.615+08	2026-10-17 00:16:52.803+08	\N	\N
+5	RF-20261018-ADE929	LUNCH	kitchen-1	\N	DRAFT	\N	2026-10-18 09:27:34.99+08	\N	\N	\N
+6	RF-20261019-B36388	LUNCH	kitchen-1	\N	DRAFT	\N	2026-10-19 13:48:07.722+08	\N	\N	\N
+\.
+
+
+--
+-- Data for Name: reversals; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.reversals (receipt_id, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: reversible_entries; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.reversible_entries (receipt_id, source_type, source_reference) FROM stdin;
+9	BATCH	BATCH-20261016-80624A
+10	SERVICE_LOG	SERVICE-1
+11	BATCH	BATCH-20261019-05C300
+\.
+
+
+--
+-- Data for Name: saved_submissions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.saved_submissions (key, fingerprint, status, response) FROM stdin;
+4bd4923f-a4a2-475c-99c7-c3d9b2e1c5fc	["kitchen-1","/api/requests",{"service":"LUNCH","notes":"","items":[{"stockItemId":2,"kilos":10}],"deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"request":{"id":4,"reference":"RF-20261016-C08997","service":"LUNCH","requested_by":"kitchen-1","approved_by":null,"status":"DRAFT","notes":null,"created_at":"2026-10-16T15:45:35.615Z","approved_at":null,"received_by":null,"received_at":null}}
+fb7e6984-f17c-43d4-8876-bb7e68b7962d	["manager-1","/api/requests/4/approve",{}]	200	{"request":{"id":4,"reference":"RF-20261016-C08997","service":"LUNCH","requested_by":"kitchen-1","approved_by":"manager-1","status":"APPROVED","notes":null,"created_at":"2026-10-16T15:45:35.615Z","approved_at":"2026-10-16T16:16:52.803Z","received_by":null,"received_at":null}}
+d46c1cec-0f86-4ae8-b92f-3a303d7e3568	["manager-1","/api/requests/4/reserve",{}]	200	{"request":{"id":4,"reference":"RF-20261016-C08997","service":"LUNCH","requested_by":"kitchen-1","approved_by":"manager-1","status":"PENDING_FULFILLMENT","notes":null,"created_at":"2026-10-16T15:45:35.615Z","approved_at":"2026-10-16T16:16:52.803Z","received_by":null,"received_at":null}}
+ee1ae22f-6692-4d6a-9f36-c61d5c19fafd	["manager-1","/api/alerts/5/acknowledge",{}]	200	{"ok":true}
+4e69ad10-03cc-426c-95bb-4b922cf964e6	["manager-1","/api/alerts/4/acknowledge",{}]	200	{"ok":true}
+61d54bce-d66c-47cf-80cb-6422b3d7e23e	["manager-1","/api/alerts/3/acknowledge",{}]	200	{"ok":true}
+53feb129-7d8d-4b0d-bfc4-00f6e548798f	["kitchen-1","/api/batches",{"stockItemId":2,"rawKilos":2,"cookedKilos":2,"freezerKilos":0,"service":"LUNCH","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"batch":{"id":1,"reference":"BATCH-20261016-80624A","stock_item_id":2,"raw_kilos":2,"cooked_kilos":2,"freezer_kilos":0,"service":"LUNCH","created_by":"kitchen-1","created_at":"2026-10-16T18:51:45.395Z"},"receipt":{"id":9,"receipt_number":"ACK-20261016-E01A53","source_type":"BATCH","source_reference":"BATCH-20261016-80624A","action":"RAW_RELEASED_TO_COOK","actor_id":"kitchen-1","actor_role":"KITCHEN","station":"Kitchen PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[{\\"stockItemId\\":2,\\"rawKilos\\":2,\\"cookedKilos\\":2,\\"freezerKilos\\":0}]","kilos":2,"condition":"COOKING_STARTED","photo_path":null,"correction_of":null,"created_at":"2026-10-16T18:51:45.397Z"}}
+b8bb0fa9-76f5-4799-a687-3343d1dd5c9b	["manager-1","/api/alerts/2/acknowledge",{}]	200	{"ok":true}
+edbadde7-34cf-466a-96e4-6d5d64018d83	["kitchen-1","/api/service-logs",{"kind":"DISPLAY","stockItemId":2,"kilos":1,"service":"LUNCH","decision":"","reason":"","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"log":{"id":1},"receipt":{"id":10,"receipt_number":"ACK-20261018-DFE8C2","source_type":"SERVICE_LOG","source_reference":"SERVICE-1","action":"DISPLAY","actor_id":"kitchen-1","actor_role":"KITCHEN","station":"Kitchen PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[{\\"stockItemId\\":2,\\"kilos\\":1}]","kilos":1,"condition":"RECORDED","photo_path":null,"correction_of":null,"created_at":"2026-10-18T01:27:22.160Z"}}
+bc75d6ef-78c7-47e2-b41f-62d3b2d9d8e2	["kitchen-1","/api/requests",{"service":"LUNCH","notes":"","items":[{"stockItemId":2,"kilos":20}],"deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"request":{"id":5,"reference":"RF-20261018-ADE929","service":"LUNCH","requested_by":"kitchen-1","approved_by":null,"status":"DRAFT","notes":null,"created_at":"2026-10-18T01:27:34.990Z","approved_at":null,"received_by":null,"received_at":null}}
+e0311b7e-df2f-4c3a-a1ed-56fa09bdb78c	["manager-1","/api/alerts/1/acknowledge",{}]	200	{"ok":true}
+2406d82d-44f6-4023-ac41-da8df0819f94	["kitchen-1","/api/requests",{"service":"LUNCH","notes":"","items":[{"stockItemId":1,"kilos":12}],"deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"request":{"id":6,"reference":"RF-20261019-B36388","service":"LUNCH","requested_by":"kitchen-1","approved_by":null,"status":"DRAFT","notes":null,"created_at":"2026-10-19T05:48:07.722Z","approved_at":null,"received_by":null,"received_at":null}}
+1625ccc8-8b94-4bcb-9fdf-93557ef08069	["kitchen-1","/api/batches",{"stockItemId":2,"rawKilos":5,"cookedKilos":5,"freezerKilos":0,"service":"LUNCH","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"batch":{"id":2,"reference":"BATCH-20261019-05C300","stock_item_id":2,"raw_kilos":5,"cooked_kilos":5,"freezer_kilos":0,"service":"LUNCH","created_by":"kitchen-1","created_at":"2026-10-19T05:48:39.904Z"},"receipt":{"id":11,"receipt_number":"ACK-20261019-31611B","source_type":"BATCH","source_reference":"BATCH-20261019-05C300","action":"RAW_RELEASED_TO_COOK","actor_id":"kitchen-1","actor_role":"KITCHEN","station":"Kitchen PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[{\\"stockItemId\\":2,\\"rawKilos\\":5,\\"cookedKilos\\":5,\\"freezerKilos\\":0}]","kilos":5,"condition":"COOKING_STARTED","photo_path":null,"correction_of":null,"created_at":"2026-10-19T05:48:39.909Z"}}
+69dd72c2-75df-4e88-b914-9e52f9de8f36	["owner-1","/api/inventory/manage",{"id":"4","name":"Humba men","category":"raw food","unit":"kg","onHand":"18","reorderPoint":"5","usualPrice":"240","reason":"detail change","action":"edit","expectedOnHand":18}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4}}
+6be1e35f-1ff6-4fb5-8555-7f730e1c4ae8	["owner-1","/api/inventory/manage",{"action":"up","id":3}]	200	{"item":{"id":3,"name":"Vegetables","category":"raw food","unit":"kg","onHand":25,"reserved":0,"freezer":0,"reorderPoint":8,"usualPrice":120,"recentPrice":120,"visible":1,"removed":0,"sortOrder":2}}
+a86787af-ed6d-45cc-8ff2-e699d5247add	["owner-1","/api/inventory/manage",{"action":"up","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":3}}
+b90711ea-8c21-41e0-929a-918fdab91ddd	["owner-1","/api/inventory/manage",{"action":"up","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+06d82d04-7ea7-4f9c-8d2d-250f76f9441e	["owner-1","/api/inventory/manage",{"action":"up","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+fae2a18f-07ce-4755-be18-2ca4f74196da	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+2d9236e3-0477-4463-ab7b-0752391c0411	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":2,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4}}
+48cf659c-3563-4872-8275-3bbeeb875b0c	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+ac3d7db9-f4ec-4c2e-ae25-083ee8644771	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+6fc4ec7d-9378-4049-a8ee-f0742d8e6518	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+28df787e-ab0f-47d1-8b00-ee056c7d5a57	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+28fcbc29-c750-4ab5-9346-dc389d1c8b72	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+5284c27f-23a6-4b9f-95d9-a1294370b2a1	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+3613c961-d80d-4398-b787-d739f7897966	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+78f9ca19-41ce-43e6-9dca-3ed80ec73144	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+bca0cb86-add7-4b92-9e50-1edce83d2cc0	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+bccb1dcb-c967-41ff-995b-1906bf16b09d	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+0550b4d0-af9f-4cdc-b354-2025d7ceb937	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+ce51564d-3d48-4008-8070-69677526a4d5	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+d6570fb6-e819-4e89-9c99-841977a8f431	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+4bc7eb0b-2d90-415a-8b5f-780a30a0b37c	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+5c4f0017-0cba-4b2f-8b9e-3a0e2d4860cd	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+099b073d-45fd-4efc-b4df-ad11df494458	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+74ce7ca3-81fb-4ae4-bbb6-acdae6baa64e	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+846161f6-ce1c-4c8b-9c8b-d6304ae448a6	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+ee5b5f3b-b2e5-4f1e-875f-7e08682dd8af	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+faa03705-22b1-4859-a84d-cd849fb2bd62	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+b4867adb-e625-4e4e-9a2d-58569a6e30df	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+5e7061e4-8e13-4fd2-badb-4d7638246e25	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+5576d6eb-e25a-4fd2-8f25-e8c9aefa3669	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+367017eb-7afb-4956-9ca9-5aa66920d9db	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+31be48dd-fa1c-4a18-995d-58c38e1e25e6	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+c2ec97b4-c856-4da5-b862-604dabd060e5	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+783271d5-1b22-4da2-89b9-18aa04a2579e	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+a666afc0-aa82-4b98-a58d-b24795ff3eed	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+63c25019-4642-4868-9f44-01e88e0891c5	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+e77f6aff-1e5b-423b-a3b5-5b97df0e77c6	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+193948c2-a03c-48d4-beb4-522f76b037a9	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+52d46c19-55df-4925-9f83-db7dde483e1f	["owner-1","/api/inventory/manage",{"action":"hide","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":0,"removed":0,"sortOrder":1}}
+86320319-7171-40f6-8743-35a4ad56cf0a	["owner-1","/api/inventory/manage",{"action":"show","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+40e8e0b3-916d-4c92-bbce-8c9b3fae7901	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+c65bb4a5-1435-40e5-9ed3-4b6d211000b8	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":3,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":3}}
+f074bb78-c236-4afc-98b9-672994a36bdf	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":3,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+708d7a1f-ae0a-4d03-8a0b-fc40fd536f30	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+3aaf8fcf-8d2a-4e8d-a864-023a78d76c48	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+fedc3eaf-37b7-4035-923d-e802caf7c6d9	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":3,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":3}}
+67a9ab99-a13a-4dc6-9774-ae2fd367471a	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":2,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4}}
+8cc6a306-7cac-4065-b56f-64d218b3c65b	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":2,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":3}}
+28ecf5be-09b4-4501-b5c3-c96fdeecd0da	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":3,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+7d39bf1e-8d8a-4670-8ca2-5c30793b1be4	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+4d25cc7c-009f-48e6-9150-dc5630b31f5f	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+48c8a47e-edbd-4739-86fc-6a21ca45fa1b	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":3,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":3}}
+feecb446-684e-4fc3-bdaf-c65da0c63687	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":2,"position":"after"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4}}
+8fa1f6b1-abba-4592-9194-90ae6f77eee7	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":2,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":3}}
+128c07b8-8809-4b63-ab48-4bcab8de5c73	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":3,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":2}}
+ae1d1bcc-3adc-4b15-b5d0-56196995d17b	["owner-1","/api/inventory/manage",{"action":"move","id":4,"targetId":1,"position":"before"}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":1}}
+food-menu-20261021-add-0	["owner-1","/api/inventory/manage",{"action":"add","name":"Champorado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":6,"name":"Champorado","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":5}}
+food-menu-20261021-add-1	["owner-1","/api/inventory/manage",{"action":"add","name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":7,"name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":6}}
+food-menu-20261021-add-2	["owner-1","/api/inventory/manage",{"action":"add","name":"Corn Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":8,"name":"Corn Soup","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":7}}
+food-menu-20261021-add-3	["owner-1","/api/inventory/manage",{"action":"add","name":"Fried Chicken","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":9,"name":"Fried Chicken","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":8}}
+food-menu-20261021-add-4	["owner-1","/api/inventory/manage",{"action":"add","name":"Fried Kangkong","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":10,"name":"Fried Kangkong","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":9}}
+food-menu-20261021-add-5	["owner-1","/api/inventory/manage",{"action":"add","name":"Ginataang Kalabasa with Pork","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":11,"name":"Ginataang Kalabasa with Pork","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":10}}
+food-menu-20261021-add-6	["owner-1","/api/inventory/manage",{"action":"add","name":"Ginataang Nangka","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":12,"name":"Ginataang Nangka","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":11}}
+food-menu-20261021-add-7	["owner-1","/api/inventory/manage",{"action":"add","name":"Grilled Tuna Panga","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":13,"name":"Grilled Tuna Panga","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":12}}
+food-menu-20261021-add-8	["owner-1","/api/inventory/manage",{"action":"add","name":"Gulaman with Papaya","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":14,"name":"Gulaman with Papaya","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":13}}
+food-menu-20261021-add-9	["owner-1","/api/inventory/manage",{"action":"add","name":"Guso Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":15,"name":"Guso Kinilaw","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":14}}
+food-menu-20261021-add-10	["owner-1","/api/inventory/manage",{"action":"add","name":"Kamote Tops Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":16,"name":"Kamote Tops Kinilaw","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":15}}
+food-menu-20261021-add-11	["owner-1","/api/inventory/manage",{"action":"add","name":"Native Biko","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":17,"name":"Native Biko","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":16}}
+food-menu-20261021-add-12	["owner-1","/api/inventory/manage",{"action":"add","name":"Maja Blanca","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":18,"name":"Maja Blanca","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":17}}
+food-menu-20261021-add-13	["owner-1","/api/inventory/manage",{"action":"add","name":"Monggo Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":19,"name":"Monggo Soup","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":18}}
+food-menu-20261021-add-14	["owner-1","/api/inventory/manage",{"action":"add","name":"Mongo Soup (1 Kilo)","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":20,"name":"Mongo Soup (1 Kilo)","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":19}}
+food-menu-20261021-add-15	["owner-1","/api/inventory/manage",{"action":"add","name":"Pancit Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":21,"name":"Pancit Guisado","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":20}}
+food-menu-20261021-add-16	["owner-1","/api/inventory/manage",{"action":"add","name":"Pork Dinuguan","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":22,"name":"Pork Dinuguan","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":21}}
+food-menu-20261021-add-17	["owner-1","/api/inventory/manage",{"action":"add","name":"Pork Humba","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":23,"name":"Pork Humba","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":22}}
+food-menu-20261021-add-18	["owner-1","/api/inventory/manage",{"action":"add","name":"Sinigang Bangus Belly","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":24,"name":"Sinigang Bangus Belly","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":23}}
+food-menu-20261021-add-19	["owner-1","/api/inventory/manage",{"action":"add","name":"Tahong Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}]	200	{"item":{"id":25,"name":"Tahong Guisado","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":24}}
+food-menu-20261021-retire-old-dish	["owner-1","/api/inventory/manage",{"action":"remove","id":4}]	200	{"item":{"id":4,"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":1,"sortOrder":1}}
+menu-raw-correction-20261021-6	["owner-1","/api/inventory/manage",{"action":"remove","id":6}]	200	{"item":{"id":6,"name":"Champorado","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":5}}
+menu-raw-correction-20261021-7	["owner-1","/api/inventory/manage",{"action":"remove","id":7}]	200	{"item":{"id":7,"name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":6}}
+menu-raw-correction-20261021-8	["owner-1","/api/inventory/manage",{"action":"remove","id":8}]	200	{"item":{"id":8,"name":"Corn Soup","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":7}}
+menu-raw-correction-20261021-9	["owner-1","/api/inventory/manage",{"action":"remove","id":9}]	200	{"item":{"id":9,"name":"Fried Chicken","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":8}}
+menu-raw-correction-20261021-10	["owner-1","/api/inventory/manage",{"action":"remove","id":10}]	200	{"item":{"id":10,"name":"Fried Kangkong","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":9}}
+menu-raw-correction-20261021-11	["owner-1","/api/inventory/manage",{"action":"remove","id":11}]	200	{"item":{"id":11,"name":"Ginataang Kalabasa with Pork","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":10}}
+menu-raw-correction-20261021-12	["owner-1","/api/inventory/manage",{"action":"remove","id":12}]	200	{"item":{"id":12,"name":"Ginataang Nangka","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":11}}
+menu-raw-correction-20261021-13	["owner-1","/api/inventory/manage",{"action":"remove","id":13}]	200	{"item":{"id":13,"name":"Grilled Tuna Panga","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":12}}
+menu-raw-correction-20261021-14	["owner-1","/api/inventory/manage",{"action":"remove","id":14}]	200	{"item":{"id":14,"name":"Gulaman with Papaya","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":13}}
+menu-raw-correction-20261021-15	["owner-1","/api/inventory/manage",{"action":"remove","id":15}]	200	{"item":{"id":15,"name":"Guso Kinilaw","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":14}}
+menu-raw-correction-20261021-16	["owner-1","/api/inventory/manage",{"action":"remove","id":16}]	200	{"item":{"id":16,"name":"Kamote Tops Kinilaw","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":15}}
+menu-raw-correction-20261021-17	["owner-1","/api/inventory/manage",{"action":"remove","id":17}]	200	{"item":{"id":17,"name":"Native Biko","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":16}}
+menu-raw-correction-20261021-18	["owner-1","/api/inventory/manage",{"action":"remove","id":18}]	200	{"item":{"id":18,"name":"Maja Blanca","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":17}}
+menu-raw-correction-20261021-19	["owner-1","/api/inventory/manage",{"action":"remove","id":19}]	200	{"item":{"id":19,"name":"Monggo Soup","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":18}}
+menu-raw-correction-20261021-20	["owner-1","/api/inventory/manage",{"action":"remove","id":20}]	200	{"item":{"id":20,"name":"Mongo Soup (1 Kilo)","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":19}}
+menu-raw-correction-20261021-21	["owner-1","/api/inventory/manage",{"action":"remove","id":21}]	200	{"item":{"id":21,"name":"Pancit Guisado","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":20}}
+menu-raw-correction-20261021-22	["owner-1","/api/inventory/manage",{"action":"remove","id":22}]	200	{"item":{"id":22,"name":"Pork Dinuguan","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":21}}
+menu-raw-correction-20261021-23	["owner-1","/api/inventory/manage",{"action":"remove","id":23}]	200	{"item":{"id":23,"name":"Pork Humba","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":22}}
+menu-raw-correction-20261021-24	["owner-1","/api/inventory/manage",{"action":"remove","id":24}]	200	{"item":{"id":24,"name":"Sinigang Bangus Belly","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":23}}
+menu-raw-correction-20261021-25	["owner-1","/api/inventory/manage",{"action":"remove","id":25}]	200	{"item":{"id":25,"name":"Tahong Guisado","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":24}}
+70f9bf3f-cdb3-40bb-9546-23e4aff4813e	d199e378d226cf21fa2a9f65e7927f16940e46043eaabb256140919a79baf167	201	{"person":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"}}
+4b3fadde-5f6d-4809-9465-13117f004f17	b13faf61186a6bf5ed21776c696ef452c4aac27e1efc958f9ef6917b45668236	200	{"person":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"MANAGER"}}
+\.
+
+
+--
+-- Data for Name: service_logs; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.service_logs (id, kind, stock_item_id, kilos, service, decision, reason, actor_id, created_at, batch_id) FROM stdin;
+1	DISPLAY	2	1	LUNCH	\N	\N	kitchen-1	2026-10-18 09:27:22.147+08	\N
+\.
+
+
+--
+-- Data for Name: settings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.settings (key, value) FROM stdin;
+purchase_limit	5000
+discount_limit	10
+cutoff_time	20:00
+approval_wait_minutes	30
+escalation_minutes	30
+prepared_menu_v1	installed
+\.
+
+
+--
+-- Data for Name: stock_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, reorder_point, usual_price, item_type) FROM stdin;
+1	Shrimp	raw food	kg	30	0	0	10	350	RAW
+2	Fish	raw food	kg	15	10	0	8	280	RAW
+3	Vegetables	raw food	kg	25	0	0	8	120	RAW
+5	Ice	grocery (food & non-food)	kg	56	0	0	10	25	RAW
+6	Champorado	raw food	kg	0	0	0	0	0	DISH
+7	Chicharon Chicken Skin	raw food	kg	0	0	0	0	0	DISH
+8	Corn Soup	raw food	kg	0	0	0	0	0	DISH
+9	Fried Chicken	raw food	kg	0	0	0	0	0	DISH
+10	Fried Kangkong	raw food	kg	0	0	0	0	0	DISH
+11	Ginataang Kalabasa with Pork	raw food	kg	0	0	0	0	0	DISH
+12	Ginataang Nangka	raw food	kg	0	0	0	0	0	DISH
+13	Grilled Tuna Panga	raw food	kg	0	0	0	0	0	DISH
+14	Gulaman with Papaya	raw food	kg	0	0	0	0	0	DISH
+15	Guso Kinilaw	raw food	kg	0	0	0	0	0	DISH
+16	Kamote Tops Kinilaw	raw food	kg	0	0	0	0	0	DISH
+17	Native Biko	raw food	kg	0	0	0	0	0	DISH
+18	Maja Blanca	raw food	kg	0	0	0	0	0	DISH
+19	Monggo Soup	raw food	kg	0	0	0	0	0	DISH
+20	Mongo Soup (1 Kilo)	raw food	kg	0	0	0	0	0	DISH
+21	Pancit Guisado	raw food	kg	0	0	0	0	0	DISH
+22	Pork Dinuguan	raw food	kg	0	0	0	0	0	DISH
+23	Pork Humba	raw food	kg	0	0	0	0	0	DISH
+24	Sinigang Bangus Belly	raw food	kg	0	0	0	0	0	DISH
+25	Tahong Guisado	raw food	kg	0	0	0	0	0	DISH
+4	Humba men	raw food	kg	18	0	12	5	240	DISH
+\.
+
+
+--
+-- Data for Name: suppliers; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.suppliers (id, name, source_type, active) FROM stdin;
+1	Pasil Seafood Market	MARKET	1
+2	Carbon Vegetable Market	MARKET	1
+3	Main Grocery Supplier	SUPPLIER	1
+4	Backup Supplier	SUPPLIER	1
+\.
+
+
+--
+-- Data for Name: takeout_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.takeout_items (id, name, kind, unit, unit_price, on_hand, reorder_point, visible, removed, sort_order, created_at, updated_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: takeout_movements; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.takeout_movements (id, takeout_item_id, action, quantity, unit, raw_stock_item_id, raw_kilos, cooked_kilos, actor_id, note, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.users (id, name, role, station) FROM stdin;
+owner-1	Tong Owner	OWNER	Owner PC
+manager-1	Operations Manager	MANAGER	Manager PC
+accountant-1	Receiving Accountant	ACCOUNTANT	Accountant PC
+kitchen-1	Kitchen Lead	KITCHEN	Kitchen PC
+waiter-1	Service Waiter	WAITER	Waiter PC
+marketing-1	Online Marketing	ONLINE_MARKETING	Online Marketing
+\.
+
+
+--
+-- Name: alerts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.alerts_id_seq', 5, true);
+
+
+--
+-- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.audit_log_id_seq', 145, true);
+
+
+--
+-- Name: batches_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.batches_id_seq', 2, true);
+
+
+--
+-- Name: bookings_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.bookings_id_seq', 1, false);
+
+
+--
+-- Name: custody_receipts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.custody_receipts_id_seq', 11, true);
+
+
+--
+-- Name: deliveries_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.deliveries_id_seq', 4, true);
+
+
+--
+-- Name: delivery_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.delivery_items_id_seq', 4, true);
+
+
+--
+-- Name: eod_report_revisions_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.eod_report_revisions_id_seq', 1, false);
+
+
+--
+-- Name: eod_reports_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.eod_reports_id_seq', 1, false);
+
+
+--
+-- Name: eod_review_events_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.eod_review_events_id_seq', 1, false);
+
+
+--
+-- Name: eod_spoilage_entries_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.eod_spoilage_entries_id_seq', 1, false);
+
+
+--
+-- Name: inventory_ledger_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.inventory_ledger_id_seq', 4, true);
+
+
+--
+-- Name: payments_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.payments_id_seq', 3, true);
+
+
+--
+-- Name: people_accounts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.people_accounts_id_seq', 1, true);
+
+
+--
+-- Name: purchase_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.purchase_items_id_seq', 2, true);
+
+
+--
+-- Name: purchase_requests_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.purchase_requests_id_seq', 2, true);
+
+
+--
+-- Name: request_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.request_items_id_seq', 6, true);
+
+
+--
+-- Name: requests_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.requests_id_seq', 6, true);
+
+
+--
+-- Name: service_logs_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.service_logs_id_seq', 1, true);
+
+
+--
+-- Name: stock_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.stock_items_id_seq', 25, true);
+
+
+--
+-- Name: suppliers_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.suppliers_id_seq', 4, true);
+
+
+--
+-- Name: takeout_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.takeout_items_id_seq', 1, false);
+
+
+--
+-- Name: takeout_movements_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.takeout_movements_id_seq', 1, false);
+
+
+--
+-- Name: alerts alerts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alerts
+    ADD CONSTRAINT alerts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: batches batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batches
+    ADD CONSTRAINT batches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: batches batches_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batches
+    ADD CONSTRAINT batches_reference_key UNIQUE (reference);
+
+
+--
+-- Name: bookings bookings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bookings
+    ADD CONSTRAINT bookings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: bookings bookings_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bookings
+    ADD CONSTRAINT bookings_reference_key UNIQUE (reference);
+
+
+--
+-- Name: custody_receipts custody_receipts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.custody_receipts
+    ADD CONSTRAINT custody_receipts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: custody_receipts custody_receipts_receipt_number_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.custody_receipts
+    ADD CONSTRAINT custody_receipts_receipt_number_key UNIQUE (receipt_number);
+
+
+--
+-- Name: deliveries deliveries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: deliveries deliveries_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_reference_key UNIQUE (reference);
+
+
+--
+-- Name: delivery_items delivery_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.delivery_items
+    ADD CONSTRAINT delivery_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eod_report_revisions eod_report_revisions_eod_report_id_revision_number_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_report_revisions
+    ADD CONSTRAINT eod_report_revisions_eod_report_id_revision_number_key UNIQUE (eod_report_id, revision_number);
+
+
+--
+-- Name: eod_report_revisions eod_report_revisions_id_eod_report_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_report_revisions
+    ADD CONSTRAINT eod_report_revisions_id_eod_report_id_key UNIQUE (id, eod_report_id);
+
+
+--
+-- Name: eod_report_revisions eod_report_revisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_report_revisions
+    ADD CONSTRAINT eod_report_revisions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eod_reports eod_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_reports
+    ADD CONSTRAINT eod_reports_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eod_reports eod_reports_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_reports
+    ADD CONSTRAINT eod_reports_reference_key UNIQUE (reference);
+
+
+--
+-- Name: eod_reports eod_reports_submitted_by_role_report_date_service_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_reports
+    ADD CONSTRAINT eod_reports_submitted_by_role_report_date_service_key UNIQUE (submitted_by, role, report_date, service);
+
+
+--
+-- Name: eod_review_events eod_review_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_review_events
+    ADD CONSTRAINT eod_review_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eod_spoilage_entries eod_spoilage_entries_eod_report_id_service_log_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_spoilage_entries
+    ADD CONSTRAINT eod_spoilage_entries_eod_report_id_service_log_id_key UNIQUE (eod_report_id, service_log_id);
+
+
+--
+-- Name: eod_spoilage_entries eod_spoilage_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_spoilage_entries
+    ADD CONSTRAINT eod_spoilage_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_ledger inventory_ledger_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_ledger
+    ADD CONSTRAINT inventory_ledger_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_preferences inventory_preferences_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_preferences
+    ADD CONSTRAINT inventory_preferences_pkey PRIMARY KEY (stock_item_id);
+
+
+--
+-- Name: payments payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payments payments_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_reference_key UNIQUE (reference);
+
+
+--
+-- Name: people_accounts people_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.people_accounts
+    ADD CONSTRAINT people_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_items purchase_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_items
+    ADD CONSTRAINT purchase_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_requests purchase_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requests
+    ADD CONSTRAINT purchase_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_requests purchase_requests_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requests
+    ADD CONSTRAINT purchase_requests_reference_key UNIQUE (reference);
+
+
+--
+-- Name: request_items request_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_items
+    ADD CONSTRAINT request_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: requests requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.requests
+    ADD CONSTRAINT requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: requests requests_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.requests
+    ADD CONSTRAINT requests_reference_key UNIQUE (reference);
+
+
+--
+-- Name: reversals reversals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reversals
+    ADD CONSTRAINT reversals_pkey PRIMARY KEY (receipt_id);
+
+
+--
+-- Name: reversible_entries reversible_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reversible_entries
+    ADD CONSTRAINT reversible_entries_pkey PRIMARY KEY (receipt_id);
+
+
+--
+-- Name: reversible_entries reversible_entries_source_type_source_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reversible_entries
+    ADD CONSTRAINT reversible_entries_source_type_source_reference_key UNIQUE (source_type, source_reference);
+
+
+--
+-- Name: saved_submissions saved_submissions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.saved_submissions
+    ADD CONSTRAINT saved_submissions_pkey PRIMARY KEY (key);
+
+
+--
+-- Name: service_logs service_logs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_logs
+    ADD CONSTRAINT service_logs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: settings settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settings
+    ADD CONSTRAINT settings_pkey PRIMARY KEY (key);
+
+
+--
+-- Name: stock_items stock_items_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_items
+    ADD CONSTRAINT stock_items_name_key UNIQUE (name);
+
+
+--
+-- Name: stock_items stock_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_items
+    ADD CONSTRAINT stock_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: suppliers suppliers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suppliers
+    ADD CONSTRAINT suppliers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: takeout_items takeout_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.takeout_items
+    ADD CONSTRAINT takeout_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: takeout_movements takeout_movements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.takeout_movements
+    ADD CONSTRAINT takeout_movements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: people_accounts_user_id_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX people_accounts_user_id_unique ON public.people_accounts USING btree (user_id);
+
+
+--
+-- Name: people_accounts_username_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX people_accounts_username_unique ON public.people_accounts USING btree (lower(username));
+
+
+--
+-- Name: takeout_items_name_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX takeout_items_name_unique ON public.takeout_items USING btree (lower(name));
+
+
+--
+-- Name: eod_review_events immutable_eod_reviews; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER immutable_eod_reviews BEFORE DELETE OR UPDATE OR TRUNCATE ON public.eod_review_events FOR EACH STATEMENT EXECUTE FUNCTION public.reject_eod_history_change();
+
+
+--
+-- Name: eod_report_revisions immutable_eod_revisions; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER immutable_eod_revisions BEFORE DELETE OR UPDATE OR TRUNCATE ON public.eod_report_revisions FOR EACH STATEMENT EXECUTE FUNCTION public.reject_eod_history_change();
+
+
+--
+-- Name: alerts alerts_acknowledged_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.alerts
+    ADD CONSTRAINT alerts_acknowledged_by_fkey FOREIGN KEY (acknowledged_by) REFERENCES public.users(id);
+
+
+--
+-- Name: audit_log audit_log_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: batches batches_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batches
+    ADD CONSTRAINT batches_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: batches batches_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batches
+    ADD CONSTRAINT batches_dish_id_fkey FOREIGN KEY (dish_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: batches batches_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.batches
+    ADD CONSTRAINT batches_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: bookings bookings_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bookings
+    ADD CONSTRAINT bookings_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: custody_receipts custody_receipts_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.custody_receipts
+    ADD CONSTRAINT custody_receipts_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: custody_receipts custody_receipts_correction_of_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.custody_receipts
+    ADD CONSTRAINT custody_receipts_correction_of_fkey FOREIGN KEY (correction_of) REFERENCES public.custody_receipts(id);
+
+
+--
+-- Name: deliveries deliveries_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_requests(id);
+
+
+--
+-- Name: deliveries deliveries_quality_confirmed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_quality_confirmed_by_fkey FOREIGN KEY (quality_confirmed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: deliveries deliveries_received_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.deliveries
+    ADD CONSTRAINT deliveries_received_by_fkey FOREIGN KEY (received_by) REFERENCES public.users(id);
+
+
+--
+-- Name: delivery_items delivery_items_delivery_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.delivery_items
+    ADD CONSTRAINT delivery_items_delivery_id_fkey FOREIGN KEY (delivery_id) REFERENCES public.deliveries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: delivery_items delivery_items_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.delivery_items
+    ADD CONSTRAINT delivery_items_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: eod_report_revisions eod_report_revisions_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_report_revisions
+    ADD CONSTRAINT eod_report_revisions_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: eod_report_revisions eod_report_revisions_eod_report_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_report_revisions
+    ADD CONSTRAINT eod_report_revisions_eod_report_id_fkey FOREIGN KEY (eod_report_id) REFERENCES public.eod_reports(id);
+
+
+--
+-- Name: eod_reports eod_reports_reviewer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_reports
+    ADD CONSTRAINT eod_reports_reviewer_id_fkey FOREIGN KEY (reviewer_id) REFERENCES public.users(id);
+
+
+--
+-- Name: eod_reports eod_reports_submitted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_reports
+    ADD CONSTRAINT eod_reports_submitted_by_fkey FOREIGN KEY (submitted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: eod_review_events eod_review_events_eod_report_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_review_events
+    ADD CONSTRAINT eod_review_events_eod_report_id_fkey FOREIGN KEY (eod_report_id) REFERENCES public.eod_reports(id);
+
+
+--
+-- Name: eod_review_events eod_review_events_reviewer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_review_events
+    ADD CONSTRAINT eod_review_events_reviewer_id_fkey FOREIGN KEY (reviewer_id) REFERENCES public.users(id);
+
+
+--
+-- Name: eod_review_events eod_review_events_revision_id_eod_report_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_review_events
+    ADD CONSTRAINT eod_review_events_revision_id_eod_report_id_fkey FOREIGN KEY (revision_id, eod_report_id) REFERENCES public.eod_report_revisions(id, eod_report_id);
+
+
+--
+-- Name: eod_spoilage_entries eod_spoilage_entries_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_spoilage_entries
+    ADD CONSTRAINT eod_spoilage_entries_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: eod_spoilage_entries eod_spoilage_entries_eod_report_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_spoilage_entries
+    ADD CONSTRAINT eod_spoilage_entries_eod_report_id_fkey FOREIGN KEY (eod_report_id) REFERENCES public.eod_reports(id);
+
+
+--
+-- Name: eod_spoilage_entries eod_spoilage_entries_service_log_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_spoilage_entries
+    ADD CONSTRAINT eod_spoilage_entries_service_log_id_fkey FOREIGN KEY (service_log_id) REFERENCES public.service_logs(id);
+
+
+--
+-- Name: eod_spoilage_entries eod_spoilage_entries_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eod_spoilage_entries
+    ADD CONSTRAINT eod_spoilage_entries_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: inventory_ledger inventory_ledger_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_ledger
+    ADD CONSTRAINT inventory_ledger_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_ledger inventory_ledger_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_ledger
+    ADD CONSTRAINT inventory_ledger_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: inventory_preferences inventory_preferences_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_preferences
+    ADD CONSTRAINT inventory_preferences_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: payments payments_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payments payments_prepared_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_prepared_by_fkey FOREIGN KEY (prepared_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payments payments_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_requests(id);
+
+
+--
+-- Name: payments payments_released_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payments
+    ADD CONSTRAINT payments_released_by_fkey FOREIGN KEY (released_by) REFERENCES public.users(id);
+
+
+--
+-- Name: people_accounts people_accounts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.people_accounts
+    ADD CONSTRAINT people_accounts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_items purchase_items_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_items
+    ADD CONSTRAINT purchase_items_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_requests(id) ON DELETE CASCADE;
+
+
+--
+-- Name: purchase_items purchase_items_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_items
+    ADD CONSTRAINT purchase_items_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: purchase_requests purchase_requests_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requests
+    ADD CONSTRAINT purchase_requests_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_requests purchase_requests_prepared_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requests
+    ADD CONSTRAINT purchase_requests_prepared_by_fkey FOREIGN KEY (prepared_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_requests purchase_requests_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requests
+    ADD CONSTRAINT purchase_requests_request_id_fkey FOREIGN KEY (request_id) REFERENCES public.requests(id);
+
+
+--
+-- Name: purchase_requests purchase_requests_supplier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requests
+    ADD CONSTRAINT purchase_requests_supplier_id_fkey FOREIGN KEY (supplier_id) REFERENCES public.suppliers(id);
+
+
+--
+-- Name: request_items request_items_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_items
+    ADD CONSTRAINT request_items_request_id_fkey FOREIGN KEY (request_id) REFERENCES public.requests(id) ON DELETE CASCADE;
+
+
+--
+-- Name: request_items request_items_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.request_items
+    ADD CONSTRAINT request_items_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: requests requests_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.requests
+    ADD CONSTRAINT requests_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: requests requests_received_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.requests
+    ADD CONSTRAINT requests_received_by_fkey FOREIGN KEY (received_by) REFERENCES public.users(id);
+
+
+--
+-- Name: requests requests_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.requests
+    ADD CONSTRAINT requests_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
+
+
+--
+-- Name: reversals reversals_receipt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reversals
+    ADD CONSTRAINT reversals_receipt_id_fkey FOREIGN KEY (receipt_id) REFERENCES public.custody_receipts(id);
+
+
+--
+-- Name: reversible_entries reversible_entries_receipt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reversible_entries
+    ADD CONSTRAINT reversible_entries_receipt_id_fkey FOREIGN KEY (receipt_id) REFERENCES public.custody_receipts(id);
+
+
+--
+-- Name: service_logs service_logs_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_logs
+    ADD CONSTRAINT service_logs_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: service_logs service_logs_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_logs
+    ADD CONSTRAINT service_logs_batch_id_fkey FOREIGN KEY (batch_id) REFERENCES public.batches(id);
+
+
+--
+-- Name: service_logs service_logs_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.service_logs
+    ADD CONSTRAINT service_logs_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: takeout_movements takeout_movements_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.takeout_movements
+    ADD CONSTRAINT takeout_movements_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: takeout_movements takeout_movements_raw_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.takeout_movements
+    ADD CONSTRAINT takeout_movements_raw_stock_item_id_fkey FOREIGN KEY (raw_stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: takeout_movements takeout_movements_takeout_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.takeout_movements
+    ADD CONSTRAINT takeout_movements_takeout_item_id_fkey FOREIGN KEY (takeout_item_id) REFERENCES public.takeout_items(id);
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+\unrestrict 2ferbsh0eUb9thuXnUknDdqjnB3p98ng4uwIsR6cjb9dwDRww5PxtN4v8fpvczX
+
