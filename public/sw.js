@@ -1,5 +1,5 @@
-const CACHE = 'tong-buffet-shell-v87';
-const SHELL = ['/', '/index.html', '/styles.css', '/pending-sync.js', '/app.js', '/approval-inbox.js', '/takeout.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
+const CACHE = 'tong-buffet-shell-v91';
+const SHELL = ['/', '/index.html', '/styles.css', '/pending-sync.js', '/app.js', '/approval-inbox.js', '/procurement.js', '/takeout.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
 self.addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (event) => event.waitUntil(Promise.all([
   caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('tong-buffet-shell-') && key !== CACHE).map((key) => caches.delete(key)))),

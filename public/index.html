@@ -78,9 +78,11 @@
             </label>
           </div>
           <label>Proof reference<input id="payment-proof" placeholder="Receipt or proof reference"></label>
+          <div class="form-grid"><label>Payment purpose<select id="payment-purpose"><option value="ADVANCE">Cash advance · invoice pending</option><option value="INVOICE">Invoice payment</option></select></label><label>Payment / invoice deadline<input id="payment-due" type="date" required></label></div>
           <p class="form-error hidden" id="payment-error" role="alert"></p>
           <div class="form-actions"><button class="primary" type="submit">Record payment</button></div>
         </form>
+        <article class="card"><div class="section-heading"><h3>Purchase orders &amp; payment deadlines</h3><button type="button" id="refresh-obligations" class="secondary">Refresh</button></div><div id="purchase-obligations" class="table-card"></div></article>
         <form id="payment-filter" class="card activity-filter" hidden>
           <h3>Filter payments</h3>
           <div class="form-grid"><label>From<input id="payment-from" type="date"></label><label>To<input id="payment-to" type="date"></label><label>Amount (₱)<input id="payment-filter-amount" type="number" min="0" step="0.01" placeholder="Any amount"></label><label>Payment method<select id="payment-filter-method"><option value="">All methods</option><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="GCASH">GCash</option></select></label></div>
@@ -130,6 +132,7 @@
       </section>
       <section class="view" data-panel="delivery">
         <form id="delivery-form" class="card entry-form">
+          <label>Purchase order (optional)<select id="delivery-purchase"><option value="">Unlinked delivery</option></select></label>
           <label>Supplier<input id="supplier-name" required placeholder="Supplier name" list="suppliers"></label><datalist id="suppliers"></datalist>
           <p class="muted">Choose a food from the list or type its name. New foods are added to stock when saved.</p>
           <datalist id="food-options"></datalist>
@@ -329,6 +332,7 @@
     <div class="approval-dialog-heading"><h2 id="approval-detail-title">Approval details</h2><button type="button" id="approval-detail-close" class="secondary" aria-label="Close approval details">Close</button></div>
     <div id="approval-detail-content"></div>
   </dialog>
+  <dialog id="invoice-dialog" aria-labelledby="invoice-title"><form id="invoice-form"><div class="section-heading"><h2 id="invoice-title">Record invoice</h2><button type="button" id="invoice-close" class="secondary">Close</button></div><label>Invoice number<input id="invoice-number" maxlength="200" required></label><div class="form-grid"><label>Invoice total (₱)<input id="invoice-total" type="number" min="0.01" step="0.01" required></label><label>Payment deadline<input id="invoice-due" type="date" required></label></div><label>Digital invoice (PDF or image, up to 1 MB)<input id="invoice-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" required></label><p id="invoice-error" class="form-error" role="alert"></p><div class="form-actions"><button type="submit" id="invoice-save" class="primary">Save invoice</button></div></form></dialog>
   <dialog id="export-dialog" aria-labelledby="export-title">
     <form id="export-options-form">
       <h2 id="export-title">Export</h2>
@@ -361,6 +365,7 @@
   <script src="/export-ui.js"></script>
   <script src="/takeout.js"></script>
   <script src="/approval-inbox.js"></script>
+  <script src="/procurement.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

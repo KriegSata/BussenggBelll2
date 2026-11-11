@@ -560,7 +560,9 @@ test('turnover and service cost count cooking and exclude undone batches', async
 test('forecast includes zero-activity days and excludes freezer transfers', async () => {
   const get = async () => (await request('/api/reports/forecast?days=14')).body.forecast.find((row) => row.stock_item_id === 5);
   const before = await get();
-  await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'REFILL', stockItemId: 5, kilos: 14 }) });
+  await db.prepare('UPDATE stock_items SET on_hand=on_hand+30 WHERE id=5').run();
+  const cooked=await request('/api/batches', { method:'POST',body:JSON.stringify({stockItemId:5,rawKilos:14,cookedKilos:14,freezerKilos:0,service:'LUNCH'}) });
+  assert.equal(cooked.response.status,201);
   await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'FREEZER_OUT', stockItemId: 5, kilos: 14 }) });
   const after = await get();
   assert.equal(after.consumed_kilos - before.consumed_kilos, 14);

@@ -60,6 +60,28 @@ On the VPS, set `NODE_ENV=production`. This unconditionally disables shared-snap
 
 ## Station workspace
 
+### Automatic two-week replenishment
+
+Cooking and takeout preparation deduct raw ingredients, then check available stock against the item's reorder point. If it is at or below that point, a tentative replenishment request is calculated from **raw usage in the last 30 Manila calendar days**, including zero-activity days:
+
+`quantity = round up(max(0, (raw usage / 30 × 14) − available stock − approved quantities still on order))`
+
+Reversed cooking is excluded. Display/refill and freezer transfers do not count as a second raw consumption. The same raw-usage calculation powers Reports → Demand forecast. Incoming stock is counted once: linking a delivery to its approved purchase reduces the outstanding order quantity as it increases on-hand stock.
+
+There is at most one pending automatic request per ingredient. Further consumption updates its tentative quantity and supporting figures. Receiving or undoing stock can cancel a draft that is no longer needed. New items with no usage have no demand forecast; the system does not invent a purchase quantity from the threshold alone.
+
+Owner/Manager reviews the request in Approvals, can change the quantity and optionally choose the buying company from the active supplier/company list, then approves or declines it. Approval creates an authorized purchase order and a `hermes_purchase_orders` outbox record in the same transaction. It does not reserve existing stock. Manual stock requests retain their existing allocation/reservation workflow.
+
+**Hermes is a placeholder only.** `src/hermes-connector.js` makes no network requests. Orders remain `AWAITING_CONNECTOR`, shown as “Awaiting Hermes connection,” until VPS integration is implemented. The future worker must require a buying company, use the purchase ID as the idempotency key, and record `SENT` only after Hermes acknowledges delivery. Approval here does not mean the order was sent.
+
+### Company invoices, advances and deadlines
+
+Payments → Purchase orders & payment deadlines lists approved orders and their items, company, outstanding balance, deadline, invoice status and Hermes status. A missing deadline is explicitly shown; an outstanding payment or pending invoice past its deadline is marked overdue.
+
+Accountants may record a **cash advance** against an approved purchase before its invoice arrives. A payment/invoice deadline is required for new advance/invoice entries. Invoice payments require a recorded digital invoice. Use Record invoice to save the invoice number, total, deadline, and a PDF/PNG/JPEG/WebP attachment up to 1 MB; the invoice may also be recorded before payment. Existing authorized-purchase limits (including the 5% allowance) and Accountant release controls remain in effect. The system logs advance preparation, releases, invoice recording and invoice updates in audit history. Older records are marked internally as legacy and can have no deadline.
+
+Only released money reduces the displayed amount outstanding. Before an invoice is recorded, that amount uses the purchase estimate; afterward it uses the invoice total. Declined payments do not consume the authorization limit. Uploaded invoice files live in ignored `data/invoices/`; snapshot data retains invoice records and file references but excludes the attachments. Other machines can see the invoice details while the file itself may be unavailable.
+
 Prepared dishes and raw stock are separate lists. **Stock on hand**, receiving,
 and stock requests contain raw materials and supplies. The supplied 20-item Food
 Menu contains prepared dishes; these names have no editable raw-stock balance.

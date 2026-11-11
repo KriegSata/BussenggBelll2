@@ -92,13 +92,16 @@ async function syncPendingEntries() {
     updateSyncStatus();
   }
 }
+let feedbackTimer;
 function feedback(message, error = false, undo = null) {
+  clearTimeout(feedbackTimer);
   $('#feedback').hidden = false;
   $('#feedback').classList.toggle('error', error);
   $('#feedback-message').textContent = message;
   state.undo = undo;
   $('#undo-button').hidden = !undo;
   if (undo) store.set(`last-undo:${state.user.id}`, undo);
+  feedbackTimer = setTimeout(() => { $('#feedback').hidden = true; }, 4000);
 }
 function formError(form, message) {
   const error = $('.form-error', form);
@@ -467,11 +470,12 @@ async function setTask(task, focus = true) {
   try {
     if (task === 'activity') await loadActivity();
     if (task === 'request') await loadRequests();
+    if (task === 'delivery') await loadDeliveryOrders();
     if (task === 'service') await loadCookedBatches();
     if (task === 'overview') await loadOverview();
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
-    if (task === 'payments') await loadPayments();
+    if (task === 'payments') { await loadPayments(); await procurement.load(); }
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') await loadReports();
@@ -510,7 +514,7 @@ function payload(task) {
       return { ...(stock ? { stockItemId: stock.id } : { name }), category: row.category, kilos: Number(row.kilos), acceptedKilos: Number(row.kilos), rejectedKilos: 0 };
     });
     if (!items.length) throw new Error('Enter accepted kilos for at least one item.');
-    return { path: '/api/deliveries', body: { supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
+    return { path: '/api/deliveries', body: { purchaseRequestId: $('#delivery-purchase').value || null, supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
   }
   if (task === 'batch') {
     const rawKilos = Number($('#raw-kilos').value), cookedKilos = Number($('#cooked-kilos').value), freezerKilos = Number($('#freezer-kilos').value);
@@ -615,6 +619,12 @@ async function undoEntry(action, button) {
   }
   finally { button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
 }
+async function loadDeliveryOrders() {
+  const {purchases}=await api('/api/purchases?status=APPROVED');
+  const select=$('#delivery-purchase'), selected=select.value;
+  select.innerHTML='<option value="">Unlinked delivery</option>'+purchases.map(order=>'<option value="'+order.id+'">'+escapeHTML(order.reference)+' · '+escapeHTML(order.supplier_name||'Company purchase')+'</option>').join('');
+  if ([...select.options].some(option=>option.value===selected)) select.value=selected;
+}
 async function loadRequests() {
   if (!oversightRoles.includes(state.user.role)) return;
   const { requests } = await api('/api/requests');
@@ -629,7 +639,7 @@ async function loadRequests() {
       actions.push(`<button class="secondary" data-request="${request.id}" data-action="received" ${ready ? '' : 'disabled'} title="${escapeHTML(explanation)}">Mark received</button>`);
     }
     if (request.status === 'DRAFT' && oversightRoles.includes(state.user.role)) actions.push(`<button class="text-button" data-request="${request.id}" data-action="cancel">Cancel request</button>`);
-    return `<tr><td>${escapeHTML(request.reference)}</td><td>${escapeHTML(request.requested_by_name)}</td><td>${escapeHTML(request.service)} · ${Number(request.kilos)} in item units</td><td>${request.total_cost == null ? '—' : requestMoney(request.total_cost)}</td><td>${escapeHTML(request.status.replaceAll('_', ' '))}</td><td>${actions.join(' ')}</td></tr>`;
+    return `<tr><td>${escapeHTML(request.reference)}</td><td>${escapeHTML(request.requested_by_name)}</td><td>${escapeHTML(request.service)} · ${Number(request.kilos)} in item units</td><td>${request.total_cost == null ? '—' : requestMoney(request.total_cost)}</td><td>${escapeHTML(request.status.replaceAll('_', ' '))}${request.purchase_reference ? '<br><small>'+escapeHTML(request.purchase_reference)+' · '+escapeHTML((request.hermes_status||'').replaceAll('_',' '))+'</small>' : ''}</td><td>${actions.join(' ')}</td></tr>`;
   }).join('')}</tbody></table>` : '<p class="muted">No requests yet.</p>';
   $$('[data-request]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
@@ -671,9 +681,9 @@ async function loadApprovals() {
   const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const entries = [
     ...requests.filter((entry) => ['DRAFT', 'APPROVED'].includes(entry.status)).map((entry) => ({
-      ...entry, kind: 'requests', label: 'Stock request', action: entry.status === 'DRAFT' ? 'approve' : 'reserve',
+      ...entry, kind: 'requests', label: entry.replenishment_stock_item_id ? 'Two-week replenishment' : 'Stock request', action: entry.status === 'DRAFT' ? 'approve' : 'reserve',
       button: entry.status === 'DRAFT' ? 'Approve request' : 'Reserve stock',
-      detail: `${entry.requested_by_name} · ${entry.service} · ${kg(entry.kilos)}`
+      detail: `${entry.requested_by_name} · ${entry.service} · ${Number(entry.kilos)} in item units`
     })),
     ...purchases.filter((entry) => entry.status === 'PENDING_APPROVAL').map((entry) => ({
       ...entry, kind: 'purchases', label: 'Purchase request', action: 'approve', button: 'Approve purchase',
@@ -747,6 +757,8 @@ async function loadPayments(page = paymentPage) {
     $('#payment-amount').value = pendingPayment.body.amount;
     $('#payment-method').value = pendingPayment.body.method;
     $('#payment-proof').value = pendingPayment.body.proofPhoto || '';
+    $('#payment-purpose').value = pendingPayment.body.paymentPurpose || 'ADVANCE';
+    $('#payment-due').value = pendingPayment.body.dueDate || '';
     setPaymentFormOpen(true);
   }
   lockPaymentForm();
@@ -757,14 +769,14 @@ async function loadPayments(page = paymentPage) {
   if (state.user.role === 'ACCOUNTANT') {
     $('#payment-form h3').textContent = `Record payment (5% allowance included)`;
   }
-  $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
+  $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Amount</th><th>Method / Purpose</th><th>Status / Deadline</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
     const action = payment.status === 'PENDING_APPROVAL' && ['MANAGER', 'OWNER'].includes(state.user.role)
       ? `<button class="secondary" data-payment="${payment.id}" data-action="approve">Approve payment</button>`
       : payment.status === 'APPROVED' && state.user.role === 'ACCOUNTANT'
         ? `<button class="secondary" data-payment="${payment.id}" data-action="release">Release money</button>`
         : '';
     const remaining = Math.max(0, Number(payment.authorization_limit || 0) - Number(payment.payment_total || 0));
-    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
+    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}${payment.payment_purpose && payment.payment_purpose!=='LEGACY' ? '<br><small>'+escapeHTML(payment.payment_purpose)+'</small>' : ''}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small>${payment.due_date ? '<br><small>Due: '+escapeHTML(payment.due_date)+'</small>' : ''}</td><td>${action}</td></tr>`;
   }).join('')}</tbody></table>` : `<p class="muted">${from || to || amount !== '' || method ? 'No payments match these filters.' : 'No payments recorded yet.'}</p>`;
   $$('[data-payment]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
@@ -774,6 +786,7 @@ async function loadPayments(page = paymentPage) {
       await postAction(`/api/payments/${button.dataset.payment}/${button.dataset.action}`, button.dataset.key ||= id());
       feedback(button.dataset.action === 'approve' ? 'Payment approved.' : 'Payment released.');
       await loadPayments();
+      if (typeof procurement !== 'undefined') await procurement.load();
     } catch (error) { feedback(error.message, true); }
     finally { state.busy = false; }
   }));
@@ -795,7 +808,8 @@ $('#payment-form').addEventListener('submit', async (event) => {
         purchaseRequestId: purchase.id,
         amount: Number($('#payment-amount').value),
         method: $('#payment-method').value,
-        proofPhoto: $('#payment-proof').value.trim()
+        proofPhoto: $('#payment-proof').value.trim(),
+        ...($('#payment-purpose').value ? {paymentPurpose:$('#payment-purpose').value,dueDate:$('#payment-due').value} : {})
       } };
       store.set(key('pending', 'payment'), pending);
     }
@@ -805,6 +819,7 @@ $('#payment-form').addEventListener('submit', async (event) => {
     setPaymentFormOpen(false);
     feedback('Payment recorded and sent for approval.');
     await loadPayments(1);
+    if (typeof procurement !== 'undefined') await procurement.load();
   } catch (apiError) {
     if (!apiError.uncertain) store.set(key('pending', 'payment'), null);
     error.textContent = apiError.message;
@@ -1344,7 +1359,7 @@ async function loadReports(background = false) {
   const averageEl = $('#fulfillment-averages'); if (averageEl) averageEl.textContent = `Avg approval ${avgText(avg.avg_approval_minutes)} · fulfillment ${avgText(avg.avg_fulfillment_minutes)} · total ${avgText(avg.avg_total_minutes)}`;
   const fulfillmentTable = $('#fulfillment-table'); if (fulfillmentTable) fulfillmentTable.innerHTML = reportTable(fulfillment.requests, [['Request', 'reference'], ['Service', 'service'], ['Status', 'status'], ['Requested by', 'requested_by_name'], ['Approval', 'approval_minutes', avgText], ['Fulfillment', 'fulfillment_minutes', avgText], ['Total', 'total_minutes', avgText]]);
   const serviceCostTable = $('#service-cost-table'); if (serviceCostTable) serviceCostTable.innerHTML = reportTable(serviceCost.services, [['Service', 'service'], ['Batches', 'batches'], ['Raw input', 'raw_kilos', kg], ['Cooked output', 'cooked_kilos', kg], ['Yield', 'average_yield'], ['Estimated cost', 'estimated_food_cost', (value) => Number(value || 0).toFixed(2)]]);
-  const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
+  const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Available', 'available'], ['On order', 'on_order'], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
   $('#forecast-summary').textContent = `${kg(forecast.forecast.reduce((sum, row) => sum + Number(row.forecast_next_2_weeks || 0), 0))} next 2 weeks · Based on 30 days`;
   reportUpdatedAt = updatedAt;
   try { sessionStorage.setItem(cacheKey, JSON.stringify({ updatedAt, results })); } catch { /* Reports still work without storage. */ }
@@ -1980,6 +1995,7 @@ let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
 const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
+const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,postAction,id,today:manilaDishDate});
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();

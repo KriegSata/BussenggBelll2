@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 2ferbsh0eUb9thuXnUknDdqjnB3p98ng4uwIsR6cjb9dwDRww5PxtN4v8fpvczX
+\restrict fUMTbcIGykWcEYIN1icnSkuJotLNW7tsTgI4btSHE7z9GVLq5tiUjFKnYIRz6g7
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -1494,6 +1494,11 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 143	owner-1	INVENTORY_REMOVE	stock_item	25	{"name":"Tahong Guisado"}	2026-10-21 17:31:03.322+08
 144	owner-1	PERSON_ADDED	people_account	1	{"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"passwordChanged":true}	2026-11-10 15:17:09.601+08
 145	owner-1	PERSON_UPDATED	people_account	1	{"before":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"MANAGER"},"passwordChanged":false}	2026-11-10 15:17:15.347+08
+146	owner-1	REQUEST_DECLINE	request	6	{"reference":"RF-20261019-B36388"}	2026-11-11 18:48:42.876+08
+147	owner-1	REQUEST_DECLINE	request	5	{"reference":"RF-20261018-ADE929"}	2026-11-11 18:48:43.034+08
+148	owner-1	REQUEST_DECLINE	request	3	{"reference":"RF-20261015-03F8D8"}	2026-11-11 18:48:43.04+08
+149	owner-1	REQUEST_DECLINE	request	2	{"reference":"RF-20261015-E1D0A8"}	2026-11-11 18:48:43.044+08
+150	owner-1	REQUEST_DECLINE	request	1	{"reference":"RF-20261015-FD2104"}	2026-11-11 18:48:43.048+08
 \.
 
 
@@ -1693,12 +1698,12 @@ COPY public.request_items (id, request_id, stock_item_id, kilos, unit_price, des
 --
 
 COPY public.requests (id, reference, service, requested_by, approved_by, status, notes, created_at, approved_at, received_by, received_at) FROM stdin;
-1	RF-20261015-FD2104	DINNER	kitchen-1	\N	DRAFT	\N	2026-10-16 02:49:48.33+08	\N	\N	\N
-2	RF-20261015-E1D0A8	DINNER	kitchen-1	\N	DRAFT	\N	2026-10-16 03:03:43.724+08	\N	\N	\N
-3	RF-20261015-03F8D8	DINNER	kitchen-1	\N	DRAFT	\N	2026-10-16 03:15:29.844+08	\N	\N	\N
 4	RF-20261016-C08997	LUNCH	kitchen-1	manager-1	PENDING_FULFILLMENT	\N	2026-10-16 23:45:35.615+08	2026-10-17 00:16:52.803+08	\N	\N
-5	RF-20261018-ADE929	LUNCH	kitchen-1	\N	DRAFT	\N	2026-10-18 09:27:34.99+08	\N	\N	\N
-6	RF-20261019-B36388	LUNCH	kitchen-1	\N	DRAFT	\N	2026-10-19 13:48:07.722+08	\N	\N	\N
+6	RF-20261019-B36388	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-19 13:48:07.722+08	\N	\N	\N
+5	RF-20261018-ADE929	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-18 09:27:34.99+08	\N	\N	\N
+3	RF-20261015-03F8D8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:15:29.844+08	\N	\N	\N
+2	RF-20261015-E1D0A8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:03:43.724+08	\N	\N	\N
+1	RF-20261015-FD2104	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 02:49:48.33+08	\N	\N	\N
 \.
 
 
@@ -1838,6 +1843,11 @@ menu-raw-correction-20261021-24	["owner-1","/api/inventory/manage",{"action":"re
 menu-raw-correction-20261021-25	["owner-1","/api/inventory/manage",{"action":"remove","id":25}]	200	{"item":{"id":25,"name":"Tahong Guisado","category":"raw food","unit":"kg","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"recentPrice":0,"visible":1,"removed":1,"sortOrder":24}}
 70f9bf3f-cdb3-40bb-9546-23e4aff4813e	d199e378d226cf21fa2a9f65e7927f16940e46043eaabb256140919a79baf167	201	{"person":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"}}
 4b3fadde-5f6d-4809-9465-13117f004f17	b13faf61186a6bf5ed21776c696ef452c4aac27e1efc958f9ef6917b45668236	200	{"person":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"MANAGER"}}
+f2350214-d404-407d-9163-88988aea9328	["owner-1","/api/requests/6/decline",{}]	200	{"request":{"id":6,"reference":"RF-20261019-B36388","service":"LUNCH","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-19T05:48:07.722Z","approved_at":null,"received_by":null,"received_at":null}}
+b971a34e-5321-47fa-8978-ea33d8cef1cd	["owner-1","/api/requests/5/decline",{}]	200	{"request":{"id":5,"reference":"RF-20261018-ADE929","service":"LUNCH","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-18T01:27:34.990Z","approved_at":null,"received_by":null,"received_at":null}}
+e5a69be9-f52b-40db-9570-b96f7ec0c1f2	["owner-1","/api/requests/3/decline",{}]	200	{"request":{"id":3,"reference":"RF-20261015-03F8D8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:15:29.844Z","approved_at":null,"received_by":null,"received_at":null}}
+a7c52e15-9d42-401e-8bfa-10d096b327e3	["owner-1","/api/requests/2/decline",{}]	200	{"request":{"id":2,"reference":"RF-20261015-E1D0A8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:03:43.724Z","approved_at":null,"received_by":null,"received_at":null}}
+507a95b1-ae5c-46e8-bc15-f16adc604856	["owner-1","/api/requests/1/decline",{}]	200	{"request":{"id":1,"reference":"RF-20261015-FD2104","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T18:49:48.330Z","approved_at":null,"received_by":null,"received_at":null}}
 \.
 
 
@@ -1950,7 +1960,7 @@ SELECT pg_catalog.setval('public.alerts_id_seq', 5, true);
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 145, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 150, true);
 
 
 --
@@ -2891,5 +2901,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 2ferbsh0eUb9thuXnUknDdqjnB3p98ng4uwIsR6cjb9dwDRww5PxtN4v8fpvczX
+\unrestrict fUMTbcIGykWcEYIN1icnSkuJotLNW7tsTgI4btSHE7z9GVLq5tiUjFKnYIRz6g7
 

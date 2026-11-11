@@ -337,13 +337,18 @@ h3 {
 }
 .workspace-heading {
   margin:24px 0 20px;
+  min-height:48px;
   flex-wrap:wrap
 }
 .workspace-heading>div:last-child {
   display:flex;
+  align-items:center;
+  justify-content:flex-end;
   flex-wrap:wrap;
   gap:8px
 }
+.workspace-heading>div:first-child { min-width:0 }
+.workspace-heading>div:last-child:not(:has(button:not([hidden]):not(.hidden))) { display:none }
 .section-heading {
   margin-bottom:20px;
   flex-wrap:wrap
@@ -351,6 +356,8 @@ h3 {
 .section-heading p {
   margin-bottom:0
 }
+.section-heading>div { min-width:0; max-width:100% }
+.section-heading>button { flex-shrink:0 }
 .view {
   display:none
 }
@@ -416,8 +423,10 @@ details label {
 .form-grid {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:end;
   gap:16px
 }
+.form-grid>label { min-width:0 }
 .stock-hint {
   font-size:.85rem;
   color:var(--text-muted);
@@ -833,9 +842,10 @@ dialog p {
     grid-template-columns:1fr 1fr
   }
   .delivery-row {
-    grid-template-columns:minmax(0,1fr) 100px;
+    grid-template-columns:repeat(2,minmax(0,1fr));
     gap:10px
   }
+  .delivery-row>label:first-child { grid-column:1 / -1 }
   .remove-delivery-item {
     grid-column:1 / -1;
     justify-self:end
@@ -851,16 +861,19 @@ dialog p {
     padding:14px
   }
   .section-heading {
-    align-items:start;
-    flex-direction:column
+    align-items:center;
+    flex-direction:row
   }
   .card {
     padding:18px
   }
   .workspace-heading {
     margin:24px 0 16px;
-    gap:12px
+    gap:12px;
+    min-height:90px;
+    align-content:flex-start
   }
+  .workspace-heading>div:first-child { min-height:30px }
   .workspace-heading>div:last-child {
     width:100%
   }
@@ -981,6 +994,9 @@ dialog p {
   align-items:center;
   gap:8px;
 }
+.eod-title h3 { min-width:0 }
+.eod-title .eod-info { flex-shrink:0 }
+#dish-status-help { left:auto; right:0 }
 .eod-title h3 { margin:0 }
 .eod-info {
   position:relative;
@@ -1072,7 +1088,7 @@ dialog p {
   .approval-status { grid-column:1 / 3; justify-self:start }
   .approval-detail { padding:12px }
 }
-.stock-overview-toolbar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px }
+.stock-overview-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px }
 .stock-overview td { font-variant-numeric:tabular-nums }
 @media print {
   .stock-overview-toolbar { display:none!important }
@@ -1249,7 +1265,6 @@ dialog p {
 @media(max-width:480px) {
   #person-form>.form-actions #person-delete { flex:0 0 auto }
 }
-.app-shell:has([data-panel="people"].active) .workspace-heading { margin:16px 0 12px }
 .app-shell:has([data-panel="people"].active) { padding-bottom:18px }
 .app-shell:has([data-panel="people"].active) .workspace-heading>div:first-child { display:flex; align-items:baseline; flex-wrap:wrap; gap:12px }
 #people-message { margin:0; font-size:.78rem; color:var(--text-muted); font-weight:400 }
@@ -1291,7 +1306,7 @@ dialog p {
 
 .override-picker > h2 { margin-bottom:20px }
 
-.takeout-toolbar { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px }
+.takeout-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px }
 #takeout-editor { max-width:1000px; max-height:calc(100dvh - 32px); overflow-y:auto }
 #takeout-management-list { margin:16px 0 24px; max-height:40dvh; overflow:auto }
 .takeout-availability td { font-variant-numeric:tabular-nums }
@@ -1310,4 +1325,8 @@ dialog p {
 .approval-dialog-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:20px }
 .approval-dialog-heading h2 { margin:0; font-size:1.2rem; overflow-wrap:anywhere }
 #approval-detail-content .approval-detail { margin:0; padding:0; border:0; background:transparent }
+.replenishment-basis { padding:16px; margin-bottom:16px; background:var(--bg); border:1px solid var(--border); border-radius:var(--control-radius) }
+.replenishment-basis dl { display:grid; grid-template-columns:1fr auto; gap:6px 16px; margin:12px 0 }
+.replenishment-basis dd { margin:0; font-variant-numeric:tabular-nums; text-align:right }
+#invoice-dialog { width:min(640px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); overflow:auto }
 @media (max-width:650px) { #approval-detail-dialog { padding:16px } }

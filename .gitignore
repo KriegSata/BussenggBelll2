@@ -3,6 +3,7 @@ dist/
 data/*.db
 data/*.db-*
 data/backups/
+data/invoices/
 coverage/
 .env
 .snapshot-local.json
