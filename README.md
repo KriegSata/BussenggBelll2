@@ -19,9 +19,10 @@ Kitchen station and remembers the selected station, task, and service on this
 device. The application stores its data in PostgreSQL. `DATABASE_URL` is required; use
 `PGSSL=disable` for a local non-TLS PostgreSQL instance.
 
-`npm run dev` seeds a repeatable payment-dashboard demo with pending invoices, supplier
-payment details, and completed payment history. The demo can also be enabled with
-`TONG_DEMO=1` when starting the server directly; set `TONG_DEMO=0` to disable it.
+Set `TONG_DEMO=1` in the local environment to seed a repeatable payment-dashboard demo
+with pending invoices, supplier payment details, and completed payment history. The
+seed is safe to run more than once. Set `TONG_DEMO=0` to disable it.
+
 ## Shared development snapshot
 
 `main` is the authoritative development dataset. The designated source is Kael's current PC, operated by GitHub user `@KriegSata`. There is one tracked snapshot: `snapshots/latest.sql`. Read [AGENTS.md](AGENTS.md) before changing this workflow.

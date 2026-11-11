@@ -1,7 +1,6 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
 const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
