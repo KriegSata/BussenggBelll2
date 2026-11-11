@@ -101,6 +101,13 @@ CREATE TABLE IF NOT EXISTS inventory_preferences (stock_item_id INTEGER PRIMARY 
 CREATE TABLE IF NOT EXISTS requests (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, service TEXT NOT NULL, requested_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), status TEXT NOT NULL DEFAULT 'DRAFT', notes TEXT, created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, received_by TEXT REFERENCES users(id), received_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS request_items (id SERIAL PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), kilos DOUBLE PRECISION NOT NULL CHECK (kilos > 0), unit_price NUMERIC(16,2) CHECK (unit_price >= 0), description TEXT NOT NULL DEFAULT '', unit TEXT);
 CREATE TABLE IF NOT EXISTS purchase_requests (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, request_id INTEGER REFERENCES requests(id), supplier_id INTEGER REFERENCES suppliers(id), status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL', total_estimate DOUBLE PRECISION NOT NULL DEFAULT 0, prepared_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, due_date DATE, invoice_description TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS payment_invoice_reads (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purchase_request_id INTEGER NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,
+  is_read BOOLEAN NOT NULL DEFAULT TRUE,
+  read_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, purchase_request_id)
+);
 CREATE TABLE IF NOT EXISTS purchase_items (id SERIAL PRIMARY KEY, purchase_request_id INTEGER NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), kilos DOUBLE PRECISION NOT NULL CHECK (kilos > 0), estimated_price DOUBLE PRECISION NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS payments (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, purchase_request_id INTEGER NOT NULL REFERENCES purchase_requests(id), amount DOUBLE PRECISION NOT NULL CHECK (amount >= 0), method TEXT NOT NULL CHECK (method IN ('CASH','BANK','GCASH')), status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL', prepared_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), released_by TEXT REFERENCES users(id), proof_photo TEXT, created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, released_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS deliveries (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, purchase_request_id INTEGER REFERENCES purchase_requests(id), supplier_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'EXPECTED', eta TEXT, receipt_photo TEXT, notes TEXT, received_by TEXT REFERENCES users(id), quality_confirmed_by TEXT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL, received_at TIMESTAMPTZ);
@@ -194,27 +201,27 @@ async function initialize() {
 }
 
 async function installPaymentDemo() {
-  for (const item of [[6,"Chicken","raw food",0,0,0,0,260],[7,"Beef","raw food",0,0,0,0,520],[8,"Eggs","raw food",0,0,0,0,180],[9,"Tuna","raw food",0,0,0,0,420],[11,"Crab","raw food",0,0,0,0,680],[12,"Squid","raw food",0,0,0,0,330]]) await db.prepare("INSERT INTO stock_items (id,name,category,on_hand,reserved,freezer,reorder_point,usual_price) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING").run(...item);
-  await db.exec("UPDATE stock_items SET unit='crate' WHERE id IN (6,8)");
+  for (const item of [["Chicken","raw food",260],["Beef","raw food",520],["Eggs","raw food",180],["Tuna","raw food",420],["Crab","raw food",680],["Squid","raw food",330]]) await db.prepare("INSERT INTO stock_items (name,category,usual_price) VALUES (?,?,?) ON CONFLICT (name) DO NOTHING").run(...item);
+  await db.exec("UPDATE stock_items SET unit='crate' WHERE name IN ('Chicken','Eggs')");
   const suppliers = [
-    [1, 'Seafood (Isda)', 'BDO Unibank', 'Pasil Seafood Market', '0012-3456-7890', 'Transfer with invoice reference.'],
-    [2, 'Vegetables', 'BPI', 'Carbon Vegetable Market', '4432-1100-9988', 'Transfer with invoice reference.'],
-    [3, 'Grocery', 'Metrobank', 'Main Grocery Supplier', '6789-0123-4567', 'Transfer with invoice reference.'],
-    [4, 'Poultry (Chicken)', 'GCash', 'Back-up Supplier', '0917-888-9900', 'Send payment with invoice reference.']
+    [1, 'Pasil Seafood Market', 'Seafood (Isda)', 'BDO Unibank', 'Pasil Seafood Market', '0012-3456-7890', 'Transfer with invoice reference.'],
+    [2, 'Carbon Vegetable Market', 'Vegetables', 'BPI', 'Carbon Vegetable Market', '4432-1100-9988', 'Transfer with invoice reference.'],
+    [3, 'Main Grocery Supplier', 'Grocery', 'Metrobank', 'Main Grocery Supplier', '6789-0123-4567', 'Transfer with invoice reference.'],
+    [4, 'Back-up Supplier', 'Poultry (Chicken)', 'GCash', 'Back-up Supplier', '0917-888-9900', 'Send payment with invoice reference.']
   ];
-  for (const [id, category, bank, account, number, instructions] of suppliers) await db.prepare('UPDATE suppliers SET category=?, bank_name=?, account_name=?, account_number=?, payment_instructions=? WHERE id=?').run(category,bank,account,number,instructions,id);
+  for (const [id, name, category, bank, account, number, instructions] of suppliers) await db.prepare('UPDATE suppliers SET name=?, category=?, bank_name=?, account_name=?, account_number=?, payment_instructions=? WHERE id=?').run(name,category,bank,account,number,instructions,id);
   const invoices = [
-    ['INV-1001',1,14500,9,25,580,'Fresh tuna and milkfish weekly supply',0,0], ['INV-1002',1,8200,11,10,820,'Crabs and shrimp wholesale batch',1,1],
-    ['INV-1003',4,22000,6,25,880,'Dressed chicken crate order',0,-1], ['INV-1004',2,3500,3,25,140,'Assorted vegetables and spices bulk',2,3],
-    ['INV-1005',4,11400,8,20,570,'Egg crates and duck order',0,4], ['INV-1006',1,9800,12,20,490,'Squid and shellfish weekly supply',1,5],
-    ['INV-1007',3,31000,7,50,620,'Prime beef brisket and pork belly',2,2]
+    ['INV-1001',1,14500,'Tuna',25,580,'Fresh tuna and milkfish weekly supply',0,0], ['INV-1002',1,8200,'Crab',10,820,'Crabs and shrimp wholesale batch',1,1],
+    ['INV-1003',4,22000,'Chicken',25,880,'Dressed chicken crate order',0,-1], ['INV-1004',2,3500,'Vegetables',25,140,'Assorted vegetables and spices bulk',2,3],
+    ['INV-1005',4,11400,'Eggs',20,570,'Egg crates and duck order',0,4], ['INV-1006',1,9800,'Squid',20,490,'Squid and shellfish weekly supply',1,5],
+    ['INV-1007',3,31000,'Beef',50,620,'Prime beef brisket and pork belly',2,2]
   ];
-  for (const [ref, supplierId, total, stockId, quantity, price, description, daysAgo, daysDue] of invoices) {
+  for (const [ref, supplierId, total, stockName, quantity, price, description, daysAgo, daysDue] of invoices) {
     const created = new Date(Date.now() - daysAgo * 86400000).toISOString();
     const due = new Date(Date.now() + daysDue * 86400000).toISOString().slice(0,10);
     const purchase = await db.prepare(`INSERT INTO purchase_requests (reference,supplier_id,status,total_estimate,prepared_by,approved_by,created_at,approved_at,due_date,invoice_description)
       VALUES (?,?,'APPROVED',?,'accountant-1','manager-1',?,?,?,?) ON CONFLICT (reference) DO UPDATE SET due_date=EXCLUDED.due_date, invoice_description=EXCLUDED.invoice_description RETURNING id`).run(ref,supplierId,total,created,created,due,description);
-    const item = await db.prepare('SELECT id FROM stock_items WHERE id=?').get(stockId);
+    const item = await db.prepare('SELECT id FROM stock_items WHERE name=?').get(stockName);
     if (item) await db.prepare('INSERT INTO purchase_items (purchase_request_id,stock_item_id,kilos,estimated_price) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM purchase_items WHERE purchase_request_id=?)').run(purchase.lastInsertRowid,item.id,quantity,price,purchase.lastInsertRowid);
   }
   for (const [ref, supplierId, amount, method, date] of [['INV-0998',1,18500,'GCASH',-2],['INV-0997',4,45000,'BANK',-6]]) {

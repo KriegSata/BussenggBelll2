@@ -1,32 +1,32 @@
 :root {
-  --bg:#f3f6f5;
+  --bg:#e4edf9;
   --surface:#ffffff;
-  --border:#d2dfdc;
-  --border-strong:#a9c2bd;
-  --track:#e6efec;
-  --selected:#e6f3f0;
-  --text:#152f35;
-  --text-muted:#4e656a;
-  --accent:#0f766e;
+  --border:#c1d2ea;
+  --border-strong:#a3bbdc;
+  --track:#d6e3f4;
+  --selected:#cfe0f7;
+  --text:#0a2152;
+  --text-muted:#3f5578;
+  --accent:#d9480f;
   --on-accent:#ffffff;
-  --positive:#0f766e;
-  --negative:#a51e17;
-  --alert-bg:#fff7e6;
-  --alert-border:#ead6a2;
-  --alert-text:#5b4212;
+  --positive:#0f5fb0;
+  --negative:#b8400a;
+  --alert-bg:#fff3e8;
+  --alert-border:#f0b98a;
+  --alert-text:#7a3306;
   color-scheme:light;
-  --accent-hover:#09534e;
+  --accent-hover:#b8400a;
   --danger:#a51e17;
   --danger-bg:#fff0ed;
   --focus:var(--positive);
-  --ink:#152f35;
-  --muted:#4e656a;
-  --line:#d2dfdc;
-  --wash:#f3f6f5;
-  --teal:#0f766e;
-  --teal-dark:#09534e;
-  --red:#a51e17;
-  --soft:#edf4f1;
+  --ink:var(--text);
+  --muted:var(--text-muted);
+  --line:var(--border);
+  --wash:var(--bg);
+  --teal:var(--positive);
+  --teal-dark:var(--positive);
+  --red:var(--negative);
+  --soft:var(--selected);
   --radius:14px;
   --control-radius:10px;
   --shadow:none;
@@ -1278,6 +1278,9 @@ dialog p {
 .payment-dashboard .section-heading>div:last-child { display:flex; gap:8px; flex-wrap:wrap }
 .payment-dashboard table { width:100%; border-collapse:collapse }
 .payment-dashboard th,.payment-dashboard td { padding:10px; border-bottom:1px solid var(--line); text-align:left }
+.payment-dashboard tr.row-unread { background-color:#eff6ff }
+.payment-dashboard tr.row-unread:hover { background-color:#dbeafe }
+.payment-dashboard tr.row-unread > td:first-child { border-left:4px solid #1d4ed8; padding-left:6px }
 .payment-dashboard input[type=checkbox] { width:18px; height:18px }
 .payment-dialog { width:min(560px,calc(100vw - 28px)); max-height:85vh; overflow:auto; border:1px solid var(--line); border-radius:16px; padding:24px; color:var(--ink); box-shadow:0 20px 70px #102a2860 }
 .payment-dialog::backdrop { background:#112e2a80 }

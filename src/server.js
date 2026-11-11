@@ -719,6 +719,7 @@ async function route(req, res) {
           ${supplierPaymentDetails ? 's.bank_name, s.account_name, s.account_number, s.payment_instructions' : 'NULL AS bank_name, NULL AS account_name, NULL AS account_number, NULL AS payment_instructions'},
           u.name AS prepared_by_name, a.name AS approved_by_name,
           ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
+          COALESCE((SELECT payment_read.is_read FROM payment_invoice_reads payment_read WHERE payment_read.user_id = ? AND payment_read.purchase_request_id = p.id), FALSE) AS is_read,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id AND status = 'RELEASED'), 0))::numeric, 2) AS released_total,
           COALESCE((SELECT json_agg(json_build_object('name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
@@ -729,7 +730,21 @@ async function route(req, res) {
         LEFT JOIN suppliers s ON s.id = p.supplier_id
         ${approvedOnly ? "WHERE p.status = 'APPROVED'" : ''}
         ORDER BY p.id DESC ${approvedOnly ? '' : 'LIMIT 100'}
-      `).all(PAYMENT_ALLOWANCE_RATE) });
+      `).all(PAYMENT_ALLOWANCE_RATE, user.id) });
+    }
+    const paymentReadAction = pathname.match(/^\/api\/purchases\/(\d+)\/read$/);
+    if (req.method === "POST" && paymentReadAction) {
+      const user = await requireUser(req, res, ["ACCOUNTANT"]);
+      if (!user) return;
+      const purchaseId = Number(paymentReadAction[1]);
+      const purchase = await db.prepare("SELECT id, status FROM purchase_requests WHERE id = ?").get(purchaseId);
+      if (!purchase) return await json(res, 404, { error: "Invoice not found." });
+      if (purchase.status !== "APPROVED") return await json(res, 409, { error: "Only approved invoices can be marked read." });
+      const readAt = now();
+      await db.prepare(`INSERT INTO payment_invoice_reads (user_id, purchase_request_id, is_read, read_at)
+        VALUES (?, ?, TRUE, ?) ON CONFLICT (user_id, purchase_request_id)
+        DO UPDATE SET is_read = TRUE, read_at = EXCLUDED.read_at`).run(user.id, purchaseId, readAt);
+      return await json(res, 200, { ok: true, purchaseRequestId: purchaseId, is_read: true, read_at: readAt });
     }
     if (req.method === "GET" && pathname === "/api/payments") {
       const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);

@@ -710,7 +710,8 @@ function renderPaymentDashboard() {
   $('#payment-pending-list').innerHTML = shown.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? 'Select' : ''}</th><th>Purchase</th><th>Supplier</th><th>Due date</th><th>Remaining</th><th>Details</th></tr></thead><tbody>${shown.map(p => {
     const remaining = amountDue(p);
     const due = p.due_date ? dateKey(p) : 'Not set';
-    return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}<br><small>${escapeHTML(p.supplier_category || '')}</small></td><td>${due}</td><td>₱${remaining.toFixed(2)}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button></td></tr>`;
+    const unread = canPay && !p.is_read;
+    return `<tr data-payment-row="${p.id}" class="${unread ? 'row-unread' : ''}"><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${due}</td><td>₱${remaining.toFixed(2)}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button></td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No approved purchases have an unpaid balance.</p>';
   $('#payment-view-all').hidden = pending.length <= 5;
   $('#payment-batch-button').hidden = !canPay;
@@ -735,7 +736,7 @@ function renderPaymentDashboard() {
   });
   $('#payment-table').innerHTML = visible.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? '<input type="checkbox" id="payment-select-visible" aria-label="Select visible payments">' : ''}</th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>${visible.map(p => {
     const due = dateKey(p), status = due && due < today ? 'Overdue' : due && due <= soonEnd ? 'Due soon' : 'Pending';
-    return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}<br><small>${escapeHTML(p.supplier_category || '')}</small></td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="primary" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
+    return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}</td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="primary" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
   }).join('')}</tbody></table></div>` : '<p class="muted">No pending invoices match these filters.</p>';
   $('#payment-table-summary').textContent = `${visible.length} of ${pending.length} pending invoices · Total payable listed: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
   const selectVisible = $('#payment-select-visible');
@@ -756,8 +757,20 @@ function renderPaymentDashboard() {
     input.checked ? selectedPaymentPurchases.add(purchase.id) : selectedPaymentPurchases.delete(purchase.id);
     renderPaymentDashboard();
   }));
-  $$('[data-pay-detail]').forEach(button => button.addEventListener('click', () => {
+  $$('[data-pay-detail]').forEach(button => button.addEventListener('click', async () => {
     const p = approvedPaymentPurchases.find(entry => entry.id === Number(button.dataset.payDetail));
+    const row = button.closest('tr');
+    if (canPay && row?.hasAttribute('data-payment-row') && !p.is_read) {
+      row.classList.remove('row-unread');
+      button.disabled = true;
+      try {
+        await postAction(`/api/purchases/${p.id}/read`, id());
+        p.is_read = true;
+      } catch (error) {
+        row.classList.add('row-unread');
+        feedback(`Could not save invoice read status. ${error.message}`, true);
+      } finally { button.disabled = false; }
+    }
     const items = Array.isArray(p.items) ? p.items : [];
     $('#payment-detail-content').innerHTML = `<h2>${escapeHTML(p.reference)} · ${escapeHTML(p.supplier_name || 'Supplier not set')}</h2><p>${escapeHTML(p.invoice_description || '')}</p><p>Due date: ${p.due_date ? escapeHTML(p.due_date) : 'Not set'}</p><p>Total: ₱${Number(p.total_estimate || 0).toFixed(2)} · Remaining: ₱${amountDue(p).toFixed(2)}</p><h3>Line items</h3>${items.length ? `<ul>${items.map(item => `<li>${escapeHTML(item.name)} · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')} × ₱${Number(item.unitPrice || 0).toFixed(2)} = ₱${Number(item.lineTotal || 0).toFixed(2)}</li>`).join('')}</ul>` : '<p class="muted">No line item details.</p>'}<h3>Payment instructions</h3><p>${escapeHTML(p.bank_name || 'Bank or wallet not specified')} · ${escapeHTML(p.account_name || p.supplier_name || '')} · ${escapeHTML(p.account_number || '')}</p><p>${escapeHTML(p.payment_instructions || 'Contact supplier for payment instructions.')}</p>`;
     $('#payment-detail-dialog').showModal();
