@@ -124,6 +124,23 @@ test('urgent rows INV-1001 and INV-1007 do not get the blue unread highlight', a
   assert.match(ui.node('#payment-pending-list').innerHTML, /class="row-unread"/);
 });
 
+test('Top urgent payment due dates show the right urgency class and badge', async () => {
+  const ui = harness();
+  await ui.context.loadPayments();
+  const overdue = vm.runInContext("paymentDueUrgency('2026-11-10', '2026-11-11')", ui.context);
+  assert.equal(overdue.className, 'payment-due-overdue');
+  assert.equal(overdue.label, 'Overdue by 1 day');
+  const today = vm.runInContext("paymentDueUrgency('2026-11-11', '2026-11-11')", ui.context);
+  assert.equal(today.label, 'Due today');
+  const tomorrow = vm.runInContext("paymentDueUrgency('2026-11-12', '2026-11-11')", ui.context);
+  assert.equal(tomorrow.label, 'Due tomorrow');
+  const warning = vm.runInContext("paymentDueUrgency('2026-11-16', '2026-11-11')", ui.context);
+  assert.equal(warning.className, 'payment-due-warning');
+  assert.equal(warning.label, '5 days left');
+  const normal = vm.runInContext("paymentDueUrgency('2026-11-17', '2026-11-11')", ui.context);
+  assert.equal(normal.label, '');
+});
+
 test('mixed supplier selection renders separate groups and pays only the clicked supplier group', async () => {
   const ui = harness();
   await ui.context.loadPayments();

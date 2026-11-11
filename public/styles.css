@@ -1283,6 +1283,14 @@ dialog p {
 .payment-dashboard tr.row-unread:hover { background-color:#dbeafe }
 .payment-dashboard tr.row-unread > td:first-child { border-left:4px solid #1d4ed8; padding-left:6px }
 .payment-dashboard input[type=checkbox] { width:18px; height:18px }
+.payment-due-date { font-variant-numeric:tabular-nums; white-space:nowrap }
+.payment-due-overdue { color:#991b1b; font-weight:750 }
+.payment-due-urgent { color:#c2410c; font-weight:700 }
+.payment-due-warning { color:#a16207; font-weight:650 }
+.payment-due-badge { display:inline-block; margin-left:6px; padding:2px 7px; border-radius:999px; font-size:.68rem; font-weight:700; line-height:1.4; white-space:nowrap; vertical-align:middle }
+.payment-due-badge-overdue { color:#fff; background:#991b1b }
+.payment-due-badge-urgent { color:#fff; background:#ea580c }
+.payment-due-badge-warning { color:#713f12; background:#fef3c7 }
 .payment-dialog { width:min(1040px,calc(100vw - 28px)); max-height:88vh; overflow:auto; border:1px solid var(--line); border-radius:16px; padding:24px; color:var(--ink); box-shadow:0 20px 70px #102a2860 }
 .payment-dialog::backdrop { background:#112e2a80 }
 .payment-confirm-actions { display:flex; justify-content:flex-end }
