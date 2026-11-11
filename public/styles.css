@@ -315,12 +315,6 @@ h3 {
     display:none!important
   }
 }
-.owner-nav [data-task="overview"] {
-  order:-2
-}
-.owner-nav [data-task="approvals"] {
-  order:-1
-}
 #approval-shortcut .section-heading {
   margin-bottom:0
 }
@@ -329,9 +323,6 @@ h3 {
 }
 .approval-shortcut-actions { display:flex; align-items:center; gap:10px }
 .approval-count { display:inline-grid; place-items:center; min-width:32px; min-height:32px; padding:4px 10px; border-radius:999px; background:var(--selected); color:var(--text); font-size:.85rem; font-weight:750; font-variant-numeric:tabular-nums }
-.owner-nav [data-task="override"] {
-  order:10
-}
 .override-picker {
   max-width:100%
 }

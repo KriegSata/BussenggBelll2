@@ -1445,6 +1445,18 @@ function useStation(user, initial = false) {
   $('#inventory-management-status').textContent = '';
   lockInventoryManager();
   document.querySelector('.tabs').classList.toggle('owner-nav', ['OWNER', 'MANAGER'].includes(user.role));
+  const navigation = document.querySelector('.tabs');
+  const navigationButtons = $$('nav.tabs > [data-task]');
+  navigationButtons.forEach((button, index) => { button.dataset.navPosition ??= String(index); });
+  const navigationOrder = button => {
+    if (['OWNER', 'MANAGER'].includes(user.role)) {
+      if (button.dataset.task === 'overview') return -2;
+      if (button.dataset.task === 'approvals') return -1;
+      if (button.dataset.task === 'override') return navigationButtons.length;
+    }
+    return Number(button.dataset.navPosition);
+  };
+  navigationButtons.sort((a, b) => navigationOrder(a) - navigationOrder(b)).forEach(button => navigation.append(button));
   $$('nav.tabs > [data-task]').forEach((button) => {
     button.hidden = button.dataset.task === 'override' ? !hasOversightTab : hasOversightTab && oversightTasks.includes(button.dataset.task) ? true : !allowed.includes(button.dataset.task);
   });
