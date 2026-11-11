@@ -708,11 +708,12 @@ function paymentDueUrgency(dueDate, today) {
     return { className: 'payment-due-overdue', badgeClass: 'payment-due-badge-overdue', label: `Overdue by ${overdueDays} day${overdueDays === 1 ? '' : 's'}` };
   }
   if (daysLeft <= 2) {
-    const label = daysLeft === 0 ? 'Due today' : daysLeft === 1 ? 'Due tomorrow' : '2 days left';
+    if (daysLeft === 0) return { className: 'payment-due-overdue', badgeClass: 'payment-due-badge-overdue', label: 'Due today' };
+    const label = daysLeft === 1 ? 'Due tomorrow' : '2 days left';
     return { className: 'payment-due-urgent', badgeClass: 'payment-due-badge-urgent', label };
   }
-  if (daysLeft <= 5) return { className: 'payment-due-warning', badgeClass: 'payment-due-badge-warning', label: `${daysLeft} days left` };
-  return { className: '', badgeClass: '', label: '' };
+  if (daysLeft <= 4) return { className: 'payment-due-warning', badgeClass: 'payment-due-badge-warning', label: `${daysLeft} days left` };
+  return { className: 'payment-due-normal', badgeClass: 'payment-due-badge-normal', label: `${daysLeft} days left` };
 }
 function paymentReviewLines(purchase) {
   return Array.isArray(purchase.items) && purchase.items.length ? purchase.items : [{ id: null, name: purchase.invoice_description || 'Invoice total', quantity: 1, unit: 'invoice', unitPrice: Number(purchase.total_estimate || 0), actualPaidPrice: Number(purchase.effective_total_estimate ?? purchase.total_estimate ?? 0) }];
