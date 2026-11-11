@@ -706,6 +706,84 @@ async function loadApprovals() {
 let approvedPaymentPurchases = [];
 let paymentPage = 1;
 let paymentLoad = 0;
+let paymentShowAll = false;
+let selectedPaymentPurchases = new Set();
+let paymentSortField = 'due_date';
+let paymentSortAscending = true;
+function renderPaymentDashboard() {
+  const canPay = state.user?.role === 'ACCOUNTANT';
+  const dateKey = p => p.due_date ? String(p.due_date).slice(0, 10) : '9999-12-31';
+  const amountDue = p => Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0));
+  const pending = approvedPaymentPurchases.filter(p => amountDue(p) > 0.005);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
+  const tomorrow3 = new Date(`${today}T00:00:00+08:00`); tomorrow3.setDate(tomorrow3.getDate() + 3);
+  const soonEnd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(tomorrow3);
+  const priority = [...pending].sort((a,b) => dateKey(a).localeCompare(dateKey(b)) || amountDue(b)-amountDue(a));
+  const shown = paymentShowAll ? priority : priority.slice(0, 5);
+  $('#payment-pending-list').innerHTML = shown.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? 'Select' : ''}</th><th>Purchase</th><th>Supplier</th><th>Due date</th><th>Remaining</th><th>Details</th></tr></thead><tbody>${shown.map(p => {
+    const remaining = amountDue(p);
+    const due = p.due_date ? dateKey(p) : 'Not set';
+    return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}<br><small>${escapeHTML(p.supplier_category || '')}</small></td><td>${due}</td><td>₱${remaining.toFixed(2)}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button></td></tr>`;
+  }).join('')}</tbody></table></div>` : '<p class="muted">No approved purchases have an unpaid balance.</p>';
+  $('#payment-view-all').hidden = pending.length <= 5;
+  $('#payment-batch-button').hidden = !canPay;
+  $('#payment-view-all').textContent = paymentShowAll ? 'Show top 5' : `View all (${pending.length})`;
+  const supplierSelect = $('#payment-supplier-filter');
+  if (supplierSelect) {
+    const selectedSupplier = supplierSelect.value;
+    const suppliers = [...new Map(pending.map(p => [p.supplier_id, p.supplier_name]).filter(([id,name]) => id && name)).entries()].sort((a,b) => a[1].localeCompare(b[1]));
+    supplierSelect.innerHTML = '<option value="">All suppliers</option>' + suppliers.map(([id,name]) => `<option value="${id}">${escapeHTML(name)}</option>`).join('');
+    supplierSelect.value = selectedSupplier;
+  }
+  const query = ($('#payment-search')?.value || '').trim().toLowerCase();
+  const supplierFilter = $('#payment-supplier-filter')?.value || '';
+  const statusFilter = $('#payment-status-filter')?.value || 'PENDING';
+  const visible = pending.filter(p => {
+    const due = p.due_date ? dateKey(p) : '';
+    const invoiceStatus = due && due < today ? 'OVERDUE' : due && due <= soonEnd ? 'DUE_SOON' : 'PENDING';
+    return (!supplierFilter || String(p.supplier_id) === supplierFilter) && (!query || `${p.reference} ${p.supplier_name || ''}`.toLowerCase().includes(query)) && (statusFilter === 'ALL' || statusFilter === invoiceStatus);
+  }).sort((a,b) => {
+    const cmp = paymentSortField === 'amount' ? amountDue(a)-amountDue(b) : dateKey(a).localeCompare(dateKey(b));
+    return (paymentSortAscending ? cmp : -cmp) || a.id-b.id;
+  });
+  $('#payment-table').innerHTML = visible.length ? `<div class="table-card"><table><thead><tr><th>${canPay ? '<input type="checkbox" id="payment-select-visible" aria-label="Select visible payments">' : ''}</th><th>Invoice #</th><th>Supplier & category</th><th>Due date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>${visible.map(p => {
+    const due = dateKey(p), status = due && due < today ? 'Overdue' : due && due <= soonEnd ? 'Due soon' : 'Pending';
+    return `<tr><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td>${escapeHTML(p.reference)}</td><td>${escapeHTML(p.supplier_name || 'Unspecified')}<br><small>${escapeHTML(p.supplier_category || '')}</small></td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>${status}</td><td><button type="button" class="secondary" data-pay-detail="${p.id}">View</button>${canPay ? ` <button type="button" class="primary" data-pay-now="${p.id}">Pay now</button>` : ''}</td></tr>`;
+  }).join('')}</tbody></table></div>` : '<p class="muted">No pending invoices match these filters.</p>';
+  $('#payment-table-summary').textContent = `${visible.length} of ${pending.length} pending invoices · Total payable listed: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  const selectVisible = $('#payment-select-visible');
+  if (selectVisible) selectVisible.addEventListener('change', () => {
+    if (selectVisible.checked) {
+      const supplierIds = new Set(visible.map(p => p.supplier_id));
+      const alreadySelected = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
+      if (supplierIds.size > 1 || (alreadySelected.length && supplierIds.size && alreadySelected[0].supplier_id !== [...supplierIds][0])) { feedback('Select one supplier at a time.', true); selectVisible.checked = false; return; }
+      visible.forEach(p => selectedPaymentPurchases.add(p.id));
+    } else visible.forEach(p => selectedPaymentPurchases.delete(p.id));
+    renderPaymentDashboard();
+  });
+  $('#payment-batch-button').disabled = selectedPaymentPurchases.size === 0;
+  $$('[data-pay-select]').forEach(input => input.addEventListener('change', () => {
+    const purchase = approvedPaymentPurchases.find(p => p.id === Number(input.dataset.paySelect));
+    const selected = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
+    if (input.checked && selected.length && selected[0].supplier_id !== purchase.supplier_id) { input.checked = false; feedback('Pay one supplier at a time.', true); return; }
+    input.checked ? selectedPaymentPurchases.add(purchase.id) : selectedPaymentPurchases.delete(purchase.id);
+    renderPaymentDashboard();
+  }));
+  $$('[data-pay-detail]').forEach(button => button.addEventListener('click', () => {
+    const p = approvedPaymentPurchases.find(entry => entry.id === Number(button.dataset.payDetail));
+    const items = Array.isArray(p.items) ? p.items : [];
+    $('#payment-detail-content').innerHTML = `<h2>${escapeHTML(p.reference)} · ${escapeHTML(p.supplier_name || 'Supplier not set')}</h2><p>${escapeHTML(p.invoice_description || '')}</p><p>Due date: ${p.due_date ? escapeHTML(p.due_date) : 'Not set'}</p><p>Total: ₱${Number(p.total_estimate || 0).toFixed(2)} · Remaining: ₱${amountDue(p).toFixed(2)}</p><h3>Line items</h3>${items.length ? `<ul>${items.map(item => `<li>${escapeHTML(item.name)} · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')} × ₱${Number(item.unitPrice || 0).toFixed(2)} = ₱${Number(item.lineTotal || 0).toFixed(2)}</li>`).join('')}</ul>` : '<p class="muted">No line item details.</p>'}<h3>Payment instructions</h3><p>${escapeHTML(p.bank_name || 'Bank or wallet not specified')} · ${escapeHTML(p.account_name || p.supplier_name || '')} · ${escapeHTML(p.account_number || '')}</p><p>${escapeHTML(p.payment_instructions || 'Contact supplier for payment instructions.')}</p>`;
+    $('#payment-detail-dialog').showModal();
+  }));
+  $$('[data-pay-now]').forEach(button => button.addEventListener('click', () => {
+    const p = pending.find(entry => entry.id === Number(button.dataset.payNow));
+    const current = approvedPaymentPurchases.filter(entry => selectedPaymentPurchases.has(entry.id));
+    if (current.length && current[0].supplier_id !== p.supplier_id) { feedback('Pay one supplier at a time.', true); return; }
+    selectedPaymentPurchases.add(p.id);
+    renderPaymentDashboard();
+    $('#payment-batch-button').click();
+  }));
+}
 function lockPaymentForm() {
   const pending = store.get(key('pending', 'payment'));
   $$('input, select, button', $('#payment-form')).forEach(control => { control.disabled = state.busy || Boolean(pending && !pending.blocked); });
@@ -738,6 +816,7 @@ async function loadPayments(page = paymentPage) {
   const userId = state.user.id;
   const from = $('#payment-from').value, to = $('#payment-to').value;
   const amount = $('#payment-filter-amount').value, method = $('#payment-filter-method').value;
+  const supplier = $('#payment-filter-supplier').value.trim();
   if (from && to && from > to) { $('#payments').innerHTML = ''; $('#payments-previous').disabled = true; $('#payments-next').disabled = true; $('#payments-page').textContent = ''; $('#payment-filter-status').textContent = 'From must be on or before To.'; return; }
   $('#payments-previous').disabled = true;
   $('#payments-next').disabled = true;
@@ -748,6 +827,7 @@ async function loadPayments(page = paymentPage) {
   if (to) query.set('to', to);
   if (amount !== '') query.set('amount', amount);
   if (method) query.set('method', method);
+  if (supplier) query.set('supplier', supplier);
   const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=APPROVED')]);
   if (state.user.id !== userId || load !== paymentLoad) return;
   paymentPage = currentPage;
@@ -755,6 +835,7 @@ async function loadPayments(page = paymentPage) {
   $('#payments-previous').disabled = currentPage <= 1;
   $('#payments-next').disabled = currentPage >= totalPages;
   approvedPaymentPurchases = purchases.filter(purchase => purchase.status === 'APPROVED');
+  renderPaymentDashboard();
   const pendingPayment = store.get(key('pending', 'payment'));
   if (pendingPayment && !$('#payment-purchase').value && state.user.role === 'ACCOUNTANT') {
     $('#payment-purchase').value = approvedPaymentPurchases.find(purchase => purchase.id === pendingPayment.body.purchaseRequestId)?.reference || pendingPayment.purchaseReference || '';
@@ -771,15 +852,15 @@ async function loadPayments(page = paymentPage) {
   if (state.user.role === 'ACCOUNTANT') {
     $('#payment-form h3').textContent = `Record payment (5% allowance included)`;
   }
-  $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
+  $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Supplier</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
     const action = payment.status === 'PENDING_APPROVAL' && ['MANAGER', 'OWNER'].includes(state.user.role)
       ? `<button class="secondary" data-payment="${payment.id}" data-action="approve">Approve payment</button>`
       : payment.status === 'APPROVED' && state.user.role === 'ACCOUNTANT'
         ? `<button class="secondary" data-payment="${payment.id}" data-action="release">Release money</button>`
         : '';
     const remaining = Math.max(0, Number(payment.authorization_limit || 0) - Number(payment.payment_total || 0));
-    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
-  }).join('')}</tbody></table>` : `<p class="muted">${from || to || amount !== '' || method ? 'No payments match these filters.' : 'No payments recorded yet.'}</p>`;
+    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${escapeHTML(payment.supplier_name || '')}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
+  }).join('')}</tbody></table>` : `<p class="muted">${from || to || amount !== '' || method || supplier ? 'No payments match these filters.' : 'No payments recorded yet.'}</p>`;
   $$('[data-payment]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
     state.busy = true;
@@ -843,10 +924,41 @@ $('#payment-filter').addEventListener('submit', event => {
 });
 $('#clear-payment-filter').addEventListener('click', () => {
   $('#payment-filter').reset();
+  $('#payment-filter-supplier').value = '';
   loadPayments(1).catch(error => { $('#payments').innerHTML = ''; $('#payment-filter-status').textContent = error.message; });
 });
 $('#payments-previous').addEventListener('click', () => { if (!state.busy && paymentPage > 1) loadPayments(paymentPage - 1).catch(error => feedback(error.message, true)); });
 $('#payments-next').addEventListener('click', () => { if (!state.busy) loadPayments(paymentPage + 1).catch(error => feedback(error.message, true)); });
+$('#payment-search').addEventListener('input', renderPaymentDashboard);
+$('#payment-supplier-filter').addEventListener('change', renderPaymentDashboard);
+$('#payment-status-filter').addEventListener('change', renderPaymentDashboard);
+$('#payment-sort-due').addEventListener('click', () => { paymentSortField = 'due_date'; paymentSortAscending = !paymentSortAscending; $('#payment-sort-due').textContent = `Due date ${paymentSortAscending ? 'ascending' : 'descending'}`; renderPaymentDashboard(); });
+$('#payment-sort-amount').addEventListener('click', () => { paymentSortField = 'amount'; paymentSortAscending = !paymentSortAscending; $('#payment-sort-amount').textContent = `Amount ${paymentSortAscending ? 'ascending' : 'descending'}`; renderPaymentDashboard(); });
+$('#payment-view-all').addEventListener('click', () => { paymentShowAll = !paymentShowAll; renderPaymentDashboard(); });
+$('#payment-history-button').addEventListener('click', () => { $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('#payment-filter').hidden = false; });
+$$('[data-close-payment-dialog]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+$('#payment-batch-button').addEventListener('click', () => {
+  const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
+  if (!rows.length || rows.some(p => p.supplier_id !== rows[0].supplier_id)) { feedback('Select purchases for one supplier.', true); return; }
+  const outstanding = p => Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0));
+  $('#payment-review-content').innerHTML = `<h2>Review payment · ${escapeHTML(rows[0].supplier_name || 'Supplier not set')}</h2><p>Status: Ready to pay</p><p>Payee: ${escapeHTML(rows[0].supplier_name || 'Supplier not set')}</p><p>Account: ${escapeHTML(rows[0].bank_name || 'Not specified')} · ${escapeHTML(rows[0].account_name || '')} · ${escapeHTML(rows[0].account_number || '')}</p><p>${escapeHTML(rows[0].payment_instructions || '')}</p><label>Payment method<select id="payment-batch-method"><option value="BANK">Bank transfer</option><option value="GCASH">GCash</option><option value="CASH">Cash</option></select></label><ul>${rows.map(p => `<li>${escapeHTML(p.reference)} · ${Array.isArray(p.items) ? p.items.map(item => `${escapeHTML(item.name)} ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')}`).join(', ') : ''} · ₱${outstanding(p).toFixed(2)}</li>`).join('')}</ul><strong>Grand total: ₱${rows.reduce((sum,p) => sum + outstanding(p),0).toFixed(2)}</strong>`;
+  $('#payment-review-dialog').showModal();
+});
+$('#payment-confirm').addEventListener('click', async () => {
+  if (state.busy) return;
+  const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
+  if (!rows.length) return;
+  state.busy = true;
+  try {
+    const method = $('#payment-batch-method').value;
+    await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method });
+    selectedPaymentPurchases.clear();
+    $('#payment-review-dialog').close();
+    feedback('Selected supplier payments released.');
+    await loadPayments(1);
+  } catch (error) { feedback(error.message, true); }
+  finally { state.busy = false; }
+});
 function populateActivityFilters() {
   const receipts = state.activityReceipts;
   const hideManagement = state.user?.role === 'ACCOUNTANT';

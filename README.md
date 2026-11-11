@@ -19,6 +19,10 @@ Kitchen station and remembers the selected station, task, and service on this
 device. The application stores its data in PostgreSQL. `DATABASE_URL` is required; use
 `PGSSL=disable` for a local non-TLS PostgreSQL instance.
 
+`npm run dev` seeds a repeatable payment-dashboard demo with pending invoices, supplier
+payment details, and completed payment history. The demo can also be enabled with
+`TONG_DEMO=1` when starting the server directly; set `TONG_DEMO=0` to disable it.
+
 ## Station workspace
 
 Prepared dishes and raw stock are separate lists. **Stock on hand**, receiving,

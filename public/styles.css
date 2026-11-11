@@ -1100,3 +1100,24 @@ dialog p {
 
 .people-user-id { white-space:nowrap; font-variant-numeric:tabular-nums; font-weight:650 }
 #person-user-id { background:var(--wash); user-select:text }
+.payment-dashboard { padding:20px; margin-bottom:18px }
+.payment-dashboard .section-heading,.payment-history-section .section-heading { display:flex; align-items:center; justify-content:space-between; gap:14px }
+.payment-dashboard .section-heading>div:last-child { display:flex; gap:8px; flex-wrap:wrap }
+.payment-dashboard table { width:100%; border-collapse:collapse }
+.payment-dashboard th,.payment-dashboard td { padding:10px; border-bottom:1px solid var(--line); text-align:left }
+.payment-dashboard input[type=checkbox] { width:18px; height:18px }
+.payment-dialog { width:min(560px,calc(100vw - 28px)); max-height:85vh; overflow:auto; border:1px solid var(--line); border-radius:16px; padding:24px; color:var(--ink); box-shadow:0 20px 70px #102a2860 }
+.payment-dialog::backdrop { background:#112e2a80 }
+.payment-confirm-actions { display:flex; justify-content:space-between }
+#payment-history-section { margin-top:18px }
+.payment-table-card { padding:0; overflow:hidden; margin:18px 0 }
+.payment-table-toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:end; padding:16px; border-bottom:1px solid var(--line) }
+.payment-table-toolbar label { min-width:150px; margin:0 }
+.payment-table-toolbar .payment-search { min-width:220px; flex:1 }
+.payment-sort-controls { display:flex; gap:6px }
+.payment-table-card table { width:100%; border-collapse:collapse }
+.payment-table-card th,.payment-table-card td { padding:12px 14px; border-bottom:1px solid var(--line); text-align:left }
+.payment-table-card td:nth-child(5) { color:var(--teal-dark); font-weight:700; font-variant-numeric:tabular-nums }
+.payment-table-card>p { padding:0 16px }
+.payment-dashboard .table-card { overflow-x:auto }
+@media(max-width:600px) { .payment-dashboard .section-heading { align-items:flex-start; flex-direction:column } .payment-dashboard table { min-width:650px } }

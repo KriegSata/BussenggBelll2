@@ -674,10 +674,16 @@ async function route(req, res) {
       const user = await requireUser(req, res);
       if (!user) return;
       const approvedOnly = url.searchParams.get('status') === 'APPROVED';
+      const supplierPaymentDetails = ['ACCOUNTANT', 'MANAGER', 'OWNER'].includes(user.role);
       return await json(res, 200, { purchases: await db.prepare(`
-        SELECT p.*, u.name AS prepared_by_name, a.name AS approved_by_name, s.name AS supplier_name,
+        SELECT p.*, s.id AS supplier_id, s.name AS supplier_name, COALESCE(s.category,s.source_type) AS supplier_category,
+          ${supplierPaymentDetails ? 's.bank_name, s.account_name, s.account_number, s.payment_instructions' : 'NULL AS bank_name, NULL AS account_name, NULL AS account_number, NULL AS payment_instructions'},
+          u.name AS prepared_by_name, a.name AS approved_by_name,
           ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
-          ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total
+          ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total,
+          ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id AND status = 'RELEASED'), 0))::numeric, 2) AS released_total,
+          COALESCE((SELECT json_agg(json_build_object('name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
+            FROM purchase_items pi JOIN stock_items si ON si.id = pi.stock_item_id WHERE pi.purchase_request_id = p.id), '[]'::json) AS items
         FROM purchase_requests p
         JOIN users u ON u.id = p.prepared_by
         LEFT JOIN users a ON a.id = p.approved_by
@@ -708,18 +714,21 @@ async function route(req, res) {
         if (!['CASH', 'BANK', 'GCASH'].includes(method)) return await json(res, 400, { error: 'A valid payment method is required.' });
         clauses.push('p.method = ?'); params.push(method);
       }
+      const supplier = url.searchParams.get('supplier');
+      if (supplier) { clauses.push("EXISTS (SELECT 1 FROM purchase_requests filter_pr LEFT JOIN suppliers filter_s ON filter_s.id = filter_pr.supplier_id WHERE filter_pr.id = p.purchase_request_id AND filter_s.name ILIKE ?)"); params.push(`%${supplier}%`); }
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
       const total = (await db.prepare(`SELECT COUNT(*) AS count FROM payments p ${where}`).get(...params)).count;
       const limit = url.searchParams.has('page') ? 5 : 100;
       const totalPages = Math.max(1, Math.ceil(total / limit));
       const page = Math.min(requestedPage, totalPages);
       return await json(res, 200, { page, total, totalPages, payments: await db.prepare(`
-        SELECT p.*, pr.reference AS purchase_reference, u.name AS prepared_by_name,
+        SELECT p.*, pr.reference AS purchase_reference, s.name AS supplier_name, u.name AS prepared_by_name,
           a.name AS approved_by_name, r.name AS released_by_name,
           pr.total_estimate, ROUND((pr.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
           ROUND(((SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id))::numeric, 2) AS payment_total
         FROM payments p
         JOIN purchase_requests pr ON pr.id = p.purchase_request_id
+        LEFT JOIN suppliers s ON s.id = pr.supplier_id
         JOIN users u ON u.id = p.prepared_by
         LEFT JOIN users a ON a.id = p.approved_by
         LEFT JOIN users r ON r.id = p.released_by
@@ -739,6 +748,42 @@ async function route(req, res) {
       await audit(user, `PURCHASE_${purchaseAction[2].toUpperCase()}`, "purchase_request", purchaseId, { reference: purchase.reference });
       if (status === "APPROVED") await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchase.reference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
       return await json(res, 200, { purchase: await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId) });
+    }
+    if (req.method === "POST" && pathname === "/api/payments/batch") {
+      const user = await requireUser(req, res, ["ACCOUNTANT"]);
+      if (!user) return;
+      const ids = req.parsedBody.purchaseRequestIds;
+      const method = req.parsedBody.method;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0) || new Set(ids.map(Number)).size !== ids.length || !["CASH", "BANK", "GCASH"].includes(method)) return await json(res, 400, { error: "Select valid invoice IDs from one supplier and a payment method." });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        const invoices = await db.prepare(`SELECT pr.*, s.name AS supplier_name,
+          COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id=pr.id),0) AS payment_total,
+          COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id=pr.id AND status='RELEASED'),0) AS released_total
+          FROM purchase_requests pr LEFT JOIN suppliers s ON s.id=pr.supplier_id
+          WHERE pr.id IN (${ids.map(()=>'?').join(',')}) FOR UPDATE OF pr`).all(...ids.map(Number));
+        if (invoices.length !== ids.length || !invoices[0].supplier_id || invoices.some(invoice => invoice.supplier_id !== invoices[0].supplier_id)) throw new Error("A batch must contain invoices from one supplier only.");
+        const payments = [];
+        for (const invoice of invoices) {
+          if (invoice.status !== 'APPROVED') throw new Error(`Invoice ${invoice.reference} is not approved.`);
+          const amount = Math.max(0, Number(invoice.total_estimate) - Number(invoice.released_total));
+          const limit = Number((invoice.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
+          if (!amount || Number(invoice.payment_total) + amount > limit + 0.005) throw new Error(`Invoice ${invoice.reference} has no payable balance or exceeds its authorization limit.`);
+          const reference = nextReference("PAY");
+          const result = await db.prepare(`INSERT INTO payments (reference,purchase_request_id,amount,method,status,prepared_by,approved_by,released_by,created_at,approved_at,released_at)
+            VALUES (?,?,?,?, 'RELEASED',?,?,?,?,?,?)`).run(reference,invoice.id,amount,method,user.id,user.id,user.id,now(),now(),now());
+          await audit(user,"PAYMENT_PREPARED","payment",result.lastInsertRowid,{reference,amount,method,batch:true});
+          await audit(user,"PAYMENT_RELEASED","payment",result.lastInsertRowid,{reference,amount,method,batch:true});
+          await createCustodyReceipt(user,{sourceType:"PAYMENT",sourceReference:reference,action:"PAYMENT_RELEASED",kilos:0,condition:method});
+          payments.push(await db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid));
+        }
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { payments });
+      } catch (error) {
+        if (res.submission) { await db.exec("ROLLBACK TO operation; RELEASE operation"); res.submission = null; }
+        else await db.exec("ROLLBACK");
+        return await json(res, 409, { error: error.message });
+      }
     }
     if (req.method === "POST" && pathname === "/api/payments") {
       const user = await requireUser(req, res, ["ACCOUNTANT"]);
