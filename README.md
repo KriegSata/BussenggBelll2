@@ -1,4 +1,4 @@
-# Tong Seafood Buffet Operations
+﻿# Tong Seafood Buffet Operations
 
 A fast, installable PWA for the Owner, Manager, Accountant, Kitchen, and
 Waiter stations. The server uses PostgreSQL through the `pg` npm package.
@@ -22,6 +22,44 @@ device. The application stores its data in PostgreSQL. `DATABASE_URL` is require
 `npm run dev` seeds a repeatable payment-dashboard demo with pending invoices, supplier
 payment details, and completed payment history. The demo can also be enabled with
 `TONG_DEMO=1` when starting the server directly; set `TONG_DEMO=0` to disable it.
+## Shared development snapshot
+
+`main` is the authoritative development dataset. The designated source is Kael's current PC, operated by GitHub user `@KriegSata`. There is one tracked snapshot: `snapshots/latest.sql`. Read [AGENTS.md](AGENTS.md) before changing this workflow.
+
+The snapshot contains all application schema objects and records in PostgreSQL's `public` schema, including accounts/password hashes, stock, requests, payments, audit records, and saved submissions. It excludes uploaded receipt/proof files and PostgreSQL server credentials/roles. Database references to excluded files are retained, so those attachments may be unavailable on another machine.
+
+### Source PC
+
+With `DATABASE_URL` set to the existing **development** database, run once:
+
+```powershell
+npm run snapshot:source
+npm start
+```
+
+This captures the existing database and creates an ignored `.snapshot-local.json` containing `{"mode":"source"}`. Successful application POST requests schedule an export. Rapid inputs are grouped for up to two seconds; exports run one at a time, and changes arriving during an export trigger another export. The previous SQL file stays intact if export fails. Export errors appear in the server terminal and do not undo saved data.
+
+Before publishing, run `npm run snapshot:capture` to flush the current database state into the latest file, inspect the diff, then commit and push through the authorized owner workflow. No automatic commits or pushes occur. Direct SQL edits require this manual capture. Graceful server shutdown flushes queued work; a forced process kill may require a manual capture afterward.
+
+### Other machines
+
+Create a dedicated local PostgreSQL database, set `DATABASE_URL`, pull the repository and run `npm start` (or `npm run dev`). The default mode is `replica`:
+
+1. Before starting the server, compare the pulled snapshot's SHA-256 with this database's last-applied marker.
+2. If changed, export the current local database to ignored `.local-snapshot/before-restore.sql`, then replace the application schema in one transaction. A failed restore rolls back and leaves the marker unchanged.
+3. If unchanged, preserve local edits. Subsequent successful inputs export only ignored `.local-snapshot/latest.sql`.
+
+The local database must already exist. PostgreSQL client tools (`pg_dump` and `psql`) must be available; Windows installations under Program Files/PostgreSQL are detected automatically. Set `PG_BIN` for a custom installation. Use a PostgreSQL client version compatible with the source dump and target server (prefer the same major version on every machine).
+
+Local records are **replaced, not merged**, when a newer authoritative snapshot is pulled and the app restarts. Pulling while the server is running does not restore immediately. Ignore `.local-snapshot/` and `.snapshot-local.json`; never commit either. Other machines must not run `snapshot:source` or commit their local exports. `npm run snapshot:restore` performs the same changed-snapshot restore manually; stop the server first. `TONG_SNAPSHOT_MODE=off` opts an independent development database out of this workflow.
+
+### Repository protection and VPS transition
+
+`main` requires a pull request with one approval and code-owner review. New commits dismiss stale approvals; conversations must be resolved. Force pushes and deletion are blocked. `.github/CODEOWNERS` assigns snapshot and workflow changes to `@KriegSata`. The repository administrator retains bypass access to publish the authoritative snapshot, including owner-authored updates that cannot be self-approved. Other contributors must use their own GitHub accounts: protection applies to identities, not PCs. Do not share the owner's credentials.
+
+README/AGENTS.md are guidance; GitHub branch protection is the enforcement. CODEOWNERS takes effect after that file reaches `main`.
+
+On the VPS, set `NODE_ENV=production`. This unconditionally disables shared-snapshot restoration and automatic export. All clients then use the shared deployed database. Keep production backups independent of this temporary development workflow.
 
 ## Station workspace
 
@@ -38,7 +76,7 @@ and complete stock requests. Kitchen, Waiter, and Accountant stations do not hav
 the Request stock task. Either Manager or Admin can complete an existing request,
 including requests previously created by Kitchen.
 
-**Overide → Request stock** uses a catalog table to add item rows. Edit each
+**Overide â†’ Request stock** uses a catalog table to add item rows. Edit each
 description and unit price, and type a positive whole-number quantity in the
 displayed stock unit. Line totals and the summary update as you type. Submit
 Request saves all rows as a draft in the existing request workflow, ready for
@@ -130,6 +168,35 @@ its own disposable database; the supplied database is not modified. Migration
 tests use temporary SQLite fixtures. `TONG_DATA_DIR` selects the legacy SQLite
 source and backup directory.
 
+## Takeout
+
+Overview includes a separate takeout availability table with quantity, kind, unit,
+price and availability status. It starts with five foods; Show all expands it.
+Column headings sort the table. Excel and Print / Save PDF open a checklist of
+related stock categories and an inclusive Manila date range. Exports include all
+items in selected categories, regardless of the five-row display limit. Balances
+and prices are current; dates filter the accompanying stock movements.
+
+Owner and Manager use **Manage takeout foods** to add Bilao varieties, party trays,
+packed meals or any other food kind. Each food has its own counting unit and price.
+The popup supports editing, quantity corrections with a reason, hide/show,
+remove/restore, and drag or keyboard ordering. Food with remaining stock must be
+served or adjusted before removal. Hidden food remains selectable in Kitchen but
+is excluded from the public availability view.
+
+Kitchen opens **For takeout** to prepare food or record servings. Preparation
+records a separate takeout cooking entry: it deducts the selected raw ingredient
+(in kilograms) and increases the ready quantity in the food's own units. Serving
+reduces only ready takeout quantity and requires the total cooked weight served
+in kilograms for reporting. Quantities are positive whole units; serving
+more than available is rejected. Raw cooking use appears in inventory turnover,
+and both actions have receipts in Recent activity under the Takeout service filter.
+
+**Online Marketing** is a read-only role with access to takeout Overview, prices,
+Excel and printing. Owner and Manager can assign it in Add people. The current
+station picker includes Online Marketing for preview; account login integration
+remains pending. Takeout availability refreshes every 30 seconds while open.
+
 ## Reports and exports
 
 Payments supports inclusive From/To date filters in Asia/Manila, an exact amount
@@ -141,9 +208,19 @@ first. Select a suggested reference before recording a payment. Date filtering
 runs before pagination, so older matching payments remain accessible.
 
 Owner, Manager, and Accountant stations have a **Reports** tab using the existing
-workspace layout. Choose a period and select **Apply period**. Daily means today,
-weekly means the last 7 calendar days, and monthly means the last 30 calendar days,
-including today in Asia/Manila.
+workspace layout with the blue, white and orange report palette. The **Week / Month /
+Quarter / Custom** toggle applies immediately. Week, Month and Quarter cover the
+last 7, 30 and 90 calendar days including today in Asia/Manila. Custom dates are
+inclusive. Each KPI compares with the immediately preceding equal number of days.
+The dashboard refreshes every minute while visible and shows its update age;
+automatic updates preserve review notes. Waste increases and pending EODs appear
+in the alert banner, with a link to pending reviews for Owner and Manager.
+
+The KPI order is discarded waste, total kilos out, estimated purchases, and payments
+released. Total kilos out sums cooked DISPLAY/REFILL service logs and weighed SERVE
+takeout entries; preparation, raw input, freezer transfers and discarded leftovers
+are excluded. Legacy takeout entries without weights are counted separately and
+identified on the card rather than converting food portions into kilograms.
 
 Reports include waste by dish and date, raw stock used in cooking, supplier delivery
 quality, purchase estimates and released payments, request fulfillment times,
@@ -161,10 +238,21 @@ and refill logs over all 30 days, including days with no entries; freezer transf
 are excluded. Record each serving once to avoid overstating demand. Forecasts use
 logged kilos as a planning estimate without converting cooked kilos to raw stock.
 
-Use **Print reports** to print the displayed report. Choose an export type and
-select **Download CSV** for waste, inventory, purchases, or payments. Inventory
-exports current stock; the other exports include records created during the
-selected period. Empty exports still contain column headers.
+Every export and print button opens a selection popup. Choose related sections
+and a From/To date range before preparing the file. Reports offers KPI totals,
+waste, stock, purchases, payments, turnover, supplier performance, costs,
+fulfillment, service estimates, forecasts and (for supervisors) staff EOD reports.
+Multiple selections produce one CSV or Excel workbook. Print / Save PDF prepares
+a separate document without rearranging the dashboard. Empty sections retain
+their headings. Exports use inclusive Manila dates; current stock balances and
+prices are labeled separately from dated stock movements. Forecast and supplier
+exports use the selected range even though their dashboard cards use fixed windows.
+
+Recent Activity prints all matching receipts in the selected range. EOD printing
+uses the selected station and service, with a choice of totals, recorded activity,
+saved submission details, and deliveries or spoilage. Unsaved EOD form edits are
+not included. Backup downloads offer a checklist of saved snapshots; dates filter
+snapshot creation dates, and multiple snapshots download together as a ZIP.
 
 ## Backups and recovery
 
@@ -209,8 +297,8 @@ This process must stay running for scheduled backups to occur.
 ## EOD spoilage links
 
 Waiter and Kitchen stations can generate EOD for a Manila calendar date and service,
-then select their recorded spoilage entries. Record new waste in **Log service →
-Leftover → Discard**, with the dish, kilograms and reason, before generating EOD.
+then select their recorded spoilage entries. Record new waste in **Log service â†’
+Leftover â†’ Discard**, with the dish, kilograms and reason, before generating EOD.
 Only your non-reversed discard logs for that date and service are selectable.
 All services includes every service on that date.
 
@@ -263,7 +351,7 @@ through the dedicated Approvals tab. Never commit the token to the repository.
 - `GET /api/dashboard`, `/api/inventory`, `/api/alerts`, `/api/custody`
 - `POST /api/requests`, `/api/requests/:id/approve`, `/api/requests/:id/reserve`
 - `POST /api/purchases`, `/api/purchases/:id/approve`
-- `POST /api/deliveries` — records accepted kilos and creates a custody receipt
+- `POST /api/deliveries` â€” records accepted kilos and creates a custody receipt
 - `POST /api/custody`, `/api/custody/:id/correct`, `/api/custody/:id/undo`
 - `POST /api/payments`, `/api/payments/:id/approve`, `/api/payments/:id/release`
 - `POST /api/batches`, `/api/service-logs`, and `/api/bookings`

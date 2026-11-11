@@ -14,8 +14,8 @@ function harness(role, confirm = true) {
   const userId = `${role.toLowerCase()}-1`;
   const node = (selector) => {
     if (!nodes.has(selector)) nodes.set(selector, {
-      textContent: '', innerHTML: '', disabled: false,
-      replaceChildren() { this.innerHTML = ''; }
+      textContent: '', innerHTML: '', disabled: false, addEventListener(_, handler) { this.click = handler; },
+      before() {}, after() {}, replaceChildren() { this.innerHTML = ''; }
     });
     return nodes.get(selector);
   };
@@ -35,17 +35,30 @@ function harness(role, confirm = true) {
     ] }
   };
   const context = vm.createContext({
+    store: { get: () => [], set() {} },
     state: { user: { id: userId, role }, busy: false },
     oversightRoles: ['MANAGER', 'OWNER'],
     $: node,
-    $$: () => {
-      buttons.length = 0;
-      for (const match of node('#approvals-list').innerHTML.matchAll(/data-approval-index="(\d+)" (disabled)?/g)) {
-        buttons.push({ dataset: { approvalIndex: match[1] }, disabled: Boolean(match[2]), addEventListener(_, handler) { this.click = handler; } });
+    $$: selector => {
+      if (selector === '[data-approval-details]') return []; 
+      const markup = node('#approvals-list').innerHTML;
+      if (selector === '[data-entry]') {
+        buttons.length = 0;
+        for (const match of markup.matchAll(/data-entry="(\d+)" data-action="(\w+)" (disabled)?/g)) buttons.push({ dataset: { entry: match[1], action: match[2] }, disabled: Boolean(match[3]), addEventListener(_, handler) { this.click = handler; } });
+        return buttons;
       }
+      if (selector === '[data-select]') {
+        if (node('checks').markup !== markup) {
+          node('checks').markup = markup;
+          node('checks').items = [...markup.matchAll(/data-select="(\d+)" aria-label="[^"]*" (disabled)?/g)].map(match => ({ dataset: { select: match[1] }, checked: false, disabled: Boolean(match[2]), addEventListener(_, handler) { this.click = handler; } }));
+        }
+        return node('checks').items;
+      }
+      if (selector === '[data-bulk]') return ['approve', 'decline'].map(action => { const button = node('bulk-' + action); button.dataset = { bulk: action }; return button; });
       return buttons;
     },
     api: async (url) => data[url],
+    requestMoney: value => '₱' + value,
     kg: (value) => `${value} kg`,
     escapeHTML: (value) => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     confirmAction: async () => confirm,
@@ -53,6 +66,7 @@ function harness(role, confirm = true) {
     feedback: () => {},
     id: () => 'retry-key'
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/approval-inbox.js'), 'utf8'), context);
   vm.runInContext(approvalCode, context);
   return { context, node, buttons, calls };
 }
@@ -67,8 +81,8 @@ for (const role of ['MANAGER', 'OWNER']) {
     assert.ok(!markup.includes('REQ-3'));
     assert.ok(!markup.includes('PAY-7'));
     assert.ok(markup.includes('&lt;Accountant&gt;'));
-    assert.equal(ui.buttons[3].disabled, true);
-    await ui.buttons[2].click();
+    assert.equal(ui.buttons[5].disabled, true);
+    await ui.buttons[3].click();
     assert.deepEqual(ui.calls, [['/api/purchases/4/approve', 'retry-key']]);
     assert.equal(ui.node('#station-select').disabled, false);
     assert.equal(ui.context.state.busy, false);
@@ -98,4 +112,39 @@ test('approval fetch failure clears stale actions and offers retry', async () =>
   await assert.rejects(ui.context.loadApprovals(), /Offline/);
   assert.equal(ui.node('#approvals-list').innerHTML, '');
   assert.match(ui.node('#approvals-status').textContent, /Refresh approvals/);
+});
+
+test('select all includes only pending entries eligible for review and bulk decline uses decline endpoints', async () => {
+  const ui = harness('OWNER');
+  await ui.context.loadApprovals();
+  ui.node('[data-select-all]').checked = true;
+  ui.node('[data-select-all]').click({ target: { checked: true } });
+  assert.equal(ui.node('[data-selection-count]').textContent, '3 selected');
+  await ui.node('bulk-decline').click();
+  assert.deepEqual(ui.calls.map(call => call[0]), ['/api/requests/1/decline', '/api/purchases/4/decline', '/api/payments/6/decline']);
+});
+
+test('opening an approval marks it seen per user and preserves it on refresh', () => {
+  const saved = new Map(), handlers = {}, classes = new Set(['approval-unseen']);
+  const label = {}, row = { classList: { remove: key => classes.delete(key), add: key => classes.add(key) } };
+  const details = { dataset: { approvalDetails: '0' }, isConnected: true, focus() { handlers.focused = true; }, closest: () => row, addEventListener: (_, handler) => { handlers.open = handler; } };
+  const list = { innerHTML: '' }, node = { addEventListener() {}, replaceChildren() {}, append() {} };
+  const dialog = { open: false, showModal() { this.open = true; }, close() { this.open = false; this.onclose?.(); } };
+  const context = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/approval-inbox.js'), 'utf8'), context);
+  const config = { list, entries: [{ id: 42, kind: 'requests', label: 'Stock request', reference: 'REQ-42', status: 'DRAFT', action: 'approve', button: 'Approve' }], userId: 'owner-1', state: { busy: false, user: { id: 'owner-1' } }, $: selector => selector === '#approval-detail-dialog' ? dialog : node, SELECT_ALL: selector => selector === '[data-approval-details]' ? [details] : [], escapeHTML: value => String(value ?? ''), requestMoney: String, store: { get: key => saved.get(key), set: (key, value) => saved.set(key, value) } };
+  config['$' + '$'] = config.SELECT_ALL;
+  context.renderApprovalInbox(config);
+  assert.match(list.innerHTML, /approval-unseen/);
+  assert.equal(saved.size, 0);
+  handlers.open();
+  assert.equal(dialog.open, true);
+  dialog.close();
+  assert.equal(handlers.focused, true);
+  assert.ok(!list.innerHTML.includes('approval-read-label'));
+  assert.ok(classes.has('approval-seen'));
+  context.renderApprovalInbox(config);
+  assert.match(list.innerHTML, /approval-seen/);
+  context.renderApprovalInbox({ ...config, userId: 'manager-1' });
+  assert.match(list.innerHTML, /approval-unseen/);
 });

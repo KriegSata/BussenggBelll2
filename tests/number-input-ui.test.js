@@ -7,7 +7,7 @@ const vm = require('node:vm');
 test('number fields block arrow stepping while preserving typing and other controls', () => {
   const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
   let handler;
-  vm.runInNewContext(source.slice(source.indexOf("document.addEventListener('keydown'"), source.indexOf("window.addEventListener('storage'")), {
+  vm.runInNewContext(source.slice(source.lastIndexOf("document.addEventListener('keydown'"), source.indexOf("window.addEventListener('storage'")), {
     document: { addEventListener(_event, callback) { handler = callback; } }
   });
   for (const numeric of [true, false]) {

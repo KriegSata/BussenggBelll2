@@ -54,7 +54,7 @@ test('management renders grips and labeled eye icons instead of movement and vis
   };
   const context = vm.createContext({
     state: { user: { id: 'owner-1', role: 'OWNER' } }, oversightRoles: ['OWNER', 'MANAGER'],
-    $: node, $$: () => [], store: { get: () => null }, key: () => 'pending', escapeHTML: String,
+    $: node, $$: () => [], store: { get: () => null }, key: () => 'pending', escapeHTML: String, requestMoney: value => Number(value || 0).toFixed(2),
     api: async () => ({ items: [
       { id: 1, name: 'Fish', category: 'raw food', visible: 1 },
       { id: 2, name: 'Shrimp', category: 'raw food', visible: 0 },

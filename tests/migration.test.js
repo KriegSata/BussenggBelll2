@@ -17,7 +17,7 @@ test('SQLite import preserves edited data, text IDs, references and sequences; r
     const source = fs.readFileSync(path.join(__dirname, '../src/db.js'), 'utf8');
     const schema = source.match(/const schema = `([\s\S]*?)`;/)[1]
       .replaceAll('SERIAL PRIMARY KEY', 'INTEGER PRIMARY KEY AUTOINCREMENT')
-      .replaceAll('TIMESTAMPTZ', 'TEXT').replaceAll('DOUBLE PRECISION', 'REAL');
+      .replaceAll('TIMESTAMPTZ', 'TEXT').replaceAll('DOUBLE PRECISION', 'REAL').replaceAll('ADD COLUMN IF NOT EXISTS', 'ADD COLUMN').replaceAll('id::text', 'CAST(id AS TEXT)');
     sqlite.exec(schema.replaceAll("'{}'::jsonb", "'{}'"));
     sqlite.exec(`
       INSERT INTO users VALUES ('owner-1', 'Actual Owner', 'OWNER', 'Station');

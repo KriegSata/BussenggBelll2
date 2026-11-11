@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#0a2152">
   <meta name="description" content="Tong Seafood Buffet station operations">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
@@ -26,7 +26,8 @@
       <button data-task="deliveryView">Received deliveries</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
-      <button data-task="override" hidden>Overide</button>
+      <button data-task="takeout" hidden>For takeout</button>
+      <button data-task="override" hidden>Override</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
       <button data-task="dishes" hidden>Dish status</button>
@@ -40,20 +41,19 @@
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
     <aside id="sync-status" class="card" hidden aria-label="Offline uploads"><p id="sync-message" role="status" aria-live="polite"></p><p class="muted">Cached entries stay on this device. Keep the app open or reopen it to upload after reconnecting.</p><button id="retry-sync" type="button" class="secondary">Retry upload</button></aside>
     <div id="workspace-content" hidden>
-      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2></div><div><button id="return-to-override" class="secondary hidden">Return to Overide choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="reports" id="refresh-reports" class="secondary" hidden>Refresh reports</button><button data-page-action="reports" id="print-reports" class="secondary" hidden>Print reports</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button data-page-action="payments" type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button><button data-page-action="payments" type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter" hidden>Filter payments</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
+      <div class="workspace-heading"><div><h2 id="task-title">Request stock</h2><span id="people-message" role="status" aria-live="polite" hidden></span></div><div><button id="return-to-override" class="secondary hidden">Return to Override choices</button><button id="refresh-stock" class="secondary">Refresh stock</button><button id="manage-inventory" class="secondary" hidden>Manage inventory</button><button data-page-action="approvals" id="refresh-approvals" class="secondary" hidden>Refresh approvals</button><button data-page-action="activity" id="print-custody" class="secondary" hidden>Print history</button><button data-page-action="backup" id="refresh-backups" class="secondary" hidden>Refresh backups</button><button data-page-action="payments" type="button" id="toggle-payment-form" class="primary" aria-expanded="false" aria-controls="payment-form" hidden>Record payment</button><button data-page-action="payments" type="button" id="toggle-payment-filter" class="secondary" aria-expanded="false" aria-controls="payment-filter" hidden>Filter payments</button><button id="install-button" class="secondary hidden">Install app</button></div></div>
       <section class="view" data-panel="override">
         <div class="card override-picker">
           <h2>What do you want to override?</h2>
           
-          <label>Override area
-            <select id="override-task">
+            <select id="override-task" aria-label="Override area">
               <option value="" selected disabled>Choose an area</option>
               <option value="request">Request stock</option>
               <option value="delivery">Receive delivery</option>
               <option value="batch">Log cooking</option>
               <option value="service">Log service</option>
+              <option value="takeout">For takeout</option>
             </select>
-          </label>
         </div>
       </section>
       <section class="view" data-panel="approvals">
@@ -194,6 +194,19 @@
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save service event</button></div>
         </form>
       </section>
+      <section class="view" data-panel="takeout">
+        <article class="card"><div class="section-heading"><h3>Takeout availability</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div><div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button></div><div id="takeout-kitchen-table" class="table-card"></div></article>
+        <form id="takeout-record-form" class="card entry-form">
+          <label>Takeout option<select name="action" id="takeout-action"><option value="PREPARE">Prepare for takeout</option><option value="SERVE">Serve takeout</option></select></label>
+          <label>Food<select name="itemId" id="takeout-food" required><option value="">Choose takeout food</option></select></label>
+          <label><span id="takeout-quantity-label">Quantity</span><input name="quantity" type="number" min="1" max="1000000" step="1" required inputmode="numeric" placeholder="Enter quantity"></label>
+          <fieldset id="takeout-raw-fields"><legend>Raw ingredient used</legend><label>Raw ingredient<select name="rawStockItemId" id="takeout-raw-item" required><option value="">Choose a raw ingredient</option></select></label><label>Raw quantity (kg)<input name="rawKilos" type="number" min="0.01" max="1000000" step="any" required inputmode="decimal" placeholder="Enter kilograms"></label></fieldset>
+          <fieldset id="takeout-weight-fields" hidden disabled><legend>Cooked food served</legend><label>Total cooked weight (kg)<input name="cookedKilos" type="number" min="0.01" max="1000000" step="any" required inputmode="decimal" placeholder="Weigh all portions being served"></label></fieldset>
+          <label>Note (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label>
+          <p id="takeout-status" role="status" aria-live="polite"></p><button type="button" class="secondary" data-takeout-retry hidden>Retry takeout change</button>
+          <div class="form-actions"><button type="submit" class="primary" id="takeout-record-save">Save takeout preparation</button></div>
+        </form>
+      </section>
       <section class="view" data-panel="activity">
         <form id="activity-filter" class="card activity-filter">
           <h3>Filter history</h3>
@@ -201,7 +214,7 @@
             <label>Person<select id="activity-person"><option value="">All people</option></select></label>
             <label>userID (name of the person)<select id="activity-user-id"><option value="">All users</option></select></label>
             <label>Action<select id="activity-action"><option value="">All actions</option></select></label>
-            <label>Service<select id="activity-service"><option value="">All services</option><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option><option value="CATERING">Catering</option></select></label>
+            <label>Service<select id="activity-service"><option value="">All services</option><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option><option value="CATERING">Catering</option><option value="TAKEOUT">Takeout</option></select></label>
             <label>From
               <input id="activity-from" type="datetime-local">
             </label>
@@ -218,13 +231,19 @@
         <div id="activity" class="stack"></div>
       </section>
       <section class="view" data-panel="overview">
-        <div id="approval-shortcut" class="card" hidden><div class="section-heading"><div><h3>Approvals</h3><p class="muted">Review stock requests, purchase requests, and pending payments.</p></div><button id="review-approvals" class="primary">Review approvals</button></div></div>
+        <div id="approval-shortcut" class="card" hidden><div class="section-heading"><div><h3>Approvals</h3><p class="muted">Review stock requests, purchase requests, and pending payments.</p></div><div class="approval-shortcut-actions"><span id="overview-approval-count" class="approval-count" role="status" aria-label="0 pending approvals">0</span><button id="review-approvals" class="primary">Review approvals</button></div></div></div>
         <div id="metrics" class="metrics"></div>
-        <article class="card table-card stock-overview">
+        <article id="stock-overview-card" class="card table-card stock-overview">
           <div class="section-heading"><h3>Stock on hand</h3><span class="muted">Raw food and grocery</span></div>
           <div class="stock-overview-toolbar"><button type="button" id="export-stock-xlsx" class="secondary">Export Excel (.xlsx)</button><button type="button" id="print-stock-pdf" class="secondary">Print / Save PDF</button></div>
           <p id="stock-overview-date" class="muted"></p>
           <div id="stock-overview-table"></div>
+        </article>
+        <article id="takeout-availability" class="card table-card takeout-availability">
+          <div class="section-heading"><h3>Available for takeout</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div>
+          <div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button></div>
+          <p id="takeout-overview-date" class="muted"></p><p id="takeout-overview-status" role="status" aria-live="polite"></p><button type="button" class="secondary" data-takeout-retry hidden>Retry takeout change</button>
+          <div id="takeout-overview-table"></div>
         </article>
       </section>
       <section class="view" data-panel="inventory">
@@ -253,57 +272,62 @@
       </section>
       <section class="view" data-panel="dishes">
         <article class="card">
-          <div class="section-heading"><h3>Displayed dishes, standby &amp; freezer</h3><button type="button" id="refresh-dishes" class="secondary">Refresh dishes</button></div>
-          <p class="muted">Today’s kitchen batches (Manila time). This view starts fresh each day.</p>
+          <div class="section-heading"><div class="eod-title"><h3>Displayed dishes, standby &amp; freezer</h3><span class="eod-info"><button type="button" aria-label="About dish status" aria-describedby="dish-status-help"><span aria-hidden="true">i</span></button><span id="dish-status-help" class="eod-tooltip" role="tooltip">Today’s kitchen batches (Manila time). This view starts fresh each day.</span></span></div><button type="button" id="refresh-dishes" class="secondary">Refresh dishes</button></div>
           <p id="dish-status-message" class="muted" role="status"></p>
           <div id="dish-status-table" class="table-card"></div>
         </article>
       </section>
-      <section class="view reports-dashboard" data-panel="reports">
+      <section class="view reports-dashboard" data-panel="reports" aria-labelledby="reports-title">
+        <div class="reports-heading">
+          <div class="reports-heading-copy"><h2 id="reports-title">Reports</h2><div class="reports-update"><p id="reports-status" class="muted" role="status" aria-live="polite"></p><button type="button" id="reports-retry" class="secondary" hidden>Try again</button></div></div>
         <form id="reports-filter" class="reports-toolbar">
           <div class="reports-period-group" role="group" aria-label="Reporting period">
-            <button type="button" data-report-period="daily" aria-pressed="false">Day</button>
             <button type="button" data-report-period="weekly" aria-pressed="false">Week</button>
             <button type="button" data-report-period="monthly" aria-pressed="true">Month</button>
+            <button type="button" data-report-period="quarterly" aria-pressed="false">Quarter</button>
+            <div class="reports-custom-menu">
+              <button type="button" data-report-period="custom" aria-pressed="false" aria-expanded="false" aria-controls="reports-custom-dates">Custom</button>
+              <div id="reports-custom-dates" class="reports-custom-dates" hidden><label>From<input type="date" id="reports-start" required disabled></label><label>To<input type="date" id="reports-end" required disabled></label></div>
+            </div>
           </div>
-          <label class="reports-native-period" hidden>Period<select id="reports-period"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly" selected>Monthly</option></select></label>
-          <div class="reports-export-controls"><label class="reports-export-label"><span class="sr-only">Export report</span><select id="reports-export"><option value="">Choose export</option><option value="waste">Waste (CSV)</option><option value="inventory">Inventory (CSV)</option><option value="purchases">Purchases (CSV)</option><option value="payments">Payments (CSV)</option></select></label><button type="button" id="download-report" class="secondary">Export <span aria-hidden="true">↓</span></button></div>
-          <p id="reports-status" class="muted" role="status" aria-live="polite"></p>
+          <input type="hidden" id="reports-period" value="monthly">
+          <details id="reports-export-menu" class="reports-export-menu"><summary>Export</summary><div class="reports-export-options" aria-label="Export reports"><button type="button" data-report-export="waste" disabled>Waste · CSV</button><button type="button" data-report-export="inventory" disabled>Inventory · CSV</button><button type="button" data-report-export="purchases" disabled>Purchases · CSV</button><button type="button" data-report-export="payments" disabled>Payments · CSV</button><button type="button" id="print-reports" disabled>Print / Save as PDF</button></div></details>
         </form>
-        <aside id="reports-eod-alert" class="reports-alert" hidden><div><span class="reports-alert-icon" aria-hidden="true">!</span><strong id="reports-eod-alert-text"></strong></div><button type="button" id="review-report-eods">Review EODs</button></aside>
+        </div>
+        <aside id="reports-eod-alert" class="reports-alert" hidden><div><svg class="reports-alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 10 18H2L12 3Z" stroke-linejoin="round"/><path d="M12 9v5m0 3v1"/></svg><span id="reports-eod-alert-text"></span></div><button type="button" id="review-report-eods">Review EODs</button></aside>
         <div id="reports-results" hidden>
           <div id="reports-metrics" class="metrics reports-metrics"></div>
           <div class="reports-chart-grid">
-            <details class="card report-section report-chart-card" open><summary>Waste by dish</summary><div class="section-heading"><span class="muted" id="waste-total"></span></div><div id="waste-chart"></div><details class="report-data"><summary>View all dishes</summary><div id="waste-table" class="table-card"></div></details></details>
-            <details class="card report-section report-chart-card" open><summary>Waste trend</summary><div class="section-heading"><span class="muted">Discarded kilos per day</span></div><div id="waste-trend-chart"></div></details>
+            <details class="card report-section report-chart-card" open><summary><span>Waste by dish</span><span id="waste-dish-summary" class="report-summary-value"></span></summary><span class="sr-only" id="waste-total"></span><div id="waste-chart"></div><details id="waste-detail-data" class="report-data"><summary><span class="report-view-all">View all</span><span class="report-view-less">Hide table</span><span class="sr-only"> dishes </span><span id="waste-table-summary" class="sr-only"></span></summary><div id="waste-table" class="table-card"></div></details></details>
+            <details class="card report-section report-chart-card" open><summary><span>Waste trend</span><span id="waste-trend-summary" class="report-summary-value"></span></summary><span class="report-chart-unit">kg per day</span><div id="waste-trend-chart"></div></details>
           </div>
-          <section id="eod-inbox" class="card reports-eod-card" hidden><div class="section-heading"><div><h3>Staff end-of-day reports</h3></div><button type="button" id="refresh-eod-inbox" class="secondary">Refresh EODs</button></div><p id="eod-inbox-status" class="reports-review-count" role="status"></p><div id="eod-inbox-list" class="stack"></div></section>
+          <section id="eod-inbox" class="card reports-eod-card" tabindex="-1" hidden><div class="section-heading"><h3>Staff end-of-day reports</h3><p id="eod-inbox-status" class="reports-review-count" role="status"></p></div><p id="eod-review-message" class="muted" role="status" hidden></p><div id="eod-inbox-list"></div></section>
           <div class="reports-detail-list">
             <details class="card table-card report-section"><summary><span>Inventory turnover</span><span class="report-summary-value" id="turnover-summary"></span></summary><div id="turnover-table"></div></details>
             <details class="card table-card report-section"><summary><span>Supplier performance</span><span class="report-summary-value" id="supplier-summary"></span></summary><div id="supplier-table"></div></details>
             <details class="card table-card report-section"><summary><span>Cost tracking &amp; variance</span><span class="report-summary-value" id="cost-summary"></span></summary><div id="cost-table"></div></details>
             <details class="card table-card report-section"><summary><span>Request fulfillment times</span><span class="report-summary-value" id="fulfillment-averages"></span></summary><div id="fulfillment-table"></div></details>
             <details class="card table-card report-section"><summary><span>Service food-cost estimate</span><span class="report-summary-value" id="service-cost-summary"></span></summary><div id="service-cost-table"></div></details>
-            <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value">Next 2 weeks</span></summary><div id="forecast-table"></div></details>
+            <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value" id="forecast-summary">Next 2 weeks · Based on 30 days</span></summary><div id="forecast-table"></div></details>
           </div>
         </div>
       </section>
       <section class="view" data-panel="people">
-        <p id="people-message" role="status" aria-live="polite"></p>
         <div class="people-layout">
-          <article class="card people-list-card"><div class="section-heading"><h3>People</h3><button type="button" id="refresh-people" class="secondary">Refresh</button></div><div id="people-list" class="table-card"></div></article>
-          <article class="card people-editor-card"><h3 id="person-form-title">Add person</h3>
-            <form id="person-form" class="stack">
+          <article class="card people-editor-card" aria-label="Person details">
+            <form id="person-form">
               <input type="hidden" name="id">
-              <label>UserID<input id="person-user-id" readonly placeholder="Automatically generated when saved"></label>
-              <label>Full name<input name="fullName" maxlength="120" required autocomplete="name"></label>
-              <label>Username<input name="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,49}" required autocomplete="off" autocapitalize="none" spellcheck="false" title="3–50 letters, numbers, dots, underscores or hyphens"></label>
-              <label><span id="person-password-label">Password</span><input name="password" id="person-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" title="8–128 characters"></label>
-              <fieldset class="people-access"><legend>Access</legend><label>Role<select name="role" id="person-role" required><option value="">Choose a role</option></select></label></fieldset>
+              <div class="person-details">
+                <label>Full name<input name="fullName" maxlength="120" required autocomplete="name" placeholder="e.g. Juan Dela A. Cruz"></label>
+                <label>Username<input name="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,49}" required autocomplete="off" autocapitalize="none" spellcheck="false" title="3–50 letters, numbers, dots, underscores or hyphens"></label>
+                <label><span id="person-password-label">Password</span><span class="person-password-control"><input name="password" id="person-password" type="password" minlength="8" maxlength="128" required autocomplete="new-password" title="8–128 characters" placeholder="8+ characters"><button type="button" id="person-toggle-password" aria-controls="person-password" aria-pressed="false">Show</button></span></label>
+              </div>
+              <fieldset class="people-access"><legend>Role</legend><div id="person-role" class="people-role-options"></div></fieldset>
               <p id="person-error" class="form-error" role="alert" hidden></p>
-              <div class="form-actions"><button type="button" id="person-cancel" class="secondary">Clear form</button><button type="submit" id="person-save" class="primary">Add person</button></div>
+              <div class="form-actions"><button type="button" id="person-delete" class="secondary" hidden>Delete User</button><button type="button" id="person-cancel" class="secondary">Clear form</button><button type="submit" id="person-save" class="primary">Add person</button></div>
             </form>
           </article>
+          <article class="card people-list-card"><div class="section-heading"><h3>People <span id="people-count" class="people-count">0</span></h3><button type="button" id="refresh-people" class="secondary">Refresh</button></div><div id="people-list" class="table-card"></div></article>
         </div>
       </section>
       <section class="view" data-panel="backup">
@@ -320,10 +344,42 @@
       </aside>
     </div>
   </main>
+  <dialog id="approval-detail-dialog" aria-labelledby="approval-detail-title">
+    <div class="approval-dialog-heading"><h2 id="approval-detail-title">Approval details</h2><button type="button" id="approval-detail-close" class="secondary" aria-label="Close approval details">Close</button></div>
+    <div id="approval-detail-content"></div>
+  </dialog>
+  <dialog id="export-dialog" aria-labelledby="export-title">
+    <form id="export-options-form">
+      <h2 id="export-title">Export</h2>
+      <fieldset><legend>Include</legend><div id="export-sections" class="export-checklist"></div></fieldset>
+      <div class="form-grid"><label>From<input type="date" id="export-from" required></label><label>To<input type="date" id="export-to" required></label></div>
+      <p id="export-date-note" class="muted"></p>
+      <p id="export-error" class="form-error" role="alert" hidden></p>
+      <div class="form-actions"><button type="button" id="export-cancel" class="secondary">Cancel</button><button type="submit" id="export-confirm" class="primary">Export</button></div>
+    </form>
+  </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title">Check this entry</h2><p id="confirm-message"></p><div class="form-actions"><button value="cancel" class="secondary" autofocus>Go back</button><button value="confirm" class="primary">Confirm</button></div></form></dialog>
   <dialog id="correction-dialog" aria-labelledby="correction-title"><form id="correction-form"><h2 id="correction-title">Add a correction note</h2><textarea id="correction-note" aria-label="Correction note" required rows="4"></textarea><p class="form-error hidden" role="alert"></p><div class="form-actions"><button type="button" id="cancel-correction" class="secondary">Cancel</button><button class="primary">Save note</button></div></form></dialog>
+  <dialog id="takeout-editor" aria-labelledby="takeout-editor-title">
+    <div class="section-heading"><h3 id="takeout-editor-title">Manage takeout foods</h3><button type="button" class="secondary" id="close-takeout-editor">Close</button></div>
+    <div class="takeout-toolbar"><button type="button" class="secondary" id="takeout-reset-sort">Reset sorting</button></div>
+    <div id="takeout-management-list" class="table-card"></div>
+    <h3>Add or edit takeout food</h3>
+    <form id="takeout-item-form" class="stack">
+      <input type="hidden" name="id">
+      <div class="form-grid"><label>Food name<input name="name" required maxlength="100" placeholder="e.g. Seafood Bilao"></label><label>Kind<input name="kind" required maxlength="60" list="takeout-kinds" value="Bilao"></label><label>Unit<input name="unit" required maxlength="20" value="bilao" list="takeout-units"></label><label>Unit price (PHP)<input name="usualPrice" type="number" min="0" max="1000000" step="0.01" value="0" required></label><label>Available quantity<input name="onHand" type="number" min="0" max="1000000" step="1" value="0" required></label><label>Low-stock point<input name="reorderPoint" type="number" min="0" max="1000000" step="1" value="0" required></label></div>
+      <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing available quantity"></label>
+      <div class="form-actions"><button type="button" class="secondary" id="takeout-reset-edit">Clear form</button><button type="submit" class="primary" id="takeout-editor-save">Add food</button></div>
+    </form>
+    <datalist id="takeout-kinds"><option value="Bilao"></option><option value="Party tray"></option><option value="Packed meal"></option><option value="Dessert"></option><option value="Other"></option></datalist>
+    <datalist id="takeout-units"><option value="bilao"></option><option value="tray"></option><option value="pack"></option><option value="box"></option><option value="piece"></option></datalist>
+  </dialog>
   <script src="/pending-sync.js"></script>
   <script src="/stock-export.js"></script>
+  <script src="/export-options.js"></script>
+  <script src="/export-ui.js"></script>
+  <script src="/takeout.js"></script>
+  <script src="/approval-inbox.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

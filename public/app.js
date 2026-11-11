@@ -1,8 +1,9 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
+const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
@@ -230,8 +231,10 @@ function normalizeStockItems(items = []) {
 const expandedOverviewBuckets = new Set();
 function overviewStockItems() {
   const items = normalizeStockItems(state.bootstrap?.items).filter(item => Number(item.removed || 0) !== 1 && item.itemType !== 'DISH');
+  const needsReorder = item => Number(item.onHand || 0) - Number(item.reserved || 0) <= Number(item.reorderPoint || 0);
   return ['raw food', 'grocery (food & non-food)'].flatMap(bucket => {
-    const rows = items.filter(item => item.category === bucket);
+    const rows = items.filter(item => item.category === bucket)
+      .sort((a, b) => Number(needsReorder(b)) - Number(needsReorder(a)));
     return expandedOverviewBuckets.has(bucket) ? rows : rows.slice(0, 5);
   });
 }
@@ -438,6 +441,8 @@ function updateSummary(task) {
 }
 async function setTask(task, focus = true) {
   if (state.busy) return;
+  if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
+  if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   if (state.task === 'eod' || task === 'eod') resetEodPreview();
   state.task = task;
@@ -449,7 +454,9 @@ async function setTask(task, focus = true) {
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
   $('#task-title').textContent = titles[task];
+  $('#people-message').hidden = task !== 'people';
   $('#refresh-stock').hidden = task !== 'overview';
+  $('#refresh-stock').textContent = state.user.role === 'ONLINE_MARKETING' ? 'Refresh takeout' : 'Refresh stock';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => {
@@ -472,6 +479,7 @@ async function setTask(task, focus = true) {
     if (task === 'reports') await loadReports();
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
+    if (task === 'takeout') await takeout.load();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -614,6 +622,7 @@ async function loadRequests() {
   const { requests } = await api('/api/requests');
   $('#requests').innerHTML = requests.length ? `<table><thead><tr><th>Request</th><th>Requested by</th><th>Service / quantity</th><th>Overall cost</th><th>Status</th><th>Action</th></tr></thead><tbody>${requests.map((request) => {
     const actions = [];
+    if (request.status === 'DRAFT') actions.push(`<button class="secondary" data-request="${request.id}" data-action="decline">Decline</button>`);
     if (request.status === 'DRAFT' && ['MANAGER', 'OWNER'].includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="approve">Approve</button>`);
     if (request.status === 'APPROVED' && oversightRoles.includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="reserve">Reserve stock</button>`);
     if (oversightRoles.includes(state.user.role)) {
@@ -631,10 +640,11 @@ async function loadRequests() {
     button.disabled = true;
     $('#station-select').disabled = true;
     try {
+      if (button.dataset.action === 'decline' && !await confirmAction('Decline this request?', 'Decline request')) return;
       if (button.dataset.action === 'cancel' && !await confirmAction('Cancel this draft request?', 'Cancel request')) return;
       button.dataset.key ||= id();
       await postAction(`/api/requests/${button.dataset.request}/${button.dataset.action}`, button.dataset.key);
-      const messages = { cancel: 'cancelled', approve: 'approved', reserve: 'stock reserved', received: 'marked received' };
+      const messages = { decline: 'declined', cancel: 'cancelled', approve: 'approved', reserve: 'stock reserved', received: 'marked received' };
       feedback(`Request ${messages[button.dataset.action] || button.dataset.action}.`);
       await loadRequests(); await refreshStock();
     } catch (error) { feedback(error.message, true); }
@@ -648,6 +658,7 @@ async function loadApprovals() {
   const load = ++approvalLoad;
   const list = $('#approvals-list');
   const status = $('#approvals-status');
+  list.before(status);
   list.replaceChildren();
   status.textContent = 'Loading approvals…';
   let results;
@@ -676,32 +687,9 @@ async function loadApprovals() {
     }))
   ];
   status.textContent = entries.length ? `${entries.length} item${entries.length === 1 ? '' : 's'} to review.` : 'All clear. No pending approvals or stock reservations.';
-  list.innerHTML = entries.map((entry, index) => {
-    const ownEntry = entry.kind !== 'requests' && entry.prepared_by === userId;
-    return `<article class="receipt"><h3>${escapeHTML(entry.label)} · ${escapeHTML(entry.reference)}</h3><p>${escapeHTML(entry.detail)}</p><p class="small">${entry.action === 'reserve' ? 'Approved · awaiting stock reservation' : 'Awaiting approval'}</p>${ownEntry ? '<p class="muted">Another manager or owner must approve this entry because you prepared it.</p>' : ''}<div class="actions"><button class="primary" data-approval-index="${index}" ${ownEntry ? 'disabled' : ''}>${entry.button}</button></div></article>`;
-  }).join('');
-  $$('[data-approval-index]', list).forEach((button) => button.addEventListener('click', async () => {
-    if (state.busy || state.user.id !== userId) return;
-    const entry = entries[Number(button.dataset.approvalIndex)];
-    state.busy = true;
-    button.disabled = true;
-    $('#station-select').disabled = true;
-    $('#refresh-approvals').disabled = true;
-    try {
-      if (!await confirmAction(`${entry.reference} · ${entry.detail}. ${entry.button}?`, entry.button)) return;
-      await postAction(`/api/${entry.kind}/${entry.id}/${entry.action}`, button.dataset.key ||= id());
-      feedback(`${entry.reference}: ${entry.action === 'reserve' ? 'stock reserved' : 'approved'}.`);
-      try { await loadApprovals(); }
-      catch { feedback(`${entry.reference} saved. Refresh approvals to update the list.`); }
-    } catch (error) {
-      feedback(error.message, true);
-    } finally {
-      state.busy = false;
-      button.disabled = false;
-      $('#station-select').disabled = false;
-      $('#refresh-approvals').disabled = false;
-    }
-  }));
+  renderApprovalInbox({ list, entries, userId, state, $, $$, escapeHTML, requestMoney, confirmAction, postAction, id, feedback, reload: loadApprovals, store });
+  const selectionCount = $('[data-selection-count]', list);
+  if (entries.length) selectionCount.after(status);
 }
 let approvedPaymentPurchases = [];
 let paymentPage = 1;
@@ -1005,8 +993,10 @@ function renderActivity() {
   const reversed = new Set(state.activityReceipts.filter((receipt) => receipt.reversed).map((receipt) => receipt.id));
   $('#activity-filter-status').textContent = `${filtered.length} of ${state.activityReceipts.length} receipt${state.activityReceipts.length === 1 ? '' : 's'} shown.`;
   $('#activity').innerHTML = filtered.length ? filtered.map((receipt) => {
+    const takeoutItem = receipt.source_type === 'TAKEOUT' ? JSON.parse(receipt.items_json || '[]')[0] : null;
+    const receiptQuantity = takeoutItem ? escapeHTML(`${takeoutItem.quantity} ${takeoutItem.unit}`) : kg(receipt.kilos);
     const eligible = receipt.reversible && !reversed.has(receipt.id) && (receipt.actor_id === state.user.id || ['OWNER', 'MANAGER'].includes(state.user.role));
-    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${kg(receipt.kilos)}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · UserID: ${escapeHTML(receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
+    return `<article class="receipt ${reversed.has(receipt.id) ? 'reversed' : ''}"><h3>${escapeHTML(receipt.action.replaceAll('_', ' '))} · ${receiptQuantity}${reversed.has(receipt.id) ? ' · Undone' : ''}</h3><p>${escapeHTML(receipt.actor_name || receipt.actor_id)} · UserID: ${escapeHTML(receipt.actor_id)} · ${escapeHTML(receipt.source_reference)} · ${escapeHTML(receipt.station)}${receipt.service ? ` · ${escapeHTML(receipt.service)}` : ''}</p><p class="small">${escapeHTML(new Date(receipt.created_at).toLocaleString())} · ${escapeHTML(receipt.receipt_number)}${receipt.correction_of ? ` · Linked to receipt #${receipt.correction_of}` : ''}</p>${receipt.condition ? `<p>${escapeHTML(receipt.condition)}</p>` : ''}<div class="actions">${eligible ? `<button class="secondary" data-undo="${receipt.id}">Undo entry</button>` : ''}${!receipt.correction_of ? `<button class="text-button" data-correct="${receipt.id}">Add correction note</button>` : ''}</div></article>`;
   }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match these filters.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
   $$('[data-undo]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
@@ -1226,45 +1216,73 @@ async function submitEod(event) {
 }
 function renderEodInbox(reports) {
   const pending = reports.filter(report => ['SUBMITTED', 'RESUBMITTED'].includes(report.status)).length;
-  const alert = $('#reports-eod-alert');
-  if (alert) {
-    alert.hidden = pending === 0;
-    $('#reports-eod-alert-text').textContent = `${pending} staff end-of-day report${pending === 1 ? '' : 's'} awaiting review.`;
-  }
+  reportPendingEods = pending;
+  renderReportAlert();
   const list = $('#eod-inbox-list');
-  list.innerHTML = reports.length ? reports.map(report => {
+  const expanded = new Set($$('details.report-eod-row[open]', list).map(row => row.dataset.reportId));
+  const waiting = report => ['SUBMITTED', 'RESUBMITTED'].includes(report.status);
+  const ordered = [...reports].sort((a, b) => Number(waiting(b)) - Number(waiting(a)));
+  const roleLabel = { WAITER: 'Waiter', KITCHEN: 'Kitchen', ACCOUNTANT: 'Accountant' };
+  list.innerHTML = ordered.length ? ordered.map(report => {
     const payload = report.payload || {};
-    const details = Object.entries(payload).map(([key, value]) => `<p><strong>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}:</strong> ${escapeHTML(value && typeof value === 'object' ? JSON.stringify(value) : value ?? '—')}</p>`).join('')
+    const details = `<dl class="report-eod-fields">${Object.entries(payload).map(([key, value]) => `<div><dt>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}</dt><dd>${escapeHTML(value && typeof value === 'object' ? JSON.stringify(value, null, 2) : value ?? '—')}</dd></div>`).join('')}</dl>`
       + (report.role === 'ACCOUNTANT' ? '' : `<h4>Linked spoilage</h4><div class="table-card">${spoilageTable(report.spoilage || [])}</div>`);
-    return `<article class="receipt"><h3>${escapeHTML(report.role)} EOD · ${escapeHTML(report.reference)}</h3><p>${escapeHTML(report.submitted_by_name)} · ${escapeHTML(report.report_date)} · ${escapeHTML(report.service)} · ${escapeHTML(report.status.replaceAll('_', ' '))}</p>${details}${eodHistoryHTML(report.history)}${report.reviewer_note ? `<p><strong>Previous review note:</strong> ${escapeHTML(report.reviewer_note)}</p>` : ''}${report.status === 'REVIEWED' ? '' : `<label>Review note<textarea data-eod-note="${report.id}" data-eod-revision="${report.history?.revisions?.[0]?.id || ''}" rows="2" maxlength="2000" placeholder="Required when requesting a correction"></textarea></label><div class="actions"><button type="button" class="secondary" data-eod-correction="${report.id}">Request correction</button><button type="button" class="primary" data-eod-review="${report.id}">Mark reviewed</button></div>`}</article>`;
+    const date = new Date(`${String(report.report_date).slice(0, 10)}T00:00:00+08:00`);
+    const dateLabel = Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', day: 'numeric', month: 'short' }) : report.report_date;
+    const statusLabel = report.status === 'REVIEWED' ? 'Reviewed' : report.status === 'CORRECTION_REQUESTED' ? 'Correction requested' : report.status === 'RESUBMITTED' ? 'Resubmitted' : '';
+    return `<details class="report-eod-row" data-report-id="${report.id}"${waiting(report) ? ' data-eod-pending' : ''}${expanded.has(String(report.id)) ? ' open' : ''}><summary><span class="report-eod-person"><strong>${escapeHTML(report.submitted_by_name)}</strong><span> · ${escapeHTML(roleLabel[report.role] || report.role)} · ${escapeHTML(dateLabel)} · ${escapeHTML(report.service.toLowerCase())}</span>${statusLabel ? `<small class="report-eod-status">${escapeHTML(statusLabel)}</small>` : ''}</span><span class="report-eod-open${waiting(report) ? ' needs-review' : ''}"><span class="report-eod-closed-label">${report.status === 'REVIEWED' ? 'View' : 'Review'}</span><span class="report-eod-expanded-label">Close</span></span></summary><div class="report-eod-content"><h4>${escapeHTML(report.reference)}</h4>${details}${eodHistoryHTML(report.history)}${report.reviewer_note ? `<p><strong>Previous review note:</strong> ${escapeHTML(report.reviewer_note)}</p>` : ''}${report.status === 'REVIEWED' ? '' : `<label>Review note<textarea data-eod-note="${report.id}" data-eod-revision="${report.history?.revisions?.[0]?.id || ''}" rows="2" maxlength="2000" placeholder="Required when requesting a correction"></textarea></label><div class="actions"><button type="button" class="secondary" data-eod-correction="${report.id}">Request correction</button><button type="button" class="primary" data-eod-review="${report.id}">Mark reviewed</button></div>`}</div></details>`;
   }).join('') : '<p class="muted">No EOD reports have been submitted yet.</p>';
   $$('[data-eod-correction]', list).forEach(button => button.addEventListener('click', () => reviewEod(button.dataset.eodCorrection, 'correction')));
   $$('[data-eod-review]', list).forEach(button => button.addEventListener('click', () => reviewEod(button.dataset.eodReview, 'review')));
 }
-async function loadEodInbox() {
+async function loadEodInbox(preserveDrafts = false) {
   const panel = $('#eod-inbox');
-  if (!['OWNER', 'MANAGER'].includes(state.user.role)) { panel.hidden = true; return; }
+  const userId = state.user.id;
+  if (!['OWNER', 'MANAGER'].includes(state.user.role)) { panel.hidden = true; reportPendingEods = 0; renderReportAlert(); return; }
   panel.hidden = false;
-  $('#eod-inbox-status').textContent = 'Loading staff EODs…';
+  if (!preserveDrafts) $('#eod-inbox-status').textContent = 'Loading…';
   try {
     const { reports } = await api('/api/eod/submissions');
+    if (state.user.id !== userId) return;
+    if (preserveDrafts && (document.activeElement?.closest('#eod-inbox') || $$('#eod-inbox textarea').some(input => input.value.trim()))) return;
     renderEodInbox(reports);
-    $('#eod-inbox-status').textContent = `${reports.filter(report => ['SUBMITTED', 'RESUBMITTED'].includes(report.status)).length} awaiting review · ${reports.length} total.`;
-  } catch (error) { $('#eod-inbox-status').textContent = error.status === 404 ? 'EOD review API is missing from the running server. Restart TONG using npm start.' : `Could not load EOD reports. ${error.message}`; }
+    $('#eod-inbox-status').textContent = pendingEodLabel(reports);
+  } catch (error) { if (state.user.id === userId) { $('#eod-inbox-status').textContent = 'Unavailable'; setEodReviewMessage(`Could not load EOD reports. ${error.message}`); } }
+}
+function pendingEodLabel(reports) {
+  const count = reports.filter(report => ['SUBMITTED', 'RESUBMITTED'].includes(report.status)).length;
+  return count ? `${count} awaiting review` : 'All caught up';
+}
+function setEodReviewMessage(text = '') {
+  $('#eod-review-message').hidden = !text;
+  $('#eod-review-message').textContent = text;
 }
 async function reviewEod(reportId, action) {
+  if (state.busy) return;
   const noteField = $(`[data-eod-note="${reportId}"]`);
   const note = noteField?.value.trim() || '';
   const revisionId = Number(noteField?.dataset.eodRevision) || undefined;
-  if (action === 'correction' && !note) { $('#eod-inbox-status').textContent = 'Add a review note explaining what needs correction.'; return; }
+  if (action === 'correction' && !note) { setEodReviewMessage('Add a review note explaining what needs correction.'); noteField?.focus(); return; }
+  state.busy = true;
+  $('#station-select').disabled = true;
+  $$('#eod-inbox button').forEach(button => { button.disabled = true; });
+  setEodReviewMessage('Saving review…');
   try {
     await api(`/api/eod/submissions/${reportId}/${action}`, { method: 'POST', body: JSON.stringify({ note, revisionId }) });
-    $('#eod-inbox-status').textContent = action === 'correction' ? 'Correction requested; the staff member can revise and resubmit.' : 'EOD marked reviewed.';
     await loadEodInbox();
-  } catch (error) { $('#eod-inbox-status').textContent = `Review action failed. ${error.message}`; }
+    setEodReviewMessage(action === 'correction' ? 'Correction requested; the staff member can revise and resubmit.' : 'EOD marked reviewed.');
+  } catch (error) { setEodReviewMessage(`Review action failed. ${error.message}`); }
+  finally { state.busy = false; $('#station-select').disabled = false; $$('#eod-inbox button').forEach(button => { button.disabled = false; }); }
 }
 async function loadOverview() {
+  await takeout.load();
+  if (state.user.role === 'ONLINE_MARKETING') return;
   const data = await api('/api/dashboard');
+  const badge = $('#overview-approval-count');
+  const count = Number(data.awaitingApprovals);
+  badge.textContent = Number.isFinite(count) ? String(count) : '—';
+  badge.setAttribute('aria-label', Number.isFinite(count) ? `${count} pending approval${count === 1 ? '' : 's'}` : 'Approval count unavailable');
+  badge.hidden = !oversightRoles.includes(state.user.role);
   await refreshStock();
   renderStockOverview();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
@@ -1324,52 +1342,130 @@ function wasteTrendChart(rows) {
   const max = Math.max(1, ...sorted.map(row => Number(row.total_kilos) || 0));
   const point = (row, i) => [48 + (sorted.length === 1 ? 212 : i * 424 / (sorted.length - 1)), 178 - Number(row.total_kilos || 0) / max * 142];
   const points = sorted.map((row, i) => point(row, i).join(',')).join(' ');
-  const lines = [0, 0.5, 1].map(fraction => `<line x1="48" x2="472" y1="${178 - fraction * 142}" y2="${178 - fraction * 142}" stroke="#e3e9e7"/><text x="4" y="${182 - fraction * 142}">${escapeHTML(Number(max * fraction).toFixed(1))}</text>`).join('');
+  const lines = [0, 0.5, 1].map(fraction => `<line x1="48" x2="472" y1="${178 - fraction * 142}" y2="${178 - fraction * 142}" stroke="var(--track)"/><text x="4" y="${182 - fraction * 142}">${escapeHTML(Number(max * fraction).toFixed(1))}</text>`).join('');
   const dots = sorted.map((row, i) => {
     const [x, y] = point(row, i);
     return `<circle cx="${x}" cy="${y}" r="4"><title>${escapeHTML(row.date)}: ${escapeHTML(kg(row.total_kilos))}</title></circle>`;
   }).join('');
-  return `<svg class="report-trend-svg" viewBox="0 0 500 218" role="img" aria-label="Daily discarded waste in kilograms"><g class="report-axis">${lines}<text x="48" y="208">${escapeHTML(sorted[0].date)}</text><text x="472" y="208" text-anchor="end">${escapeHTML(sorted[sorted.length - 1].date)}</text></g><polyline points="${points}" fill="none" stroke="#0f5c4d" stroke-width="3" stroke-linejoin="round"/><g fill="white" stroke="#0f5c4d" stroke-width="2">${dots}</g></svg><details class="report-data"><summary>View daily quantities</summary>${reportTable(sorted, [['Date', 'date'], ['Discarded', 'total_kilos', kg]])}</details>`;
+  return `<svg class="report-trend-svg" viewBox="0 0 500 218" role="img" aria-label="Daily discarded waste in kilograms"><g class="report-axis">${lines}<text x="48" y="208">${escapeHTML(sorted[0].date)}</text><text x="472" y="208" text-anchor="end">${escapeHTML(sorted[sorted.length - 1].date)}</text></g><polyline points="${points}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/><g fill="white" stroke="var(--accent)" stroke-width="2">${dots}</g></svg><details class="report-data"><summary>View daily quantities · ${sorted.length} days</summary>${reportTable(sorted, [['Date', 'date'], ['Discarded', 'total_kilos', kg]])}</details>`;
 }
 let reportLoad = 0;
-async function loadReports() {
+let reportUpdatedAt = 0;
+let reportLastAttemptAt = 0;
+let reportLoadError = '';
+let reportPendingEods = 0;
+let reportWasteFlag = '';
+let reportRefreshing = false;
+function renderReportAlert() {
+  const flags = [reportWasteFlag, reportPendingEods ? `${reportPendingEods} staff EOD${reportPendingEods === 1 ? '' : 's'} awaiting review.` : ''].filter(Boolean);
+  $('#reports-eod-alert').hidden = !flags.length;
+  $('#reports-eod-alert-text').textContent = flags.join(' ');
+  $('#review-report-eods').hidden = !['OWNER', 'MANAGER'].includes(state.user.role) || !reportPendingEods;
+}
+function reportQuery() {
+  const period = $('#reports-period').value || 'monthly';
+  let query = `?period=${encodeURIComponent(period)}`;
+  if (period === 'custom') {
+    const start = $('#reports-start').value, end = $('#reports-end').value;
+    if (!start || !end || start > end) throw new Error('Choose a valid start and end date.');
+    query += `&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`;
+  }
+  return query;
+}
+function updateReportTimestamp() {
+  const timestamp = reportUpdatedAt ? new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
+  }).format(new Date(reportUpdatedAt)) : '';
+  const lastUpdate = timestamp ? `Last updated ${timestamp} (Manila)` : '';
+  const progress = reportRefreshing ? 'Refreshing reports…' : reportLoadError;
+  $('#reports-status').textContent = [lastUpdate, progress].filter(Boolean).join(' · ') || 'Reports have not loaded yet.';
+}
+function reportComparison(current, previous, label, lowerIsBetter = false, format = kg) {
+  current = Number(current || 0); previous = Number(previous || 0);
+  const difference = current - previous;
+  const direction = difference > 0 ? '▲' : difference < 0 ? '▼' : '—';
+  const change = previous ? `${Math.abs(difference / previous * 100).toFixed(1)}%` : difference ? 'New activity' : 'No change';
+  const tone = difference && lowerIsBetter ? (difference < 0 ? 'positive' : 'negative') : 'neutral';
+  return `<small class="report-delta ${tone}">${direction} ${escapeHTML(change)} ${escapeHTML(label)}</small><small>Previous: ${escapeHTML(format(previous))}</small>`;
+}
+async function loadReports(background = false) {
   const load = ++reportLoad;
   const userId = state.user.id;
-  $('#reports-results').hidden = true;
+  if (!reportUpdatedAt) $('#reports-results').hidden = true;
   $('#print-reports').disabled = true;
+  $$('[data-report-export]').forEach(button => { button.disabled = true; });
+  reportRefreshing = true;
+  reportLastAttemptAt = Date.now();
+  reportLoadError = '';
+  reportWasteFlag = '';
+  renderReportAlert();
   const period = $('#reports-period')?.value || 'monthly';
   $$('[data-report-period]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.reportPeriod === period)));
-  const status = $('#reports-status');
-  if (status) status.textContent = 'Loading reports…';
-  const query = `?period=${encodeURIComponent(period)}`;
+  updateReportTimestamp();
+  $('#reports-retry').hidden = true;
+  let query;
   let results;
-  try { results = await Promise.all([
+  let updatedAt;
+  let cacheKey;
+  try {
+    query = reportQuery();
+    cacheKey = `tong:reports:v1:${userId}:${query}`;
+    let cached;
+    try { cached = JSON.parse(sessionStorage.getItem(cacheKey)); } catch { /* Storage may be unavailable. */ }
+    const age = Date.now() - Number(cached?.updatedAt);
+    if (cached && age >= 0 && age < 20000 && Array.isArray(cached.results) && cached.results.length === 8) {
+      results = cached.results;
+      updatedAt = cached.updatedAt;
+      reportLastAttemptAt = updatedAt;
+    } else {
+      results = await Promise.all([
     api(`/api/reports/waste${query}`), api(`/api/reports/inventory-turnover${query}`),
     api('/api/reports/supplier-performance'), api(`/api/reports/cost-tracking${query}`),
     api(`/api/reports/fulfillment-times${query}`), api(`/api/reports/service-cost${query}`),
-    api('/api/reports/forecast?days=30')
-  ]); } catch (error) {
-    if (load === reportLoad && state.user.id === userId) status.textContent = 'Could not load reports. Refresh reports to try again.';
+    api('/api/reports/forecast?days=30'), api(`/api/reports/summary${query}`)
+      ]);
+      updatedAt = Date.now();
+    }
+  } catch (error) {
+    if (load === reportLoad && state.user.id === userId) {
+      reportRefreshing = false;
+      $('#reports-results').hidden = true;
+      $('#reports-retry').hidden = false;
+      reportLoadError = `Could not load reports. ${error.message}`;
+      updateReportTimestamp();
+    }
     throw error;
   }
   if (load !== reportLoad || state.user.id !== userId) return;
-  const [waste, turnover, supplier, costs, fulfillment, serviceCost, forecast] = results;
+  const [waste, turnover, supplier, costs, fulfillment, serviceCost, forecast, summary] = results;
+  const money = value => `₱${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const comparisonLabel = { weekly: 'vs last week', monthly: 'vs last month', quarterly: 'vs last quarter', custom: 'vs previous period', daily: 'vs yesterday' }[period];
+  const current = summary.current, previous = summary.previous;
   const metrics = $('#reports-metrics');
   if (metrics) metrics.innerHTML = [
-    ['Discarded waste', kg(waste.totalWaste), 'Recorded discarded food'], ['Estimated purchases', `₱${Number(costs.summary.totalEstimated || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Purchase estimates in this period'],
-    ['Payments released', `₱${Number(costs.summary.totalPaid || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 'Released purchase payments'], ['Suppliers tracked', supplier.suppliers.length, 'Suppliers with deliveries in 90 days']
-  ].map(([label, value, note]) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><small>${escapeHTML(note)}</small></div>`).join('');
+    ['Discarded waste', 'waste', kg, true, 'Recorded discarded food'],
+    ['Total kilos out', 'kilos_out', kg, false, current.unweighed_takeouts || previous.unweighed_takeouts ? `Cooked food sent out · ${current.unweighed_takeouts} current / ${previous.unweighed_takeouts} previous takeout entries lack weights` : 'Cooked food sent to service & takeout'],
+    ['Estimated purchases', 'estimated', money, false, 'Approved purchase estimates'],
+    ['Payments released', 'paid', money, false, 'Released purchase payments']
+  ].map(([label, key, format, lowerIsBetter, note]) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${escapeHTML(format(current[key]))}</strong>${reportComparison(current[key], previous[key], comparisonLabel, lowerIsBetter, format)}<small>${escapeHTML(note)}</small></div>`).join('');
+  if (Number(previous.waste) > 0 && Number(current.waste) > Number(previous.waste)) reportWasteFlag = `Waste up ${((Number(current.waste) / Number(previous.waste) - 1) * 100).toFixed(1)}% ${comparisonLabel}.`;
+  else if (!Number(previous.waste) && Number(current.waste) > 0) reportWasteFlag = `Waste recorded: ${kg(current.waste)}; none in the previous period.`;
+  renderReportAlert();
+  $('#waste-dish-summary').textContent = `${waste.wasteByDish.length} dishes · ${kg(waste.totalWaste)} discarded`;
+  $('#waste-trend-summary').textContent = `${waste.wasteByTime.length} days with waste · ${kg(waste.totalWaste)} total`;
+  $('#waste-table-summary').textContent = `· ${waste.wasteByDish.length} dishes`;
   const total = $('#waste-total'); if (total) total.textContent = `${kg(waste.totalWaste)} discarded`;
   const wasteRows = waste.wasteByDish.map((row) => ({ ...row, average: row.occurrences ? Number(row.total_kilos) / Number(row.occurrences) : 0 }));
-  const wasteChart = $('#waste-chart'); if (wasteChart) wasteChart.innerHTML = barChart(wasteRows.slice(0, 10), 'name', 'total_kilos');
+  const wasteChart = $('#waste-chart'); if (wasteChart) wasteChart.innerHTML = barChart(wasteRows.slice(0, 4), 'name', 'total_kilos');
   const wasteTable = $('#waste-table'); if (wasteTable) wasteTable.innerHTML = reportTable(wasteRows, [['Dish', 'name'], ['Total discarded', 'total_kilos', kg], ['Events', 'occurrences'], ['Average / event', 'average', kg], ['Reasons', 'reasons']]);
   const trend = $('#waste-trend-chart'); if (trend) trend.innerHTML = wasteTrendChart(waste.wasteByTime);
-  const turnoverSummary = $('#turnover-summary'); if (turnoverSummary) turnoverSummary.textContent = `${turnover.turnover.length} stock items`;
+  const turnoverSummary = $('#turnover-summary'); if (turnoverSummary) turnoverSummary.textContent = `${turnover.turnover.length} stock items · ${kg(turnover.turnover.reduce((sum, row) => sum + Number(row.consumed || 0), 0))} used`;
   const supplierSummary = $('#supplier-summary'); if (supplierSummary) supplierSummary.textContent = `${supplier.suppliers.length} suppliers · Last 90 days`;
-  const serviceSummary = $('#service-cost-summary'); if (serviceSummary) serviceSummary.textContent = `${serviceCost.services.length} services · Estimated cost`;
+  const serviceSummary = $('#service-cost-summary'); if (serviceSummary) serviceSummary.textContent = `${serviceCost.services.length} services · ${money(serviceCost.services.reduce((sum, row) => sum + Number(row.estimated_food_cost || 0), 0))} estimated`;
   const turnoverTable = $('#turnover-table'); if (turnoverTable) turnoverTable.innerHTML = reportTable(turnover.turnover, [['Item', 'name'], ['Category', 'category'], ['Received', 'received', kg], ['Consumed', 'consumed', kg], ['On hand', 'on_hand', kg], ['Turnover ratio', 'turnover_ratio']]);
   const supplierTable = $('#supplier-table'); if (supplierTable) supplierTable.innerHTML = reportTable(supplier.suppliers, [['Supplier', 'supplier_name'], ['Deliveries', 'delivery_count'], ['Accepted', 'total_accepted', kg], ['Rejected', 'total_rejected', kg], ['Quality score', 'quality_score', (value) => `${value}%`], ['Last delivery', 'last_delivery', (value) => value ? new Date(value).toLocaleDateString() : '—']]);
-  const costSummary = $('#cost-summary'); if (costSummary) costSummary.textContent = `Estimated ${Number(costs.summary.totalEstimated || 0).toFixed(2)} · Paid ${Number(costs.summary.totalPaid || 0).toFixed(2)}`;
+  const costSummary = $('#cost-summary'); if (costSummary) costSummary.textContent = `Estimated ${money(costs.summary.totalEstimated)} · Paid ${money(costs.summary.totalPaid)}`;
   const costTable = $('#cost-table'); if (costTable) costTable.innerHTML = reportTable(costs.variance, [['Purchase', 'reference'], ['Estimate', 'total_estimate', (value) => Number(value).toFixed(2)], ['Paid', 'paid', (value) => Number(value).toFixed(2)], ['Variance', 'variance', (value) => Number(value).toFixed(2)]]);
   const avg = fulfillment.averages || {};
   const avgText = (value) => value == null ? '—' : `${Number(value).toFixed(1)} min`;
@@ -1377,9 +1473,14 @@ async function loadReports() {
   const fulfillmentTable = $('#fulfillment-table'); if (fulfillmentTable) fulfillmentTable.innerHTML = reportTable(fulfillment.requests, [['Request', 'reference'], ['Service', 'service'], ['Status', 'status'], ['Requested by', 'requested_by_name'], ['Approval', 'approval_minutes', avgText], ['Fulfillment', 'fulfillment_minutes', avgText], ['Total', 'total_minutes', avgText]]);
   const serviceCostTable = $('#service-cost-table'); if (serviceCostTable) serviceCostTable.innerHTML = reportTable(serviceCost.services, [['Service', 'service'], ['Batches', 'batches'], ['Raw input', 'raw_kilos', kg], ['Cooked output', 'cooked_kilos', kg], ['Yield', 'average_yield'], ['Estimated cost', 'estimated_food_cost', (value) => Number(value || 0).toFixed(2)]]);
   const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
-  if (status) status.textContent = `Updated ${new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' })} · ${ { daily: 'Today', weekly: 'Last 7 days', monthly: 'Last 30 days' }[period]} · Manila`;
+  $('#forecast-summary').textContent = `${kg(forecast.forecast.reduce((sum, row) => sum + Number(row.forecast_next_2_weeks || 0), 0))} next 2 weeks · Based on 30 days`;
+  reportUpdatedAt = updatedAt;
+  try { sessionStorage.setItem(cacheKey, JSON.stringify({ updatedAt, results })); } catch { /* Reports still work without storage. */ }
+  reportRefreshing = false;
+  updateReportTimestamp();
   $('#reports-results').hidden = false;
   $('#print-reports').disabled = false;
+  $$('[data-report-export]').forEach(button => { button.disabled = false; });
 }
 let backupLoad = 0;
 async function loadBackups() {
@@ -1396,13 +1497,7 @@ async function loadBackups() {
   if (load !== backupLoad || state.user.id !== userId) return;
   const { backups } = result;
   if (container) container.innerHTML = backups.length ? `<table><thead><tr><th>Backup</th><th>Created</th><th>Size</th><th>Actions</th></tr></thead><tbody>${backups.map((backup) => `<tr><td>${escapeHTML(backup.name)}</td><td>${escapeHTML(new Date(backup.created).toLocaleString())}</td><td>${(backup.size / 1024 / 1024).toFixed(2)} MB</td><td><button class="secondary" data-download-backup="${escapeHTML(backup.name)}">Download</button>${state.user.role === 'OWNER' ? ` <button class="secondary" data-restore-backup="${escapeHTML(backup.name)}">Restore</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No backups yet. Create one above.</p>';
-  $$('[data-download-backup]').forEach((button) => button.addEventListener('click', async () => {
-    try {
-      const response = await fetch('/api/backups/download?name=' + encodeURIComponent(button.dataset.downloadBackup), { headers: { 'x-user-id': state.user.id } });
-      if (!response.ok) throw new Error('Could not download backup.');
-      const blob = await response.blob(); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = button.dataset.downloadBackup; link.click(); URL.revokeObjectURL(link.href);
-    } catch (error) { feedback(error.message, true); }
-  }));
+  $$('[data-download-backup]').forEach(button => button.addEventListener('click', () => exportUI.backups(backups, button.dataset.downloadBackup)));
   $$('[data-restore-backup]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy || state.user.id !== userId) return;
     state.busy = true;
@@ -1418,6 +1513,18 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  reportLoad++;
+  reportUpdatedAt = 0;
+  reportLastAttemptAt = 0;
+  reportLoadError = '';
+  reportRefreshing = false;
+  reportPendingEods = 0;
+  reportWasteFlag = '';
+  $('#reports-results').hidden = true;
+  renderReportAlert();
+  setEodReviewMessage();
+  $('#eod-inbox-list').innerHTML = '';
+  takeout.reset();
   state.activityPeople = [];
   resetPersonForm();
   peopleRecords = [];
@@ -1441,7 +1548,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
+  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
@@ -1450,6 +1557,18 @@ function useStation(user, initial = false) {
   $('#inventory-management-status').textContent = '';
   lockInventoryManager();
   document.querySelector('.tabs').classList.toggle('owner-nav', ['OWNER', 'MANAGER'].includes(user.role));
+  const navigation = document.querySelector('.tabs');
+  const navigationButtons = $$('nav.tabs > [data-task]');
+  navigationButtons.forEach((button, index) => { button.dataset.navPosition ??= String(index); });
+  const navigationOrder = button => {
+    if (['OWNER', 'MANAGER'].includes(user.role)) {
+      if (button.dataset.task === 'overview') return -2;
+      if (button.dataset.task === 'approvals') return -1;
+      if (button.dataset.task === 'override') return navigationButtons.length;
+    }
+    return Number(button.dataset.navPosition);
+  };
+  navigationButtons.sort((a, b) => navigationOrder(a) - navigationOrder(b)).forEach(button => navigation.append(button));
   $$('nav.tabs > [data-task]').forEach((button) => {
     button.hidden = button.dataset.task === 'override' ? !hasOversightTab : hasOversightTab && oversightTasks.includes(button.dataset.task) ? true : !allowed.includes(button.dataset.task);
   });
@@ -1461,7 +1580,7 @@ function useStation(user, initial = false) {
   const lastUndo = store.get(`last-undo:${user.id}`);
   if (lastUndo) feedback('Your last saved entry can be undone or reviewed in Recent activity.', false, lastUndo);
   const last = store.get(`task:${user.id}`);
-  const startingTask = ['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : (allowed.includes(last) ? last : tasks[user.role][0]);
+  const startingTask = allowed.includes(last) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
   $('#eod-date').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   $('#eod-service').value = store.get('eod-service', 'ALL');
   resetEodPreview();
@@ -1470,7 +1589,7 @@ function useStation(user, initial = false) {
 async function start() {
   $('#retry-start').disabled = true;
   try {
-    state.bootstrap = await api('/api/bootstrap');
+    state.bootstrap = await api('/api/bootstrap', { headers: { 'x-user-id': store.get('station', 'kitchen-1') } });
     state.bootstrap.items = normalizeStockItems(state.bootstrap.items);
     $('#station-select').innerHTML = state.bootstrap.users.map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
     populateStockOptions();
@@ -1523,14 +1642,20 @@ $$('[data-eod-method]').forEach(button => button.addEventListener('click', () =>
 }));
 $('#eod-service').addEventListener('change', () => { store.set('eod-service', $('#eod-service').value); resetEodPreview(); });
 $('#eod-date').addEventListener('change', resetEodPreview);
-$('#print-eod').addEventListener('click', () => window.print());
-$('#refresh-eod-inbox').addEventListener('click', loadEodInbox);
+$('#print-eod').addEventListener('click', () => exportUI.open('eod', 'print'));
+
 $('#override-task').addEventListener('change', (event) => setTask(event.target.value));
 $('#return-to-override').addEventListener('click', () => setTask('override'));
-$('#station-select').addEventListener('change', (event) => useStation(state.bootstrap.users.find((user) => user.id === event.target.value)));
+$('#station-select').addEventListener('change', event => {
+  const user = state.bootstrap.users.find(user => user.id === event.target.value);
+  if (state.user.role === 'ONLINE_MARKETING' || user.role === 'ONLINE_MARKETING') {
+    store.set('station', user.id);
+    location.reload();
+  } else useStation(user);
+});
 $('#current-service').addEventListener('change', () => { store.set('service', $('#current-service').value); Object.keys(forms).forEach(updateSummary); });
 $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.undo, $('#undo-button')));
-$('#print-custody').addEventListener('click', () => window.print());
+$('#print-custody').addEventListener('click', () => exportUI.open('activity', 'print'));
 $('#refresh-cooked').addEventListener('click', () => { if (!state.busy) loadCookedBatches().catch(error => feedback(error.message, true)); });
 $('#refresh-dishes').addEventListener('click', () => { if (!state.busy) loadDishStatus(); });
 $('#display-all').addEventListener('click', () => {
@@ -1558,39 +1683,64 @@ $('#clear-activity-filter').addEventListener('click', () => {
   populateActivityFilters();
   renderActivity();
 });
-$('#reports-filter')?.addEventListener('submit', (event) => {
-  event.preventDefault();
-  loadReports().catch((error) => feedback(error.message, true));
-});
+$('#reports-filter')?.addEventListener('submit', event => { event.preventDefault(); loadReports().catch(error => feedback(error.message, true)); });
+function setReportCustomOpen(open) {
+  $('#reports-custom-dates').hidden = !open;
+  $('[data-report-period="custom"]').setAttribute('aria-expanded', String(open));
+}
 $$('[data-report-period]').forEach(button => button.addEventListener('click', () => {
   if (state.busy) return;
-  $('#reports-period').value = button.dataset.reportPeriod;
-  loadReports().catch(error => feedback(error.message, true));
-}));
-$('#review-report-eods').addEventListener('click', () => {
-  $('#eod-inbox').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  $('#refresh-eod-inbox').focus({ preventScroll: true });
-});
-$('#download-report').addEventListener('click', () => {
-  const exportType = $('#reports-export')?.value;
-  if (exportType) {
-    $('#download-report').disabled = true;
-      fetch(`/api/reports/export?type=${encodeURIComponent(exportType)}&period=${encodeURIComponent($('#reports-period').value)}`, { headers: { 'x-user-id': state.user.id } })
-      .then(async (response) => {
-        if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'Export failed.');
-        const blob = await response.blob();
-        const filename = response.headers.get('content-disposition')?.match(/filename="?([^";]+)"?/)?.[1] || `${exportType}-report.csv`;
-        const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = filename; link.click(); URL.revokeObjectURL(link.href);
-      })
-      .catch((error) => feedback(error.message, true))
-      .finally(() => { $('#download-report').disabled = false; });
+  const period = button.dataset.reportPeriod;
+  if (period === 'custom' && $('#reports-period').value === 'custom') {
+    setReportCustomOpen($('#reports-custom-dates').hidden);
     return;
   }
-  $('#reports-status').textContent = 'Choose an export type before downloading.';
-  $('#reports-export').focus();
+  $('#reports-period').value = period;
+  setReportCustomOpen(period === 'custom');
+  if (period === 'custom') $('#reports-export-menu').open = false;
+  $$('#reports-custom-dates input').forEach(input => { input.disabled = period !== 'custom'; });
+  if (period === 'custom' && (!$('#reports-start').value || !$('#reports-end').value)) {
+    const end = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    $('#reports-end').value = end;
+    $('#reports-start').value = new Date(Date.parse(end + 'T00:00:00Z') - 29 * 86400000).toISOString().slice(0, 10);
+  }
+  loadReports().catch(error => feedback(error.message, true));
+}));
+$$('#reports-custom-dates input').forEach(input => input.addEventListener('change', () => {
+  if ($('#reports-period').value === 'custom') loadReports().catch(error => feedback(error.message, true));
+}));
+$('#review-report-eods').addEventListener('click', () => {
+  const panel = $('#eod-inbox');
+  panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  panel.focus({ preventScroll: true });
+  const pending = $('[data-eod-pending]', panel);
+  if (pending) { pending.open = true; pending.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('summary', pending).focus({ preventScroll: true }); }
 });
-$('#refresh-reports')?.addEventListener('click', () => loadReports().catch((error) => feedback(error.message, true)));
-$('#print-reports')?.addEventListener('click', () => window.print());
+$$('[data-report-export]').forEach(button => button.addEventListener('click', () => {
+  $('#reports-export-menu').open = false;
+  exportUI.open('reports', 'csv', button.dataset.reportExport);
+}));
+$('#reports-retry').addEventListener('click', () => loadReports().catch(error => feedback(error.message, true)));
+$('#print-reports').addEventListener('click', () => { $('#reports-export-menu').open = false; exportUI.open('reports', 'print'); });
+document.addEventListener('click', event => {
+  if (!event.target.closest('#reports-export-menu')) $('#reports-export-menu').open = false;
+  if (!event.target.closest('.reports-custom-menu')) setReportCustomOpen(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('#reports-custom-dates').hidden) {
+    setReportCustomOpen(false);
+    $('[data-report-period="custom"]').focus();
+  }
+});
+window.setInterval(async () => {
+  if (state.task !== 'reports' || document.hidden || state.busy || reportRefreshing) return;
+  updateReportTimestamp();
+  if (!reportLastAttemptAt || Date.now() - reportLastAttemptAt < 20000 || $('#reports-export-menu').open || document.activeElement?.closest('#reports-custom-dates')) return;
+  try {
+    await loadReports(true);
+    if (state.task === 'reports' && !document.activeElement?.closest('#eod-inbox') && !$$('#eod-inbox textarea').some(input => input.value.trim())) await loadEodInbox(true);
+  } catch { /* The report status offers retry after a failed automatic update. */ }
+}, 20000);
 let reportPrintState = [];
 window.addEventListener('beforeprint', () => {
   if (state.task !== 'reports') return;
@@ -1633,22 +1783,8 @@ $('#stock-overview-table').addEventListener('click', event => {
   renderStockOverview();
   $('#' + id).focus();
 });
-$('#export-stock-xlsx').addEventListener('click', () => {
-  const blob = createStockWorkbook(overviewStockItems(), $('#stock-overview-date').textContent);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `stock-on-hand-${manilaDishDate()}.xlsx`;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
-$('#print-stock-pdf').addEventListener('click', () => {
-  document.body.classList.add('printing-stock');
-  window.print();
-});
-window.addEventListener('afterprint', () => document.body.classList.remove('printing-stock'));
+$('#export-stock-xlsx').addEventListener('click', () => exportUI.open('stock', 'xlsx'));
+$('#print-stock-pdf').addEventListener('click', () => exportUI.open('stock', 'print'));
 $('#manage-inventory').addEventListener('click', () => {
   if (state.busy || !oversightRoles.includes(state.user.role)) return;
   setTask('inventory');
@@ -1656,23 +1792,34 @@ $('#manage-inventory').addEventListener('click', () => {
 $('#refresh-stock').addEventListener('click', async () => {
   const button = $('#refresh-stock');
   button.disabled = true;
-  try { await refreshStock(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
+  try { if (state.task === 'overview') await loadOverview(); else if (state.user.role !== 'ONLINE_MARKETING') await refreshStock(); if (state.task === 'inventory') await loadInventoryManager(); feedback('Stock availability updated.'); }
   catch (error) { feedback(error.message, true); }
   finally { button.disabled = false; }
 });
-const personRoleNames = { OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', KITCHEN: 'Kitchen', WAITER: 'Waiter' };
+const personRoleNames = { ONLINE_MARKETING: 'Online Marketing', OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', KITCHEN: 'Kitchen', WAITER: 'Waiter' };
+const personRoleDescriptions = {
+  ONLINE_MARKETING: 'View available takeout foods, quantities and prices.',
+  OWNER: 'Full access to operations, backups and people.',
+  MANAGER: 'Inventory, approvals, reports and staff accounts.',
+  ACCOUNTANT: 'Deliveries, payments and end-of-day reports.',
+  KITCHEN: 'Cooking, service logs, stock and end-of-day reports.',
+  WAITER: 'Dish displays, service logs and end-of-day reports.'
+};
 let peopleRecords = [];
 let peopleAvailable = false;
 let peopleAttempt = null;
 function resetPersonForm() {
   $('#person-form').reset();
   $('#person-form').elements.namedItem('id').value = '';
-  $('#person-user-id').value = '';
+  $$('#person-role input').forEach(input => { input.checked = false; });
   $('#person-password').required = true;
+  $('#person-password').type = 'password';
+  $('#person-toggle-password').textContent = 'Show';
+  $('#person-toggle-password').setAttribute('aria-pressed', 'false');
   $('#person-password-label').textContent = 'Password';
-  $('#person-form-title').textContent = 'Add person';
   $('#person-save').textContent = 'Add person';
   $('#person-save').formNoValidate = false;
+  $('#person-delete').hidden = true;
   $('#person-error').hidden = true;
 }
 function lockPeople(saving) {
@@ -1689,12 +1836,12 @@ async function loadPeople() {
     const { people, roles } = await api('/api/people');
     if (state.user.id !== actorId) return;
     peopleRecords = people;
-    const role = $('#person-role').value;
-    $('#person-role').innerHTML = '<option value="">Choose a role</option>' + roles.map(value => `<option value="${value}">${personRoleNames[value]}</option>`).join('');
-    if (roles.includes(role)) $('#person-role').value = role;
-    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button><button type="button" class="text-button" data-person-delete="${person.id}" aria-label="Delete ${escapeHTML(person.fullName)}">Delete</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No people added yet.</p>';
+    $('#people-count').textContent = people.length;
+    const role = $('#person-role input:checked')?.value;
+    $('#person-role').innerHTML = roles.map(value => `<label class="people-role-card"><input type="radio" name="role" value="${escapeHTML(value)}" required ${value === role ? 'checked' : ''} aria-describedby="person-role-${value.toLowerCase()}-description"><span><strong>${personRoleNames[value]}</strong><small id="person-role-${value.toLowerCase()}-description">${personRoleDescriptions[value]}</small></span></label>`).join('');
+    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
     peopleAvailable = true;
-    $('#people-message').textContent = `${people.length} ${people.length === 1 ? 'person' : 'people'}`;
+    $('#people-message').textContent = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} added` : 'No one added yet';
   } catch (error) {
     if (state.user.id !== actorId) return;
     $('#people-message').textContent = `Could not load people. ${error.message}`;
@@ -1740,28 +1887,43 @@ $('#person-form').addEventListener('submit', event => {
   const data = Object.fromEntries(new FormData(event.currentTarget));
   savePerson({ action: data.id ? 'edit' : 'add', ...data });
 });
+$('#person-toggle-password').addEventListener('click', () => {
+  const visible = $('#person-password').type === 'password';
+  $('#person-password').type = visible ? 'text' : 'password';
+  $('#person-toggle-password').textContent = visible ? 'Hide' : 'Show';
+  $('#person-toggle-password').setAttribute('aria-pressed', String(visible));
+});
 $('#person-cancel').addEventListener('click', () => { if (!state.busy && !peopleAttempt) resetPersonForm(); });
 $('#refresh-people').addEventListener('click', () => { if (!state.busy) loadPeople(); });
 $('#people-list').addEventListener('click', async event => {
   if (state.busy || peopleAttempt) return;
   const edit = event.target.closest('[data-person-edit]');
-  const remove = event.target.closest('[data-person-delete]');
-  if (!edit && !remove) return;
-  const person = peopleRecords.find(person => person.id === Number(edit?.dataset.personEdit || remove?.dataset.personDelete));
+  if (!edit) return;
+  const person = peopleRecords.find(person => person.id === Number(edit.dataset.personEdit));
   if (!person?.canManage) return;
   if (edit) {
     const form = $('#person-form');
     for (const field of ['id', 'fullName', 'username', 'role']) form.elements.namedItem(field).value = person[field];
-    $('#person-user-id').value = person.userId;
     $('#person-password').value = '';
+    $('#person-password').type = 'password';
+    $('#person-toggle-password').textContent = 'Show';
+    $('#person-toggle-password').setAttribute('aria-pressed', 'false');
     $('#person-password').required = false;
     $('#person-password-label').textContent = 'New password (optional)';
-    $('#person-form-title').textContent = 'Edit person';
     $('#person-save').textContent = 'Save changes';
+    $('#person-delete').hidden = false;
     $('#person-error').hidden = true;
     form.elements.namedItem('fullName').focus();
-  } else if (await confirmAction(`Delete ${person.fullName} (${person.username})?`, 'Delete person')) {
-    savePerson({ action: 'delete', id: person.id });
+  }
+});
+$('#person-delete').addEventListener('click', async () => {
+  if (state.busy || peopleAttempt || !peopleAvailable) return;
+  const personId = Number($('#person-form').elements.namedItem('id').value);
+  const person = peopleRecords.find(person => person.id === personId);
+  if (!person?.canManage) return;
+  if (await confirmAction(`Delete ${person.fullName} (${person.username})?`, 'Delete User')) {
+    if (Number($('#person-form').elements.namedItem('id').value) !== personId) return;
+    await savePerson({ action: 'delete', id: person.id });
   }
 });
 $('#retry-start').addEventListener('click', start);
@@ -1937,7 +2099,8 @@ $('#inventory-management-list').addEventListener('click', async event => {
   await saveInventoryChange({ action, id: item.id });
 });
 document.addEventListener('keydown', event => {
-  if (event.target.matches('input[type="number"]') && ['ArrowUp', 'ArrowDown'].includes(event.key)) event.preventDefault();
+  if (event.target.matches?.('input[type="number"]') && ['ArrowUp', 'ArrowDown'].includes(event.key)) event.preventDefault();
+  if (event.key === 'Escape' && $('#reports-export-menu').open) { $('#reports-export-menu').open = false; $('#reports-export-menu summary').focus(); }
 });
 window.addEventListener('storage', updateSyncStatus);
 window.addEventListener('online', checkConnection);
@@ -1949,5 +2112,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
+const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
+const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();
