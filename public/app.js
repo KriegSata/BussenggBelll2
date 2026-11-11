@@ -941,7 +941,14 @@ $('#payment-batch-button').addEventListener('click', () => {
   const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
   if (!rows.length || rows.some(p => p.supplier_id !== rows[0].supplier_id)) { feedback('Select purchases for one supplier.', true); return; }
   const outstanding = p => Math.max(0, Number(p.total_estimate || 0) - Number(p.released_total || 0));
-  $('#payment-review-content').innerHTML = `<h2>Review payment · ${escapeHTML(rows[0].supplier_name || 'Supplier not set')}</h2><p>Status: Ready to pay</p><p>Payee: ${escapeHTML(rows[0].supplier_name || 'Supplier not set')}</p><p>Account: ${escapeHTML(rows[0].bank_name || 'Not specified')} · ${escapeHTML(rows[0].account_name || '')} · ${escapeHTML(rows[0].account_number || '')}</p><p>${escapeHTML(rows[0].payment_instructions || '')}</p><label>Payment method<select id="payment-batch-method"><option value="BANK">Bank transfer</option><option value="GCASH">GCash</option><option value="CASH">Cash</option></select></label><ul>${rows.map(p => `<li>${escapeHTML(p.reference)} · ${Array.isArray(p.items) ? p.items.map(item => `${escapeHTML(item.name)} ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')}`).join(', ') : ''} · ₱${outstanding(p).toFixed(2)}</li>`).join('')}</ul><strong>Grand total: ₱${rows.reduce((sum,p) => sum + outstanding(p),0).toFixed(2)}</strong>`;
+  const payee = rows[0];
+  const method = /gcash/i.test(payee.bank_name || '') ? 'GCASH' : 'BANK';
+  const methodLabel = method === 'GCASH' ? 'GCash' : 'Bank transfer';
+  $('#payment-review-content').dataset.method = method;
+  $('#payment-review-content').innerHTML = `<h2>Review payment · ${escapeHTML(payee.supplier_name || 'Supplier not set')}</h2><section class="payment-review-payee"><h3>Payee details</h3><dl><div><dt>Bank / wallet</dt><dd>${escapeHTML(payee.bank_name || 'Not provided')}</dd></div><div><dt>Account name</dt><dd>${escapeHTML(payee.account_name || 'Not provided')}</dd></div><div><dt>Account number</dt><dd>${escapeHTML(payee.account_number || 'Not provided')}</dd></div><div><dt>Payment method</dt><dd>${methodLabel}</dd></div></dl></section><div class="payment-review-invoices"><table><thead><tr><th>Invoice #</th><th>Item</th><th>Amount</th></tr></thead><tbody>${rows.map(p => {
+    const itemNames = Array.isArray(p.items) && p.items.length ? p.items.map(item => `${escapeHTML(item.name)}${item.quantity ? ` · ${Number(item.quantity).toLocaleString()} ${escapeHTML(item.unit || '')}` : ''}`).join(', ') : escapeHTML(p.invoice_description || '—');
+    return `<tr><td>${escapeHTML(p.reference)}</td><td>${itemNames}</td><td>${requestMoney(outstanding(p))}</td></tr>`;
+  }).join('')}</tbody></table></div><p class="payment-review-total"><span>Grand total</span><strong>${requestMoney(rows.reduce((sum,p) => sum + outstanding(p),0))}</strong></p>`;
   $('#payment-review-dialog').showModal();
 });
 $('#payment-confirm').addEventListener('click', async () => {
@@ -950,7 +957,7 @@ $('#payment-confirm').addEventListener('click', async () => {
   if (!rows.length) return;
   state.busy = true;
   try {
-    const method = $('#payment-batch-method').value;
+    const method = $('#payment-review-content').dataset.method || 'BANK';
     await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method });
     selectedPaymentPurchases.clear();
     $('#payment-review-dialog').close();
