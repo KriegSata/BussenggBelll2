@@ -1435,11 +1435,11 @@ async function loadReports(background = false) {
   const current = summary.current, previous = summary.previous;
   const metrics = $('#reports-metrics');
   if (metrics) metrics.innerHTML = [
-    ['Discarded waste', 'waste', kg, true, 'Recorded discarded food'],
-    ['Total kilos out', 'kilos_out', kg, false, current.unweighed_takeouts || previous.unweighed_takeouts ? `Cooked food sent out · ${current.unweighed_takeouts} current / ${previous.unweighed_takeouts} previous takeout entries lack weights` : 'Cooked food sent to service & takeout'],
-    ['Estimated purchases', 'estimated', money, false, 'Approved purchase estimates'],
-    ['Payments released', 'paid', money, false, 'Released purchase payments']
-  ].map(([label, key, format, lowerIsBetter, note]) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${escapeHTML(format(current[key]))}</strong>${reportComparison(current[key], previous[key], comparisonLabel, lowerIsBetter, format)}<small>${escapeHTML(note)}</small></div>`).join('');
+    ['Discarded waste', 'waste', kg, true],
+    ['Total kilos out', 'kilos_out', kg, false],
+    ['Estimated purchases', 'estimated', money, false],
+    ['Payments released', 'paid', money, false]
+  ].map(([label, key, format, lowerIsBetter]) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${escapeHTML(format(current[key]))}</strong>${reportComparison(current[key], previous[key], comparisonLabel, lowerIsBetter, format)}</div>`).join('');
   if (Number(previous.waste) > 0 && Number(current.waste) > Number(previous.waste)) reportWasteFlag = `Waste up ${((Number(current.waste) / Number(previous.waste) - 1) * 100).toFixed(1)}% ${comparisonLabel}.`;
   else if (!Number(previous.waste) && Number(current.waste) > 0) reportWasteFlag = `Waste recorded: ${kg(current.waste)}; none in the previous period.`;
   renderReportAlert();
@@ -1456,8 +1456,9 @@ async function loadReports(background = false) {
   const serviceSummary = $('#service-cost-summary'); if (serviceSummary) serviceSummary.textContent = `${serviceCost.services.length} services · ${money(serviceCost.services.reduce((sum, row) => sum + Number(row.estimated_food_cost || 0), 0))} estimated`;
   const turnoverTable = $('#turnover-table'); if (turnoverTable) turnoverTable.innerHTML = reportTable(turnover.turnover, [['Item', 'name'], ['Category', 'category'], ['Received', 'received', kg], ['Consumed', 'consumed', kg], ['On hand', 'on_hand', kg], ['Turnover ratio', 'turnover_ratio']]);
   const supplierTable = $('#supplier-table'); if (supplierTable) supplierTable.innerHTML = reportTable(supplier.suppliers, [['Supplier', 'supplier_name'], ['Deliveries', 'delivery_count'], ['Accepted', 'total_accepted', kg], ['Rejected', 'total_rejected', kg], ['Quality score', 'quality_score', (value) => `${value}%`], ['Last delivery', 'last_delivery', (value) => value ? new Date(value).toLocaleDateString() : '—']]);
-  const costSummary = $('#cost-summary'); if (costSummary) costSummary.textContent = `Estimated ${money(costs.summary.totalEstimated)} · Paid ${money(costs.summary.totalPaid)}`;
-  const costTable = $('#cost-table'); if (costTable) costTable.innerHTML = reportTable(costs.variance, [['Purchase', 'reference'], ['Estimate', 'total_estimate', (value) => Number(value).toFixed(2)], ['Paid', 'paid', (value) => Number(value).toFixed(2)], ['Variance', 'variance', (value) => Number(value).toFixed(2)]]);
+  const itemCosts=costs.items||[],invoicedItems=itemCosts.filter(item=>item.actual_cost!==null);
+  const costSummary = $('#cost-summary'); if(costSummary)costSummary.textContent=invoicedItems.length+' invoiced items · Variance '+money(invoicedItems.reduce((sum,item)=>sum+Number(item.variance||0),0));
+  const costTable=$('#cost-table');if(costTable)costTable.innerHTML=itemCosts.length?'<table><thead><tr><th>Item</th><th>Estimated cost</th><th>Actual invoice cost</th><th>Variance</th></tr></thead><tbody>'+itemCosts.map(item=>'<tr><td><button type="button" class="item-cost-link" data-item-cost="'+item.stock_item_id+'" aria-haspopup="dialog">'+escapeHTML(item.name)+'</button><br><small>'+escapeHTML(item.unit)+'</small></td>'+['estimated_cost','actual_cost','variance'].map(key=>'<td>'+escapeHTML(item[key]===null?'—':money(item[key]))+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<p class="muted">No inventory items available.</p>';
   const avg = fulfillment.averages || {};
   const avgText = (value) => value == null ? '—' : `${Number(value).toFixed(1)} min`;
   const averageEl = $('#fulfillment-averages'); if (averageEl) averageEl.textContent = `Avg approval ${avgText(avg.avg_approval_minutes)} · fulfillment ${avgText(avg.avg_fulfillment_minutes)} · total ${avgText(avg.avg_total_minutes)}`;
@@ -2099,6 +2100,7 @@ let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
 const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
+const itemCostChart = createItemCostChart({api,state,$,$$,escapeHTML});
 const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,postAction,id,today:manilaDishDate});
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -329,12 +329,30 @@
       </aside>
     </div>
   </main>
+<dialog id="item-cost-dialog" aria-labelledby="item-cost-title">
+    <header class="item-cost-header">
+      <div class="item-cost-heading"><nav class="item-cost-breadcrumb" aria-label="Breadcrumb">Reports <span aria-hidden="true">/</span> Cost tracking</nav><h2 id="item-cost-title">Item cost &amp; variance</h2></div>
+      <div class="item-cost-header-actions"><button type="button" id="item-cost-range" popovertarget="item-cost-date-menu" aria-label="Date range and location"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2v4m6-4v4"/></svg><span id="item-cost-range-label">Date range · Manila</span></button><button type="button" id="item-cost-close" aria-label="Close price history"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div>
+    </header>
+    <div id="item-cost-date-menu" popover><strong>Reporting period · Manila</strong><p id="item-cost-date-range"></p><div role="group" aria-label="Choose reporting period"><button type="button" data-item-cost-period="weekly" aria-pressed="false">Week</button><button type="button" data-item-cost-period="monthly" aria-pressed="true">Month</button><button type="button" data-item-cost-period="yearly" aria-pressed="false">Year</button></div></div>
+    <p id="item-cost-status" role="status" aria-live="polite" hidden></p><button type="button" id="item-cost-retry" class="secondary" hidden>Retry</button>
+    <div id="item-cost-body">
+      <div id="item-cost-totals" class="item-cost-totals" aria-live="polite"></div>
+      <section class="item-price-panel" aria-labelledby="item-price-heading">
+        <div class="item-price-header"><h3 id="item-price-heading">Price per Unit</h3><span id="item-cost-estimate-legend" class="item-cost-estimate-legend"><span aria-hidden="true"></span>Estimate</span><div class="item-cost-periods" role="group" aria-label="Item price period"><button type="button" data-item-cost-period="weekly" aria-pressed="false">Week</button><button type="button" data-item-cost-period="monthly" aria-pressed="true">Month</button><button type="button" data-item-cost-period="yearly" aria-pressed="false">Year</button></div></div>
+        <div id="item-cost-chart"><div id="item-cost-svg" tabindex="0" role="group" aria-label="Price chart. Use Left and Right arrow keys to inspect prices, or read Price history below." aria-describedby="item-cost-announcement" hidden></div><p id="item-cost-empty" class="item-cost-empty">Loading item prices…</p></div>
+        <span id="item-cost-announcement" class="sr-only" aria-live="polite"></span>
+      </section>
+      <div class="item-cost-note"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5m0-8v.5"/></svg><p id="item-cost-note"></p></div>
+      <section id="item-cost-history" aria-labelledby="item-cost-history-title"><div class="item-cost-history-heading"><h3 id="item-cost-history-title">Price history</h3><span id="item-cost-history-count">0 invoices</span></div><div id="item-cost-data"></div><p id="item-cost-invoice-status" role="status" aria-live="polite" hidden></p></section>
+    </div>
+  </dialog>
   <dialog id="activity-detail-dialog" aria-labelledby="activity-detail-title"><div class="approval-dialog-heading"><h2 id="activity-detail-title">Activity details</h2><button type="button" id="activity-detail-close" class="secondary">Close</button></div><div id="activity-detail-content"></div></dialog>
   <dialog id="approval-detail-dialog" aria-labelledby="approval-detail-title">
     <div class="approval-dialog-heading"><h2 id="approval-detail-title">Approval details</h2><button type="button" id="approval-detail-close" class="secondary" aria-label="Close approval details">Close</button></div>
     <div id="approval-detail-content"></div>
   </dialog>
-  <dialog id="invoice-dialog" aria-labelledby="invoice-title"><form id="invoice-form"><div class="section-heading"><h2 id="invoice-title">Record invoice</h2><button type="button" id="invoice-close" class="secondary">Close</button></div><label>Invoice number<input id="invoice-number" maxlength="200" required></label><div class="form-grid"><label>Invoice total (₱)<input id="invoice-total" type="number" min="0.01" step="0.01" required></label><label>Payment deadline<input id="invoice-due" type="date" required></label></div><label>Digital invoice (PDF or image, up to 1 MB)<input id="invoice-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" required></label><p id="invoice-error" class="form-error" role="alert"></p><div class="form-actions"><button type="submit" id="invoice-save" class="primary">Save invoice</button></div></form></dialog>
+  <dialog id="invoice-dialog" aria-labelledby="invoice-title"><form id="invoice-form"><div class="section-heading"><h2 id="invoice-title">Record invoice</h2><button type="button" id="invoice-close" class="secondary">Close</button></div><label>Invoice number<input id="invoice-number" maxlength="200" required></label><div class="form-grid"><label>Invoice total (₱)<input id="invoice-total" readonly type="number" min="0.01" step="0.01" required></label><label>Payment deadline<input id="invoice-due" type="date" required></label></div><div class="form-grid"><label>Invoice date<input id="invoice-date" type="date" required></label><label>Invoice time (Manila, optional)<input id="invoice-time" type="time" step="1"></label><label>Separate fees / discount (₱)<input id="invoice-adjustment" type="number" step="0.01" value="0"></label></div><div id="invoice-item-lines" class="table-card"></div><p class="muted">Enter actual invoice prices per item. Use a negative adjustment for a discount; separate adjustments are excluded from item-price graphs.</p><label>Digital invoice (PDF or image, up to 1 MB)<input id="invoice-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" required></label><p id="invoice-error" class="form-error" role="alert"></p><div class="form-actions"><button type="submit" id="invoice-save" class="primary">Save invoice</button></div></form></dialog>
   <dialog id="export-dialog" aria-labelledby="export-title">
     <form id="export-options-form">
       <h2 id="export-title">Export</h2>
@@ -368,6 +386,8 @@
   <script src="/takeout.js"></script>
   <script src="/approval-inbox.js"></script>
   <script src="/procurement.js"></script>
+  <script src="/vendor/echarts.min.js"></script>
+  <script src="/item-cost-chart.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

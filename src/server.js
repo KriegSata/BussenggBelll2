@@ -23,6 +23,7 @@ const { reportRange, reportDate, reportTotals } = require('./reporting');
 const { exportStock } = require('./export-stock');
 const replenishment = require('./replenishment');
 const paymentDocuments = require('./payment-documents');
+const itemCosts = require('./item-costs');
 
 const roleNames = {
   OWNER: "Owner / SuperAdmin",
@@ -799,11 +800,11 @@ async function route(req, res) {
       if (!await db.prepare("SELECT id FROM purchase_requests WHERE id=? AND status='APPROVED'").get(purchaseId)) return await json(res,404,{error:'Approved purchase not found.'});
       if (req.method==='GET') {
         const invoice=await db.prepare('SELECT * FROM purchase_invoices WHERE purchase_request_id=?').get(purchaseId);
-        if (invoice) {
+        if (invoice && url.searchParams.get('metadata')!=='1') {
           try { invoice.file=paymentDocuments.attachment(invoice); }
           catch(error) { return await json(res,error.status||400,{error:error.message}); }
         }
-        return await json(res,200,{invoice:invoice||null});
+        return await json(res,200,{invoice:invoice||null,items:await paymentDocuments.invoiceItems(db,purchaseId)});
       }
       await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
       try {
@@ -1243,6 +1244,12 @@ async function route(req, res) {
       `).all();
       return await json(res, 200, { suppliers });
     }
+    const itemCostRoute=pathname.match(/^\/api\/reports\/item-costs\/(\d+)$/);
+    if(req.method==='GET'&&itemCostRoute) {
+      if(!await requireUser(req,res,['OWNER','MANAGER','ACCOUNTANT']))return;
+      try { return await json(res,200,await itemCosts.detail(db,Number(itemCostRoute[1]),url.searchParams.get('period')||'monthly')); }
+      catch(error) { if(error.status)return await json(res,error.status,{error:error.message});throw error; }
+    }
     if (req.method === "GET" && pathname === "/api/reports/cost-tracking") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
@@ -1273,7 +1280,7 @@ async function route(req, res) {
         ORDER BY ABS(COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate) DESC
       `).all();
      const summary = { totalEstimated: purchases.reduce((s, r) => s + (r.estimated || 0), 0), totalPaid: payments.reduce((s, r) => s + r.total, 0) };
-      return await json(res, 200, { period, days, purchases, payments, variance, summary });
+      return await json(res, 200, { period, days, purchases, payments, variance, summary,items:await itemCosts.summary(db,range) });
     }
     if (req.method === "GET" && pathname === "/api/reports/fulfillment-times") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);

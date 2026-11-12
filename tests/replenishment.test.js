@@ -59,7 +59,7 @@ test('cash advance is logged before an invoice; digital invoice and deadline can
   assert.equal(payment.status,201);assert.equal(payment.body.payment.payment_purpose,'ADVANCE');
   assert.equal((await call(`/api/payments/${payment.body.payment.id}/release`,{},'accountant-1')).status,200);
   assert.equal((await call('/api/payments',{purchaseRequestId:purchaseId,amount:100,method:'BANK',paymentPurpose:'INVOICE',dueDate:'2026-12-01'},'accountant-1')).status,400);
-  const invoice={invoiceReference:'INV-TEST',invoiceAmount:500,dueDate:'2026-12-01',invoiceFilename:'invoice.pdf',invoiceFile:'data:application/pdf;base64,JVBERi0xLjQK'};
+  const invoice={invoiceReference:'INV-TEST',invoiceAmount:500,dueDate:'2026-12-01',invoiceDate:'2026-11-11',items:[{stockItemId:ingredient,quantity:5,unitPrice:100}],invoiceFilename:'invoice.pdf',invoiceFile:'data:application/pdf;base64,JVBERi0xLjQK'};
   assert.equal((await call(`/api/purchases/${purchaseId}/invoice`,invoice,'kitchen-1')).status,403);
   assert.equal((await call(`/api/purchases/${purchaseId}/invoice`,{...invoice,invoiceFile:'data:text/html;base64,SGk='},'accountant-1')).status,400);
   assert.equal((await call(`/api/purchases/${purchaseId}/invoice`,invoice,'accountant-1')).status,200);
