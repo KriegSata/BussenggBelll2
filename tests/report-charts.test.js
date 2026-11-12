@@ -13,7 +13,7 @@ function harness() {
     return nodes.get(selector);
   };
   const echarts={init(element,theme,initOptions){const chart={element,initOptions,actions:[],events:{},setOption(option){this.option=option;},resize(){this.resized=true;},getWidth:()=>420,getHeight:()=>250,on(name,fn){this.events[name]=fn;},dispatchAction(action){this.actions.push(action);},dispose(){this.disposed=true;}};charts.push(chart);return chart;}};
-  const context=vm.createContext({echarts,Date});
+  const context=vm.createContext({echarts,Date,attachScaledChartPointer(){}});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../public/report-charts.js'),'utf8'),context);
   const ui=context.createReportCharts({$:node,$$:()=>[],kg:value=>value+' kg',escapeHTML:value=>String(value).replaceAll('<','&lt;').replaceAll('>','&gt;')});
   return {ui,node,charts};

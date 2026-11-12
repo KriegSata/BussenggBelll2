@@ -47,6 +47,7 @@ function createReportCharts({$,$$,escapeHTML:esc,kg}) {
   for(const [selector,kind] of [['#waste-chart','dish'],['#waste-trend-chart','trend']]) {
     const element=$(selector);if(!element)continue;
     const plot={element,kind,chart:null,rows:[],range:null,index:-1,description:''};plots.set(selector,plot);
+    attachScaledChartPointer(element,()=>plot.chart);
     element.closest?.('.report-chart-card')?.addEventListener('toggle',()=>{if(plot.range)draw(plot);});
     element.addEventListener('keydown',event=>{
       if(!plot.chart||!plot.rows.length||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;

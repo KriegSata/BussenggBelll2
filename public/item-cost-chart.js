@@ -1,6 +1,7 @@
 function createItemCostChart({api,state,$,$$,escapeHTML:esc}) {
   const dialog=$('#item-cost-dialog'),plot=$('#item-cost-svg'),cache=new Map();
   let itemId,period='monthly',requestId=0,trigger,chart,chartPoints=[],hoverIndex=-1,chartDescription='';
+  attachScaledChartPointer(plot,()=>chart);
   const money=value=>'₱'+Number(value).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
   const quantity=value=>Number(value).toLocaleString('en-PH',{maximumFractionDigits:3});
   const periodLabel=()=>({weekly:'Selected week',monthly:'Selected month',yearly:'Selected year'}[period]);

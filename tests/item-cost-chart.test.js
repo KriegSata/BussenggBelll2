@@ -13,7 +13,7 @@ function harness() {
   let respond=async()=>({item:{name:'Chicken',unit:'kg'},priceHistory:[{purchase_request_id:1,timestamp:Date.parse('2026-11-05T19:00:00+08:00'),price:120,estimatedPrice:100,timeKnown:true,reference:'INV-1'}],start:'2026-11-05',end:'2026-11-11',note:'Actual invoice prices'});
   const state={user:{id:'owner-1'},busy:false};
   const echarts={init(element,theme,initOptions){const chart={element,initOptions,events:{},actions:[],setOption(option){this.option=option;},dispose(){this.disposed=true;},on(name,fn){this.events[name]=fn;},dispatchAction(action){this.actions.push(action);}};charts.push(chart);return chart;}};
-  const context=vm.createContext({Date,echarts});
+  const context=vm.createContext({Date,echarts,attachScaledChartPointer(){}});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../public/item-cost-chart.js'),'utf8'),context);
   const ui=context.createItemCostChart({state,$:node,$$:()=>buttons,escapeHTML:value=>String(value).replaceAll('<','&lt;').replaceAll('>','&gt;'),api:url=>{calls.push(url);return respond(url);}});
   const trigger={dataset:{itemCost:'1'},textContent:'Chicken',focus(){this.focused=true;}};
