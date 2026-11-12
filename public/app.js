@@ -130,6 +130,14 @@ $('.price-variance-table').addEventListener('input', event => {
   const variance = actualPrice - oldPrice;
   cells[6].textContent = `${variance > 0 ? '+' : ''}${requestMoney(variance)}`;
   cells[7].textContent = requestMoney(actualPrice * quantity);
+  const withinApprovalRange = actualPrice >= oldPrice * 0.95 && actualPrice <= oldPrice * 1.05;
+  const row = input.closest('tr');
+  row.classList.toggle('price-within-range', withinApprovalRange);
+  row.classList.toggle('price-outside-range', !withinApprovalRange);
+  const proceedButton = row.querySelector('.proceed-btn');
+  const approvalButton = row.querySelector('.approval-btn');
+  if (proceedButton) proceedButton.hidden = !withinApprovalRange;
+  if (approvalButton) approvalButton.hidden = withinApprovalRange;
 });
 function requestRows() {
   return $$('#request-items tr[data-stock-item]').map(row => ({ stockItemId: Number(row.dataset.stockItem), unitPrice: $('.request-price', row).value, quantity: $('.request-quantity', row).value }));
