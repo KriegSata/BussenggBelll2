@@ -24,6 +24,8 @@ test('all report sections collapse independently and printing preserves their op
 function harness(role = 'OWNER') {
   const nodes = new Map();
   const calls = [];
+  const chartCalls = [];
+  const tableCalls = [];
   const node = selector => {
     if (!nodes.has(selector)) nodes.set(selector, { value: 'weekly', hidden: false, disabled: false, textContent: '', innerHTML: '', setAttribute() {} });
     return nodes.get(selector);
@@ -38,12 +40,14 @@ function harness(role = 'OWNER') {
   const context = vm.createContext({
     state: { user: { id: role.toLowerCase() + '-1', role } },
     $: node, $$: () => [],
+    reportCharts: { render(waste,range) { chartCalls.push({waste,range}); }, clear() {} },
+    reportTables: { render(selector,rows,columns,options) { tableCalls.push({selector,rows,columns,options});node(selector).innerHTML='<table>'+rows.map(row=>'<tr>'+columns.map(column=>'<td>'+String(row[column.key]??'—').replaceAll('<','&lt;').replaceAll('>','&gt;')+'</td>').join('')+'</tr>').join('')+'</table>'; },clear() {} },
     api: async url => { calls.push(url); return data[url.split('/').pop().split('?')[0]]; },
     escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     kg: value => `${value} kg`
   });
   vm.runInContext(code, context);
-  return { node, calls, context, data };
+  return { node, calls, chartCalls, tableCalls, context, data };
 }
 
 test('reports render for accountants with period applied to each period-dependent API', async () => {
@@ -171,16 +175,17 @@ test('backup list offers download to managers and restore only to owners', async
 });
 
 
-test('waste trend sorts real daily values and escapes chart labels', () => {
-  const ui = harness();
-  const svg = ui.context.wasteTrendChart([{ date: '2026-11-09', total_kilos: 4 }, { date: '2026-11-08', total_kilos: 2 }]);
-  assert.match(svg, /role="img"/);
-  assert.match(svg, /2026-11-08: 2 kg/);
-  assert.match(svg, /2026-11-09: 4 kg/);
-  assert.match(svg, /View daily quantities/);
-  assert.ok(!svg.includes('NaN'));
-  assert.ok(!ui.context.wasteTrendChart([{ date: '<script>', total_kilos: 0 }]).includes('<script>'));
-  assert.match(ui.context.wasteTrendChart([]), /No waste recorded/);
+test('report charts receive the selected period and current waste data on every successful refresh', async () => {
+  const ui=harness();await ui.context.loadReports();
+  assert.equal(ui.chartCalls.length,1);
+  assert.equal(ui.chartCalls[0].waste,ui.data.waste);
+  assert.deepEqual(ui.chartCalls[0].range,ui.data.summary.range);
+  ui.data.waste={totalWaste:4,wasteByDish:[],wasteByTime:[{date:'2026-11-09',total_kilos:4}]};
+  ui.data.summary.range={start:'2026-10-11',end:'2026-11-09'};
+  ui.node('#reports-period').value='monthly';await ui.context.loadReports();
+  assert.equal(ui.chartCalls.length,2);
+  assert.equal(ui.chartCalls[1].waste.totalWaste,4);
+  assert.equal(ui.chartCalls[1].range.start,'2026-10-11');
 });
 
  test('reports show ordered KPIs with real comparisons, correct units and waste flags', async () => {
@@ -231,4 +236,18 @@ test('period buttons apply immediately and enable date fields only for Custom', 
   assert.equal(ui.node('#reports-custom-dates').hidden, true);
   assert.ok(dates.every(input => input.disabled));
   assert.ok(ui.calls.includes('/api/reports/summary?period=weekly'));
+});
+
+test('report data tables receive typed numeric columns, missing invoice prices and clickable item cells',async()=>{
+  const ui=harness();ui.data['cost-tracking'].items=[{stock_item_id:9,name:'<Chicken>',unit:'kg',estimated_cost:null,actual_cost:0,variance:0}];
+  await ui.context.loadReports();
+  assert.equal(ui.tableCalls.length,7);
+  const costs=ui.tableCalls.find(call=>call.selector==='#cost-table');
+  assert.equal(costs.columns[2].type,'currency');assert.equal(costs.rows[0].actual_cost,0);assert.equal(costs.rows[0].estimated_cost,null);
+  assert.match(costs.columns[0].render('<Chicken>',costs.rows[0]),/&lt;Chicken&gt;/);
+  assert.match(costs.columns[0].render('<Chicken>',costs.rows[0]),/data-item-cost="9"/);
+  const service=ui.tableCalls.find(call=>call.selector==='#service-cost-table');
+  assert.equal(service.columns.find(column=>column.key==='average_yield').format(.85),'85.0%');
+  const forecast=ui.tableCalls.find(call=>call.selector==='#forecast-table');
+  assert.equal(forecast.columns.find(column=>column.key==='available').format(12,{unit:'pack'}),'12 pack');
 });

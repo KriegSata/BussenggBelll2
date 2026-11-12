@@ -283,8 +283,8 @@
         <div id="reports-results" hidden>
           <div id="reports-metrics" class="metrics reports-metrics"></div>
           <div class="reports-chart-grid">
-            <details class="card report-section report-chart-card" open><summary><span>Waste by dish</span><span id="waste-dish-summary" class="report-summary-value"></span></summary><span class="sr-only" id="waste-total"></span><div id="waste-chart"></div><details id="waste-detail-data" class="report-data"><summary><span class="report-view-all">View all</span><span class="report-view-less">Hide table</span><span class="sr-only"> dishes </span><span id="waste-table-summary" class="sr-only"></span></summary><div id="waste-table" class="table-card"></div></details></details>
-            <details class="card report-section report-chart-card" open><summary><span>Waste trend</span><span id="waste-trend-summary" class="report-summary-value"></span></summary><span class="report-chart-unit">kg per day</span><div id="waste-trend-chart"></div></details>
+            <details class="card report-section report-chart-card" open><summary><span>Waste by dish</span><span id="waste-dish-summary" class="report-summary-value"></span></summary><span class="sr-only" id="waste-total"></span><div class="report-plot-shell"><div id="waste-chart" class="report-interactive-plot" tabindex="0" role="group" aria-label="Waste by dish chart. Use arrow keys to inspect quantities." aria-describedby="waste-chart-announcement"></div><p id="waste-chart-empty" class="report-chart-empty" hidden>No waste recorded for this period.</p></div><span id="waste-chart-announcement" class="sr-only" aria-live="polite"></span><details id="waste-detail-data" class="report-data"><summary><span class="report-view-all">View all</span><span class="report-view-less">Hide table</span><span class="sr-only"> dishes </span><span id="waste-table-summary" class="sr-only"></span></summary><div id="waste-table" class="table-card"></div></details></details>
+            <details class="card report-section report-chart-card" open><summary><span>Waste trend</span><span id="waste-trend-summary" class="report-summary-value"></span></summary><span class="report-chart-unit">kg per day</span><div class="report-plot-shell"><div id="waste-trend-chart" class="report-interactive-plot" tabindex="0" role="group" aria-label="Daily waste trend chart. Use arrow keys to inspect quantities." aria-describedby="waste-trend-chart-announcement"></div><p id="waste-trend-chart-empty" class="report-chart-empty" hidden>No waste recorded for this period.</p></div><span id="waste-trend-chart-announcement" class="sr-only" aria-live="polite"></span></details>
           </div>
           <section id="eod-inbox" class="card reports-eod-card" tabindex="-1" hidden><div class="section-heading"><h3>Staff end-of-day reports</h3><p id="eod-inbox-status" class="reports-review-count" role="status"></p></div><p id="eod-review-message" class="muted" role="status" hidden></p><div id="eod-inbox-list"></div></section>
           <div class="reports-detail-list">
@@ -387,6 +387,8 @@
   <script src="/approval-inbox.js"></script>
   <script src="/procurement.js"></script>
   <script src="/vendor/echarts.min.js"></script>
+  <script src="/report-tables.js"></script>
+  <script src="/report-charts.js"></script>
   <script src="/item-cost-chart.js"></script>
   <script src="/app.js"></script>
 </body>

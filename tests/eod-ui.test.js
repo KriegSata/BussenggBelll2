@@ -245,7 +245,7 @@ test('submitted spoilage remains in the printable EOD results with its reversal 
     kg: value => `${value} kg`, escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;'),
     renderEodSpoilage() {}, updateAccountantPaymentMethods() {}
   });
-  vm.runInContext(app.slice(app.indexOf('function reportTable('), app.indexOf('function barChart(')), context);
+  vm.runInContext(app.slice(app.indexOf('function reportTable('), app.indexOf('let reportLoad =')), context);
   vm.runInContext(app.slice(app.indexOf('function spoilageTable('), app.indexOf('function renderEodSpoilage(')), context);
   vm.runInContext(app.slice(app.indexOf('function renderEod(report)'), app.indexOf('async function loadEod()')), context);
   context.renderEod({ ...eodReport(), role: 'WAITER', entries: [], submission: {
@@ -262,7 +262,7 @@ test('saved history shows legacy labels, per-item units and review notes with es
     kg: value => `${value} kg`,
     escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
   });
-  vm.runInContext(app.slice(app.indexOf('function reportTable('), app.indexOf('function barChart(')), context);
+  vm.runInContext(app.slice(app.indexOf('function reportTable('), app.indexOf('let reportLoad =')), context);
   vm.runInContext(app.slice(app.indexOf('function spoilageTable('), app.indexOf('function renderEodSpoilage(')), context);
   vm.runInContext(app.slice(app.indexOf('function eodHistoryHTML('), app.indexOf('function renderEod(report)')), context);
   const revision = { id: 1, revision_number: 1, legacy_baseline: true, captured_at: '2026-11-02T08:00:00Z', actor_id: 'waiter-1', report_snapshot: { status: 'REVIEWED', created_at: '2020-01-01', payload: { spoiledFood: '<script>bad</script>' }, reviewer_note: 'Old note' }, spoilage_snapshot: [], stock_snapshot: null };

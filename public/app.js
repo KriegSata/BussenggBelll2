@@ -1318,28 +1318,6 @@ function reportTable(rows, columns, emptyText = 'No data for this period.') {
   if (!rows.length) return `<p class="muted">${emptyText}</p>`;
   return `<table><thead><tr>${columns.map(([label]) => `<th>${escapeHTML(label)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${columns.map(([, key, format]) => `<td>${escapeHTML(format ? format(row[key], row) : row[key] ?? '—')}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
-function barChart(rows, labelKey, valueKey, formatter = (value) => kg(value)) {
-  if (!rows.length) return '<p class="muted">No data for this period.</p>';
-  const max = Math.max(1, ...rows.map((row) => Number(row[valueKey]) || 0));
-  return `<div class="bar-chart">${rows.map((row) => {
-    const value = Number(row[valueKey]) || 0;
-    const width = Math.max(value > 0 ? 2 : 0, Math.round(value / max * 100));
-    return `<div class="bar-row"><span class="bar-label">${escapeHTML(row[labelKey])}</span><span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span><span class="bar-value">${escapeHTML(formatter(value))}</span></div>`;
-  }).join('')}</div>`;
-}
-function wasteTrendChart(rows) {
-  if (!rows.length) return '<p class="muted report-empty">No waste recorded for this period.</p>';
-  const sorted = [...rows].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  const max = Math.max(1, ...sorted.map(row => Number(row.total_kilos) || 0));
-  const point = (row, i) => [48 + (sorted.length === 1 ? 212 : i * 424 / (sorted.length - 1)), 178 - Number(row.total_kilos || 0) / max * 142];
-  const points = sorted.map((row, i) => point(row, i).join(',')).join(' ');
-  const lines = [0, 0.5, 1].map(fraction => `<line x1="48" x2="472" y1="${178 - fraction * 142}" y2="${178 - fraction * 142}" stroke="var(--track)"/><text x="4" y="${182 - fraction * 142}">${escapeHTML(Number(max * fraction).toFixed(1))}</text>`).join('');
-  const dots = sorted.map((row, i) => {
-    const [x, y] = point(row, i);
-    return `<circle cx="${x}" cy="${y}" r="4"><title>${escapeHTML(row.date)}: ${escapeHTML(kg(row.total_kilos))}</title></circle>`;
-  }).join('');
-  return `<svg class="report-trend-svg" viewBox="0 0 500 218" role="img" aria-label="Daily discarded waste in kilograms"><g class="report-axis">${lines}<text x="48" y="208">${escapeHTML(sorted[0].date)}</text><text x="472" y="208" text-anchor="end">${escapeHTML(sorted[sorted.length - 1].date)}</text></g><polyline points="${points}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round"/><g fill="white" stroke="var(--accent)" stroke-width="2">${dots}</g></svg><details class="report-data"><summary>View daily quantities · ${sorted.length} days</summary>${reportTable(sorted, [['Date', 'date'], ['Discarded', 'total_kilos', kg]])}</details>`;
-}
 let reportLoad = 0;
 let reportUpdatedAt = 0;
 let reportLastAttemptAt = 0;
@@ -1422,6 +1400,7 @@ async function loadReports(background = false) {
     if (load === reportLoad && state.user.id === userId) {
       reportRefreshing = false;
       $('#reports-results').hidden = true;
+      reportCharts.clear();
       $('#reports-retry').hidden = false;
       reportLoadError = `Could not load reports. ${error.message}`;
       updateReportTimestamp();
@@ -1430,7 +1409,8 @@ async function loadReports(background = false) {
   }
   if (load !== reportLoad || state.user.id !== userId) return;
   const [waste, turnover, supplier, costs, fulfillment, serviceCost, forecast, summary] = results;
-  const money = value => `₱${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const currencyFormatter=new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',minimumFractionDigits:2,maximumFractionDigits:2});
+  const money=value=>currencyFormatter.format(Number(value||0));
   const comparisonLabel = { weekly: 'vs last week', monthly: 'vs last month', quarterly: 'vs last quarter', custom: 'vs previous period', daily: 'vs yesterday' }[period];
   const current = summary.current, previous = summary.previous;
   const metrics = $('#reports-metrics');
@@ -1448,29 +1428,61 @@ async function loadReports(background = false) {
   $('#waste-table-summary').textContent = `· ${waste.wasteByDish.length} dishes`;
   const total = $('#waste-total'); if (total) total.textContent = `${kg(waste.totalWaste)} discarded`;
   const wasteRows = waste.wasteByDish.map((row) => ({ ...row, average: row.occurrences ? Number(row.total_kilos) / Number(row.occurrences) : 0 }));
-  const wasteChart = $('#waste-chart'); if (wasteChart) wasteChart.innerHTML = barChart(wasteRows.slice(0, 4), 'name', 'total_kilos');
-  const wasteTable = $('#waste-table'); if (wasteTable) wasteTable.innerHTML = reportTable(wasteRows, [['Dish', 'name'], ['Total discarded', 'total_kilos', kg], ['Events', 'occurrences'], ['Average / event', 'average', kg], ['Reasons', 'reasons']]);
-  const trend = $('#waste-trend-chart'); if (trend) trend.innerHTML = wasteTrendChart(waste.wasteByTime);
+  reportTables.render('#waste-table',wasteRows,[
+    {label:'Dish',key:'name'},{label:'Discarded',key:'total_kilos',type:'number',format:kg},
+    {label:'Events',key:'occurrences',type:'number'},{label:'Avg / event',key:'average',type:'number',format:kg},{label:'Reasons',key:'reasons'}
+  ],{title:'Waste by dish'});
   const turnoverSummary = $('#turnover-summary'); if (turnoverSummary) turnoverSummary.textContent = `${turnover.turnover.length} stock items · ${kg(turnover.turnover.reduce((sum, row) => sum + Number(row.consumed || 0), 0))} used`;
   const supplierSummary = $('#supplier-summary'); if (supplierSummary) supplierSummary.textContent = `${supplier.suppliers.length} suppliers · Last 90 days`;
   const serviceSummary = $('#service-cost-summary'); if (serviceSummary) serviceSummary.textContent = `${serviceCost.services.length} services · ${money(serviceCost.services.reduce((sum, row) => sum + Number(row.estimated_food_cost || 0), 0))} estimated`;
-  const turnoverTable = $('#turnover-table'); if (turnoverTable) turnoverTable.innerHTML = reportTable(turnover.turnover, [['Item', 'name'], ['Category', 'category'], ['Received', 'received', kg], ['Consumed', 'consumed', kg], ['On hand', 'on_hand', kg], ['Turnover ratio', 'turnover_ratio']]);
-  const supplierTable = $('#supplier-table'); if (supplierTable) supplierTable.innerHTML = reportTable(supplier.suppliers, [['Supplier', 'supplier_name'], ['Deliveries', 'delivery_count'], ['Accepted', 'total_accepted', kg], ['Rejected', 'total_rejected', kg], ['Quality score', 'quality_score', (value) => `${value}%`], ['Last delivery', 'last_delivery', (value) => value ? new Date(value).toLocaleDateString() : '—']]);
+  const number=value=>Number(value).toLocaleString('en-PH',{maximumFractionDigits:2});
+  reportTables.render('#turnover-table',turnover.turnover,[
+    {label:'Item',key:'name'},{label:'Category',key:'category'},
+    ...[['Received','received'],['Consumed','consumed'],['On hand','on_hand']].map(([label,key])=>({label,key,type:'number',format:kg})),
+    {label:'Turnover ratio',key:'turnover_ratio',type:'number',format:value=>Number(value).toFixed(2)}
+  ],{title:'Inventory turnover'});
+  reportTables.render('#supplier-table',supplier.suppliers,[
+    {label:'Supplier',key:'supplier_name'},{label:'Deliveries',key:'delivery_count',type:'number'},
+    {label:'Accepted',key:'total_accepted',type:'number',format:kg},{label:'Rejected',key:'total_rejected',type:'number',format:kg},
+    {label:'Quality',key:'quality_score',type:'number',format:value=>number(value)+'%'},
+    {label:'Last delivery',key:'last_delivery',type:'date',format:value=>new Date(value).toLocaleDateString('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',year:'numeric'})}
+  ],{title:'Supplier performance'});
   const itemCosts=costs.items||[],invoicedItems=itemCosts.filter(item=>item.actual_cost!==null);
   const costSummary = $('#cost-summary'); if(costSummary)costSummary.textContent=invoicedItems.length+' invoiced items · Variance '+money(invoicedItems.reduce((sum,item)=>sum+Number(item.variance||0),0));
-  const costTable=$('#cost-table');if(costTable)costTable.innerHTML=itemCosts.length?'<table><thead><tr><th>Item</th><th>Estimated cost</th><th>Actual invoice cost</th><th>Variance</th></tr></thead><tbody>'+itemCosts.map(item=>'<tr><td><button type="button" class="item-cost-link" data-item-cost="'+item.stock_item_id+'" aria-haspopup="dialog">'+escapeHTML(item.name)+'</button><br><small>'+escapeHTML(item.unit)+'</small></td>'+['estimated_cost','actual_cost','variance'].map(key=>'<td>'+escapeHTML(item[key]===null?'—':money(item[key]))+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<p class="muted">No inventory items available.</p>';
+  reportTables.render('#cost-table',itemCosts,[
+    {label:'Item',key:'name',search:row=>row.name+' '+row.unit,render:(value,row)=>'<button type="button" class="item-cost-link" data-item-cost="'+Number(row.stock_item_id)+'" aria-haspopup="dialog">'+escapeHTML(value)+'</button><small class="report-table-unit">per '+escapeHTML(row.unit)+'</small>'},
+    {label:'Estimated cost',key:'estimated_cost',type:'currency',format:money},
+    {label:'Invoice cost',key:'actual_cost',type:'currency',format:money},
+    {label:'Variance',key:'variance',type:'variance',format:money}
+  ],{title:'Cost tracking',emptyText:'No inventory items available.'});
   const avg = fulfillment.averages || {};
   const avgText = (value) => value == null ? '—' : `${Number(value).toFixed(1)} min`;
   const averageEl = $('#fulfillment-averages'); if (averageEl) averageEl.textContent = `Avg approval ${avgText(avg.avg_approval_minutes)} · fulfillment ${avgText(avg.avg_fulfillment_minutes)} · total ${avgText(avg.avg_total_minutes)}`;
-  const fulfillmentTable = $('#fulfillment-table'); if (fulfillmentTable) fulfillmentTable.innerHTML = reportTable(fulfillment.requests, [['Request', 'reference'], ['Service', 'service'], ['Status', 'status'], ['Requested by', 'requested_by_name'], ['Approval', 'approval_minutes', avgText], ['Fulfillment', 'fulfillment_minutes', avgText], ['Total', 'total_minutes', avgText]]);
-  const serviceCostTable = $('#service-cost-table'); if (serviceCostTable) serviceCostTable.innerHTML = reportTable(serviceCost.services, [['Service', 'service'], ['Batches', 'batches'], ['Raw input', 'raw_kilos', kg], ['Cooked output', 'cooked_kilos', kg], ['Yield', 'average_yield'], ['Estimated cost', 'estimated_food_cost', (value) => Number(value || 0).toFixed(2)]]);
-  const forecastTable = $('#forecast-table'); if (forecastTable) forecastTable.innerHTML = reportTable(forecast.forecast, [['Item', 'name'], ['Consumed in period', 'consumed_kilos', kg], ['Available', 'available'], ['On order', 'on_order'], ['Observed weeks', 'observed_weeks'], ['Avg weekly', 'avg_weekly_kilos', kg], ['Next 2 weeks', 'forecast_next_2_weeks', kg], ['Suggested reorder', 'suggested_reorder_kilos', kg]]);
+  reportTables.render('#fulfillment-table',fulfillment.requests,[
+    {label:'Request',key:'reference'},{label:'Service',key:'service'},{label:'Status',key:'status',type:'status'},
+    {label:'Requested by',key:'requested_by_name'},
+    ...[['Approval','approval_minutes'],['Fulfillment','fulfillment_minutes'],['Total time','total_minutes']].map(([label,key])=>({label,key,type:'number',format:avgText}))
+  ],{title:'Request fulfillment'});
+  reportTables.render('#service-cost-table',serviceCost.services,[
+    {label:'Service',key:'service'},{label:'Batches',key:'batches',type:'number'},
+    {label:'Raw input',key:'raw_kilos',type:'number',format:kg},{label:'Cooked output',key:'cooked_kilos',type:'number',format:kg},
+    {label:'Yield',key:'average_yield',type:'number',format:value=>(Number(value)*100).toFixed(1)+'%'},
+    {label:'Estimated cost',key:'estimated_food_cost',type:'currency',format:money}
+  ],{title:'Service food cost'});
+  reportTables.render('#forecast-table',forecast.forecast,[
+    {label:'Item',key:'name'},
+    {label:'Used',key:'consumed_kilos',type:'number',format:kg},
+    ...[['Available','available'],['On order','on_order']].map(([label,key])=>({label,key,type:'number',format:(value,row)=>number(value)+(row.unit?' '+row.unit:'')})),
+    {label:'Weeks tracked',key:'observed_weeks',type:'number'},
+    ...[['Avg / week','avg_weekly_kilos'],['Next 2 weeks','forecast_next_2_weeks'],['Reorder','suggested_reorder_kilos']].map(([label,key])=>({label,key,type:'number',format:kg}))
+  ],{title:'Demand forecast'});
   $('#forecast-summary').textContent = `${kg(forecast.forecast.reduce((sum, row) => sum + Number(row.forecast_next_2_weeks || 0), 0))} next 2 weeks · Based on 30 days`;
   reportUpdatedAt = updatedAt;
   try { sessionStorage.setItem(cacheKey, JSON.stringify({ updatedAt, results })); } catch { /* Reports still work without storage. */ }
   reportRefreshing = false;
   updateReportTimestamp();
   $('#reports-results').hidden = false;
+  reportCharts.render(waste,summary.range);
   $('#print-reports').disabled = false;
   $$('[data-report-export]').forEach(button => { button.disabled = false; });
 }
@@ -1513,6 +1525,8 @@ function useStation(user, initial = false) {
   reportPendingEods = 0;
   reportWasteFlag = '';
   $('#reports-results').hidden = true;
+  reportCharts.clear();
+  reportTables.clear();
   renderReportAlert();
   setEodReviewMessage();
   $('#eod-inbox-list').innerHTML = '';
@@ -2100,6 +2114,8 @@ let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
 const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
+const reportTables = createReportTables({$,escapeHTML});
+const reportCharts = createReportCharts({$,$$,escapeHTML,kg});
 const itemCostChart = createItemCostChart({api,state,$,$$,escapeHTML});
 const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,postAction,id,today:manilaDishDate});
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });

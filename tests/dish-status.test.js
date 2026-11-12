@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
-const code = source.slice(source.indexOf('function batchCode('), source.indexOf('function barChart('));
+const code = source.slice(source.indexOf('function batchCode('), source.indexOf('let reportLoad ='));
 
 function harness(role = 'OWNER') {
   const nodes = new Map();
