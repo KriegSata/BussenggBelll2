@@ -1062,7 +1062,13 @@ function renderPaymentReview() {
         const quantity = Number(item.quantity || 1);
         return `<tr><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(actualPrice)}</td><td>${requestMoney(quantity * actualPrice)}</td></tr>`;
       }).join('');
-      return `<section class="payment-review-invoice"><h4>Invoice ${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Qty</th><th>Final Price</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong>${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong>${requestMoney(invoiceBalance)}</strong></span></div></section>`;
+      const itemList = lines.map(item => {
+        const actualPrice = Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
+        const quantity = Number(item.quantity || 1);
+        const label = item.unit ? `${quantity.toLocaleString()} ${escapeHTML(item.unit)}` : quantity.toLocaleString();
+        return `<li class="payment-review-line"><span class="payment-review-line-name">${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</span><span class="payment-review-line-math">${label} × ${requestMoney(actualPrice)} = <strong>${requestMoney(quantity * actualPrice)}</strong></span></li>`;
+      }).join('');
+      return `<section class="payment-review-invoice"><h4>Invoice ${escapeHTML(p.reference)}</h4><ul class="payment-review-invoices">${itemList}</ul><div class="payment-review-invoice-totals"><span>Invoice total <strong>${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong>${requestMoney(invoiceBalance)}</strong></span></div></section>`;
     }).join('');
     const total = rows.reduce((sum,p) => sum + paymentInvoiceBalance(p), 0);
     const validSupplier = payee.supplier_id != null;
