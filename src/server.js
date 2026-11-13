@@ -16,6 +16,7 @@ const staticRoot = fs.existsSync(path.join(root, "dist")) ? path.join(root, "dis
 const { listCookedBatches, displayCookedBatch } = require('./cooked-batches');
 const { appendRevision, ensureBaseline, historyFor } = require('./eod-history');
 const { eligibleSpoilage, linkedSpoilage } = require('./eod-spoilage');
+const { priceJumpThreshold, alertPriceJump, THRESHOLD_KEY } = require('./price-alerts');
 const PAYMENT_ALLOWANCE_RATE = 0.05;
 
 function reportDays(url) {
@@ -324,7 +325,7 @@ async function route(req, res) {
       if (req.method === "GET") return await json(res, 200, { items: await listInventory(db, true, true) });
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
-        const item = await changeInventory(db, req.parsedBody, user, audit, now);
+        const item = await changeInventory(db, req.parsedBody, user, audit, now, (change) => alertPriceJump({ db, createAlert, user, ...change }));
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
         return await json(res, 200, { item });
       } catch (error) {
@@ -581,6 +582,58 @@ async function route(req, res) {
         FROM alerts a LEFT JOIN users u ON u.id = a.acknowledged_by
         WHERE a.target_role IN (?, 'OWNER') ORDER BY a.id DESC LIMIT 100
       `).all(user.role) });
+    }
+    if (req.method === "GET" && pathname === "/api/price-history") {
+      // Read-only for every role. History rows are only ever read, never edited or deleted.
+      const user = await requireUser(req, res);
+      if (!user) return;
+      const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000') && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+      const stockItemId = Number(url.searchParams.get('stockItemId'));
+      const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+      if (!Number.isSafeInteger(stockItemId) || stockItemId <= 0) return await json(res, 400, { error: 'Choose a valid item.' });
+      if (!isDate(from) || !isDate(to)) return await json(res, 400, { error: 'A valid price history range is required.' });
+      if (from > to) return await json(res, 400, { error: 'From must be on or before To.' });
+      if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 > 366) return await json(res, 400, { error: 'Keep the price history range to 366 days or less.' });
+      const item = await db.prepare(`SELECT id, name, category, unit, item_type AS "itemType",
+        usual_price AS "usualPrice", current_price AS "currentPrice" FROM stock_items WHERE id = ?`).get(stockItemId);
+      if (!item) return await json(res, 404, { error: 'Item not found.' });
+      const rows = await db.prepare(`SELECT h.id, h.effective_date, h.price, h.source, h.changed_by,
+        u.name AS "changedByName", h.note, h.created_at, d.reference AS "deliveryReference"
+        FROM item_price_history h
+        LEFT JOIN users u ON u.id = h.changed_by
+        LEFT JOIN deliveries d ON d.id = h.delivery_id
+        WHERE h.stock_item_id = ? AND h.effective_date BETWEEN ?::date AND ?::date
+        ORDER BY h.effective_date, h.id`).all(stockItemId, from, to);
+      const alerts = await db.prepare(`SELECT id, message, status, created_at, acknowledged_at FROM alerts
+        WHERE type = 'PRICE JUMP' AND target_role IN (?, 'OWNER') AND source_reference LIKE ?
+        ORDER BY id DESC LIMIT 10`).all(user.role, `PRICE-${stockItemId}-%`);
+      const prices = rows.map(row => Number(row.price));
+      const stats = prices.length ? {
+        count: prices.length,
+        min: Math.min(...prices),
+        max: Math.max(...prices),
+        average: Number((prices.reduce((sum, value) => sum + value, 0) / prices.length).toFixed(2)),
+        first: prices[0],
+        last: prices[prices.length - 1],
+        changePct: prices[0] > 0 ? Number((((prices[prices.length - 1] - prices[0]) / prices[0]) * 100).toFixed(2)) : null
+      } : null;
+      return await json(res, 200, { item, from, to, rows, stats, alerts, threshold: await priceJumpThreshold(db) });
+    }
+    if (req.method === "POST" && pathname === "/api/price-threshold") {
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
+      if (!user) return;
+      const raw = req.parsedBody?.threshold, threshold = Number(raw);
+      if (!/^\d+(\.\d{1,2})?$/.test(String(raw)) || !Number.isFinite(threshold) || threshold <= 0 || threshold > 1000) return await json(res, 400, { error: 'Enter a threshold above 0 and up to 1000, with at most 2 decimal places.' });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        await db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value").run(THRESHOLD_KEY, String(threshold));
+        await audit(user, "PRICE_THRESHOLD_UPDATED", "setting", THRESHOLD_KEY, { threshold });
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 200, { threshold });
+      } catch (error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        throw error;
+      }
     }
     if (req.method === "POST" && pathname === "/api/requests") {
       const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
@@ -909,10 +962,12 @@ async function route(req, res) {
             // the caller sent one. Both writes share the delivery's transaction above.
             if (item.unitPrice !== null) {
               await db.prepare("UPDATE stock_items SET current_price = ?, price_updated_at = ? WHERE id = ?").run(item.unitPrice, now(), item.stockItemId);
-              await db.prepare(`INSERT INTO item_price_history
+              const history = await db.prepare(`INSERT INTO item_price_history
                 (stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at)
                 VALUES (?, ?, (SELECT (created_at AT TIME ZONE 'Asia/Manila')::date FROM deliveries WHERE id = ?), 'PURCHASE', ?, ?, ?, ?)`)
                 .run(item.stockItemId, item.unitPrice, delivery.lastInsertRowid, delivery.lastInsertRowid, user.id, `Delivery ${reference}`, now());
+              // Alert only, never a block: the price is already recorded above either way.
+              await alertPriceJump({ db, createAlert, user, stockItemId: item.stockItemId, historyId: history.lastInsertRowid, name: item.name, newPrice: item.unitPrice, source: 'PURCHASE' });
             }
           }
         }

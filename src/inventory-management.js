@@ -17,7 +17,7 @@ async function listInventory(db, includeRemoved = false, includeDishes = false) 
     ORDER BY COALESCE(p.sort_order, s.id), s.id`).all();
 }
 
-async function changeInventory(db, body, user, audit, now) {
+async function changeInventory(db, body, user, audit, now, alertPriceJump) {
   const action = body.action;
   const items = await listInventory(db, true, true);
   let item = items.find(item => item.id === Number(body.id));
@@ -59,10 +59,12 @@ async function changeInventory(db, body, user, audit, now) {
     }
     if (priceChanged) {
       await db.prepare('UPDATE stock_items SET current_price = ?, price_updated_at = ? WHERE id = ?').run(usualPrice, now(), item.id);
-      await db.prepare(`INSERT INTO item_price_history
+      const history = await db.prepare(`INSERT INTO item_price_history
         (stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at)
         VALUES (?, ?, (statement_timestamp() AT TIME ZONE 'Asia/Manila')::date, 'MANUAL', NULL, ?, ?, ?)`)
         .run(item.id, usualPrice, user.id, priceNote, now());
+      // Same transaction as the price write above, so an alert can never outlive a rollback.
+      if (alertPriceJump) await alertPriceJump({ stockItemId: item.id, historyId: history.lastInsertRowid, name, newPrice: usualPrice, source: 'MANUAL' });
     }
     await audit(user, `INVENTORY_${action.toUpperCase()}`, 'stock_item', item.id, { before: action === 'edit' ? items.find(row => row.id === item.id) : null, name, category, itemType, unit, onHand, reorderPoint, usualPrice, reason });
   } else if (['show', 'hide', 'remove', 'restore'].includes(action)) {

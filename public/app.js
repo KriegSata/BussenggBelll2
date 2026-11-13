@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', valuation: 'Inventory valuation', backup: 'Backups', people: 'Add people', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Overide', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', valuation: 'Inventory valuation', prices: 'Price history', backup: 'Backups', people: 'Add people', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -329,11 +329,12 @@ async function loadInventoryManager() {
     for (const [name, value] of Object.entries(pendingInventory.body)) { const field = form.elements.namedItem(name); if (field) field.value = value; }
     updateInventoryFields();
   }
-  const descriptions = { edit: 'Load this item into the form below to change its name or details.', hide: 'Hide this item from the stock overview. It stays available for operations.', show: 'Show this item in the stock overview again.', remove: 'Remove this item from active lists while keeping its history. You can restore it later.', restore: 'Return this removed item to active inventory.' };
+  const descriptions = { edit: 'Load this item into the form below to change its name or details.', hide: 'Hide this item from the stock overview. It stays available for operations.', show: 'Show this item in the stock overview again.', remove: 'Remove this item from active lists while keeping its history. You can restore it later.', restore: 'Return this removed item to active inventory.', history: 'Open the recorded prices for this item and how each one changed.' };
   const button = (item, action, label, content = label) => `<button type="button" class="secondary" data-inventory-id="${item.id}" data-inventory-action="${action}" title="${escapeHTML(descriptions[action])}" aria-label="${escapeHTML(label + ' ' + item.name)}">${content}</button>`;
   const eye = visible => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${visible ? '' : '<path d="m3 3 18 18"/>'}</svg>`;
   $('#inventory-management-list').innerHTML = items.length ? '<table><thead><tr>' + inventorySortHeader() + '</tr></thead><tbody>' + items.map(item => {
-    const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show', eye(item.visible)) + button(item, 'remove', 'Remove');
+    const history = item.itemType === 'DISH' ? '' : button(item, 'history', 'Price history');
+    const actions = item.removed ? button(item, 'restore', 'Restore') : button(item, 'edit', 'Edit') + history + button(item, item.visible ? 'hide' : 'show', item.visible ? 'Hide' : 'Show', eye(item.visible)) + button(item, 'remove', 'Remove');
     const handle = item.removed ? '' : `<button type="button" class="inventory-drag secondary" data-inventory-drag="${item.id}" aria-label="Reorder ${escapeHTML(item.name)}. Drag or use Up and Down arrow keys." title="Drag up or down to reorder within this bucket. You can also focus this grip and use the Up/Down arrow keys.">⠿</button>`;
     const stock = item.itemType === 'DISH' ? '<span class="muted">Not stock tracked</span>' : inventoryQuantity(item.onHand, item.unit);
     const price = item.itemType === 'DISH' ? '<span class="muted">Not applicable</span>' : `${requestMoney(item.usualPrice)} / ${escapeHTML(item.unit || 'kg')}`;
@@ -470,6 +471,7 @@ async function setTask(task, focus = true) {
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') await loadReports();
     if (task === 'valuation') await loadValuation();
+    if (task === 'prices') await loadPrices();
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
@@ -1322,6 +1324,84 @@ async function loadValuation() {
   $('#valuation-results').hidden = false;
   status.textContent = `Valued ${report.items.length} raw item${report.items.length === 1 ? '' : 's'} as of ${report.date}, priced from history on or before that day.`;
 }
+let priceLoad = 0;
+function populatePriceItems() {
+  const select = $('#price-item');
+  if (!select || !state.bootstrap?.items) return;
+  const current = select.value;
+  select.innerHTML = state.bootstrap.items.map(item => `<option value="${item.id}">${escapeHTML(item.name)}</option>`).join('');
+  if (current && select.options && [...select.options].some(option => option.value === String(current))) select.value = String(current);
+}
+// Red on a rise, green on a fall, so a shrimp price jump is obvious at a glance.
+function priceChangeBadge(change) {
+  if (change === null || change === undefined || !Number.isFinite(Number(change))) return '<span class="muted">—</span>';
+  const rise = Number(change) > 0;
+  return `<span style="color:${rise ? '#a12622' : '#17634d'};font-weight:700" title="${rise ? 'Price rise' : 'Price fall'}">${rise ? '▲' : '▼'} ${Math.abs(Number(change)).toFixed(1)}%</span>`;
+}
+function priceTrendChart(rows) {
+  if (rows.length < 2) return '<p class="muted">At least two recorded prices are needed to draw the trend.</p>';
+  const values = rows.map(row => Number(row.price) || 0);
+  const low = Math.min(...values), high = Math.max(...values), span = high - low || 1;
+  const point = (value, index) => [48 + index * 424 / (rows.length - 1), 178 - (value - low) / span * 142];
+  const lines = [0, 0.5, 1].map(fraction => `<line x1="48" x2="472" y1="${178 - fraction * 142}" y2="${178 - fraction * 142}" stroke="#e3e9e7"/><text x="4" y="${182 - fraction * 142}">${escapeHTML((low + span * fraction).toFixed(2))}</text>`).join('');
+  const dots = values.map((value, index) => {
+    const [x, y] = point(value, index);
+    const moved = index === 0 || !values[index - 1] ? 0 : value - values[index - 1];
+    const stroke = moved === 0 ? '#0f5c4d' : moved > 0 ? '#a12622' : '#17634d';
+    return `<circle cx="${x}" cy="${y}" r="4" stroke="${stroke}"><title>${escapeHTML(String(rows[index].effective_date))}: ${escapeHTML(requestMoney(value))}</title></circle>`;
+  }).join('');
+  const points = values.map((value, index) => point(value, index).join(',')).join(' ');
+  return `<svg class="report-trend-svg" viewBox="0 0 500 218" role="img" aria-label="Recorded price over time"><g class="report-axis">${lines}<text x="48" y="208">${escapeHTML(String(rows[0].effective_date))}</text><text x="472" y="208" text-anchor="end">${escapeHTML(String(rows[rows.length - 1].effective_date))}</text></g><polyline points="${points}" fill="none" stroke="#0f5c4d" stroke-width="3" stroke-linejoin="round"/><g fill="white" stroke-width="2">${dots}</g></svg>`;
+}
+function priceHistoryTable(rows) {
+  if (!rows.length) return '<p class="muted">No price was recorded for this item in this range.</p>';
+  const head = ['Date', 'Price', 'Change', 'Source', 'Recorded by', 'Note', 'Delivery'];
+  return `<table><thead><tr>${head.map(label => `<th>${label}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr><td>${escapeHTML(String(row.effective_date))}</td><td>${escapeHTML(requestMoney(row.price))}</td><td>${priceChangeBadge(row.change)}</td><td>${escapeHTML(row.source || '—')}</td><td>${escapeHTML(row.changedByName || row.changed_by || '—')}</td><td>${escapeHTML(row.note || '—')}</td><td>${escapeHTML(row.deliveryReference || '—')}</td></tr>`).join('')}</tbody></table>`;
+}
+async function loadPrices() {
+  const load = ++priceLoad;
+  const userId = state.user.id;
+  populatePriceItems();
+  const status = $('#price-status');
+  if (!$('#price-item').value) { status.textContent = 'Add an inventory item before viewing price history.'; return; }
+  if (!$('#price-from').value) $('#price-from').value = manilaDay(-90);
+  if (!$('#price-to').value) $('#price-to').value = manilaDay();
+  const stockItemId = Number($('#price-item').value), from = $('#price-from').value, to = $('#price-to').value;
+  $('#price-results').hidden = true;
+  status.textContent = 'Loading price history…';
+  let report;
+  try {
+    report = await api(`/api/price-history?stockItemId=${encodeURIComponent(stockItemId)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  } catch (error) {
+    if (load === priceLoad && state.user.id === userId) status.textContent = `Price history could not load. Show history to retry. ${error.message}`;
+    throw error;
+  }
+  if (load !== priceLoad || state.user.id !== userId) return;
+  const { item, rows, stats, alerts, threshold } = report;
+  $('#price-threshold').value = threshold;
+  const basis = stats ? `${stats.count} recorded price${stats.count === 1 ? '' : 's'} in range` : 'No history in range, so the usual price is shown';
+  const metric = (label, value, note, markup = false) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${markup ? value : escapeHTML(String(value))}</strong><small>${escapeHTML(note)}</small></div>`;
+  $('#price-metrics').innerHTML = [
+    metric('Minimum', requestMoney(stats ? stats.min : item.usualPrice), basis),
+    metric('Maximum', requestMoney(stats ? stats.max : item.usualPrice), basis),
+    metric('Average', requestMoney(stats ? stats.average : item.usualPrice), basis),
+    metric('First to last', priceChangeBadge(stats ? stats.changePct : null), stats ? `${requestMoney(stats.first)} to ${requestMoney(stats.last)}` : 'No history in range', true),
+    metric('Alarm threshold', `${threshold}%`, 'Manager and Owner can change it')
+  ].join('');
+  const withChange = rows.map((row, index) => {
+    const previous = index === 0 ? null : Number(rows[index - 1].price);
+    return { ...row, change: previous ? (Number(row.price) - previous) / previous * 100 : null };
+  });
+  $('#price-chart').innerHTML = priceTrendChart(rows);
+  $('#price-table').innerHTML = priceHistoryTable(withChange);
+  $('#price-alerts').innerHTML = alerts.length
+    ? `<table><thead><tr><th>When</th><th>Alert</th><th>Status</th></tr></thead><tbody>${alerts.map(alert => `<tr><td>${escapeHTML(new Date(alert.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(alert.message)}</td><td>${escapeHTML(alert.status === 'OPEN' ? 'Open' : 'Acknowledged')}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="muted">No price-jump alert has been raised for this item.</p>';
+  $('#price-results').hidden = false;
+  status.textContent = stats
+    ? `${item.name}: ${stats.count} recorded price${stats.count === 1 ? '' : 's'} between ${report.from} and ${report.to}.`
+    : `${item.name} has no recorded price between ${report.from} and ${report.to}.`;
+}
 function useStation(user, initial = false) {
   state.user = user;
   resetPersonForm();
@@ -1342,9 +1422,13 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], 'activity', 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports', 'valuation'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
+  const allowed = [...tasks[user.role], 'activity', 'overview', 'prices', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports', 'valuation'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
+  // Everyone can read price history; only Manager and Owner can move the alarm threshold.
+  $('#price-threshold').disabled = !hasOversightTab;
+  $('#price-threshold-save').disabled = !hasOversightTab;
+  if (!hasOversightTab) $('#price-threshold-help').textContent = 'Alerts fire when a delivery or an edited price moves an item by more than this percentage, up or down. Only Manager and Owner can change it.';
   inventoryManagementAvailable = false;
   resetInventoryForm();
   $('#inventory-management-list').innerHTML = '';
@@ -1494,6 +1578,26 @@ $('#refresh-reports')?.addEventListener('click', () => loadReports().catch((erro
 $('#valuation-form')?.addEventListener('submit', (event) => {
   event.preventDefault();
   loadValuation().catch((error) => feedback(error.message, true));
+});
+$('#price-form')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  loadPrices().catch((error) => feedback(error.message, true));
+});
+$('#price-threshold-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (state.busy) return;
+  const status = $('#price-threshold-status');
+  if (!oversightRoles.includes(state.user.role)) { status.textContent = 'Only Manager or Owner can change the price-jump threshold.'; return; }
+  state.busy = true;
+  $('#station-select').disabled = true;
+  $('#price-threshold-save').disabled = true;
+  try {
+    const { threshold } = await api('/api/price-threshold', { method: 'POST', body: JSON.stringify({ threshold: $('#price-threshold').value }) });
+    $('#price-threshold').value = threshold;
+    status.textContent = `Threshold saved at ${threshold}%.`;
+    feedback(`Price-jump threshold set to ${threshold}%.`);
+  } catch (error) { status.textContent = error.message; feedback(error.message, true); }
+  finally { state.busy = false; $('#station-select').disabled = false; $('#price-threshold-save').disabled = !oversightRoles.includes(state.user.role); }
 });
 $('#print-reports')?.addEventListener('click', () => window.print());
 let reportPrintState = [];
@@ -1829,6 +1933,12 @@ $('#inventory-management-list').addEventListener('click', async event => {
     $('button[type="submit"]', form).textContent = 'Save changes';
     $('#inventory-editor').showModal();
     form.elements.namedItem('name').focus();
+    return;
+  }
+  if (action === 'history') {
+    populatePriceItems();
+    $('#price-item').value = String(item.id);
+    await setTask('prices');
     return;
   }
   if (action === 'remove' && !await confirmAction(`Remove ${item.name} from active inventory? Historical records will remain. You can restore the item here.`, 'Remove item')) return;

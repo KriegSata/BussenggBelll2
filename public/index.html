@@ -32,6 +32,7 @@
       <button data-task="approvals" hidden>Approvals</button>
       <button data-task="reports" hidden>Reports</button>
       <button data-task="valuation" hidden>Valuation</button>
+      <button data-task="prices" hidden>Price history</button>
       <button data-task="backup" hidden>Backups</button>
       <button data-task="people" hidden>Add people</button>
       <button data-task="payments" hidden>Payments</button>
@@ -269,6 +270,41 @@
             <details class="card table-card report-section"><summary><span>Service food-cost estimate</span><span class="report-summary-value" id="service-cost-summary"></span></summary><div id="service-cost-table"></div></details>
             <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value">Next 2 weeks</span></summary><div id="forecast-table"></div></details>
           </div>
+        </div>
+      </section>
+      <section class="view reports-dashboard" data-panel="prices">
+        <form id="price-form" class="card entry-form">
+          <h3>Price history</h3>
+          <p class="muted">Every recorded price for one item inside the chosen range. Price history is append-only: rows are never edited or deleted.</p>
+          <div class="form-grid">
+            <label>Item<select id="price-item" required></select></label>
+            <label>From<input id="price-from" type="date" required></label>
+            <label>To<input id="price-to" type="date" required></label>
+          </div>
+          <div class="form-actions"><button type="submit" class="primary">Show history</button></div>
+          <p id="price-status" class="muted" role="status" aria-live="polite"></p>
+        </form>
+        <form id="price-threshold-form" class="card entry-form">
+          <h3>Price-jump alarm</h3>
+          <p class="muted" id="price-threshold-help">Raise an alert when a delivery or an edited price moves an item by more than this percentage, up or down. Manager and Owner can change this.</p>
+          <label>Alert above this % change<input id="price-threshold" type="number" min="0.01" max="1000" step="0.01" required></label>
+          <div class="form-actions"><button type="submit" id="price-threshold-save" class="primary">Save threshold</button></div>
+          <p id="price-threshold-status" class="muted" role="status" aria-live="polite"></p>
+        </form>
+        <div id="price-results" hidden>
+          <div id="price-metrics" class="metrics"></div>
+          <article class="card table-card">
+            <div class="section-heading"><h3>Price over time</h3><span class="muted">Red marks a rise, green a fall</span></div>
+            <div id="price-chart"></div>
+          </article>
+          <article class="card table-card">
+            <div class="section-heading"><h3>Recorded prices</h3><span class="muted">Oldest first</span></div>
+            <div id="price-table"></div>
+          </article>
+          <article class="card table-card">
+            <div class="section-heading"><h3>Price-jump alerts</h3><span class="muted">Manager and Owner</span></div>
+            <div id="price-alerts"></div>
+          </article>
         </div>
       </section>
       <section class="view" data-panel="valuation">
