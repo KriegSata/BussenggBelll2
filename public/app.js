@@ -753,16 +753,13 @@ function paymentReviewLines(purchase) {
 function paymentReviewEditKey(invoiceId, itemId) { return `${invoiceId}:${itemId ?? 'invoice'}`; }
 function paymentReviewActualPrice(purchase, item) {
   const edit = paymentReviewEdits.get(paymentReviewEditKey(purchase.id, item.id));
-  return Number(edit?.actualPaidPrice ?? item.actualPaidPrice ?? item.unitPrice ?? 0);
+  return Number(edit?.actualPaidPrice ?? item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? 0);
 }
 function paymentInvoiceGross(purchase) {
-  return paymentReviewLines(purchase).reduce((sum, item) => sum + Number(item.quantity || 0) * paymentReviewActualPrice(purchase, item), 0);
+  return paymentReviewLines(purchase).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? 0), 0);
 }
 function paymentInvoiceBalance(purchase) {
-  const originalTotal = Number(purchase.effective_total_estimate ?? purchase.total_estimate ?? 0);
-  const gross = paymentReviewEdits.size || Array.isArray(purchase.items) && purchase.items.some(item => Number(item.actualPaidPrice ?? item.unitPrice) !== Number(item.unitPrice))
-    ? paymentInvoiceGross(purchase) : originalTotal;
-  return Math.max(0, gross - Number(purchase.released_total || 0));
+  return Math.max(0, paymentInvoiceGross(purchase) - Number(purchase.released_total || 0));
 }
 function updatePaymentSelectionBar() {
   const rows = approvedPaymentPurchases.filter(p => selectedPaymentPurchases.has(p.id));
@@ -1022,7 +1019,7 @@ function renderPaymentReview() {
     const supplierName = payee.supplier_name || 'Supplier not set';
     const invoiceSections = rows.map(p => {
       const lines = paymentReviewLines(p);
-      const invoiceGross = paymentReviewLines(p).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.actualPaidPrice ?? item.unitPrice ?? 0), 0);
+      const invoiceGross = paymentReviewLines(p).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? 0), 0);
       const invoiceBalance = Math.max(0, invoiceGross - Number(p.released_total || 0));
       const itemRows = lines.map(item => {
         const actualPrice = Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
