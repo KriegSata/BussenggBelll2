@@ -701,13 +701,13 @@ async function loadApprovals() {
   status.textContent = 'Loading approvals…';
   let results;
   try {
-    results = await Promise.all([api('/api/requests'), api('/api/purchases'), api('/api/payments')]);
+    results = await Promise.all([api('/api/requests'), api('/api/purchases'), api('/api/payments'), api('/api/approvals/price-changes')]);
   } catch (error) {
     if (load === approvalLoad && state.user.id === userId) status.textContent = 'Could not load approvals. Use Refresh approvals to try again.';
     throw error;
   }
   if (load !== approvalLoad || state.user.id !== userId) return;
-  const [{ requests }, { purchases }, { payments }] = results;
+  const [{ requests }, { purchases }, { payments }, { approvals }] = results;
   const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const entries = [
     ...requests.filter((entry) => ['DRAFT', 'APPROVED'].includes(entry.status)).map((entry) => ({
@@ -722,7 +722,8 @@ async function loadApprovals() {
     ...payments.filter((entry) => entry.status === 'PENDING_APPROVAL').map((entry) => ({
       ...entry, kind: 'payments', label: 'Payment', action: 'approve', button: 'Approve payment',
       detail: `${entry.prepared_by_name} · ${entry.purchase_reference} · ${money(entry.amount)} · ${entry.method}`
-    }))
+    })),
+    ...approvals.map(entry => ({ ...entry, id: entry.id, reference: entry.invoice_reference, kind: 'price-change', label: 'Price Change Request', action: 'approve', button: 'Approve price change', detail: `${entry.supplier_name || 'Supplier'} · Old price ${money(entry.original_price)} · Requested ${money(entry.requested_price)} · Qty ${entry.quantity ?? '—'} · ${entry.reason}` }))
   ];
   status.textContent = entries.length ? `${entries.length} item${entries.length === 1 ? '' : 's'} to review.` : 'All clear. No pending approvals or stock reservations.';
   renderApprovalInbox({ list, entries, userId, state, $, $$, escapeHTML, requestMoney, confirmAction, postAction, id, feedback, reload: loadApprovals, store });
@@ -897,6 +898,29 @@ function renderEditPriceTable(invoices) {
       });
     }).join('');
 }
+$('#price-variance-table').addEventListener('click', async event => {
+  const button = event.target.closest('.approval-btn');
+  if (!button || button.disabled) return;
+  const row = button.closest('tr');
+  const input = $('.actual-price-input', row);
+  const originalPrice = Number(String(row.cells[4].textContent).replace(/[^\d.-]/g, ''));
+  const requestedPrice = Number(input.value);
+  const quantity = Number(String(row.cells[3].textContent).replace(/[^\d.-]/g, ''));
+  const invoiceId = Number(row.dataset.invoiceId);
+  if (!Number.isFinite(requestedPrice) || requestedPrice < 0) return feedback('Enter a valid requested price.', true);
+  const reason = window.prompt('Reason for this price change?');
+  if (!reason?.trim()) return;
+  button.disabled = true;
+  try {
+    await api('/api/payments/request-price-approval', { method: 'POST', body: JSON.stringify({ invoice_id: invoiceId, original_price: originalPrice, requested_price: requestedPrice, quantity, reason: reason.trim() }) });
+    button.textContent = 'Approval requested';
+    input.disabled = true;
+    feedback('Price change request sent to Owner.');
+  } catch (error) {
+    button.disabled = false;
+    feedback(`Could not request price approval. ${error.message}`, true);
+  }
+});
 async function loadPayments(page = paymentPage) {
   const load = ++paymentLoad;
   const userId = state.user.id;
