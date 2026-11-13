@@ -880,33 +880,44 @@ function renderEditPriceTable(invoices) {
         const date = invoice.created_at ? String(invoice.created_at).slice(0, 10) : '';
         const name = item.name || invoice.reference || 'invoice';
         const initialVariance = initialPrice - oldPrice;
-        return `<tr data-invoice-id="${Number(invoice.id)}" data-item-id="${Number(item.id || 0)}"><td>${escapeHTML(date)}</td><td>${escapeHTML(invoice.reference || '')}</td><td>${escapeHTML(supplier)}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(oldPrice)}</td><td><input type="number" class="actual-price-input" min="0" step="0.01" aria-label="Actual invoice price for ${escapeHTML(name)}" value="${initialPrice.toFixed(2)}"></td><td>${initialVariance > 0 ? '+' : ''}${requestMoney(initialVariance)} / unit</td><td>${requestMoney(subtotal)}</td><td><div class="price-variance-actions"><button type="button" class="proceed-btn">Proceed to Pay</button><button type="button" class="approval-btn" hidden>Request Approval</button></div></td></tr>`;
+        return `<tr data-invoice-id="${Number(invoice.id)}" data-item-id="${Number(item.id || 0)}"><td>${escapeHTML(date)}</td><td>${escapeHTML(invoice.reference || '')}</td><td>${escapeHTML(supplier)}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(oldPrice)}</td><td><input type="number" class="actual-price-input" min="0" step="0.01" data-saved-price="${initialPrice.toFixed(2)}" aria-label="Actual invoice price for ${escapeHTML(name)}" value="${initialPrice.toFixed(2)}"></td><td>${initialVariance > 0 ? '+' : ''}${requestMoney(initialVariance)} / unit</td><td>${requestMoney(subtotal)}</td><td><div class="price-variance-actions"><button type="button" class="proceed-btn">Proceed to Pay</button><button type="button" class="approval-btn" hidden>Request Approval</button></div></td></tr>`;
       });
     }).join('');
 }
 $('#save-price-changes').addEventListener('click', async event => {
   const saveButton = event.currentTarget;
-  const controls = $$('.actual-price-input', $('#price-variance-table')).filter(input => {
-    const row = input.closest('tr');
-    return Number(input.value) !== Number(row.dataset.savedPrice ?? input.defaultValue);
+  const tbody = $('#edit-price-rows');
+  const changedPrices = [];
+  const changedInputs = [];
+
+  tbody.querySelectorAll('tr').forEach(row => {
+    const input = row.querySelector('.actual-price-input');
+    if (!input) return;
+
+    const invoiceId = Number(row.dataset.invoiceId);
+    const purchaseItemId = Number(row.dataset.itemId);
+    const draftPrice = input.value.trim() === '' ? NaN : Number(input.value);
+    const originalPrice = Number(String(row.cells[4]?.textContent || '').replace(/[^\d.-]/g, ''));
+    const savedPrice = Number(input.dataset.savedPrice ?? originalPrice);
+    if (!Number.isFinite(draftPrice) || !Number.isFinite(originalPrice) || draftPrice === savedPrice) return;
+
+    changedPrices.push({
+      invoice_id: invoiceId,
+      purchase_item_id: purchaseItemId,
+      original_price: originalPrice,
+      draft_price: draftPrice
+    });
+    changedInputs.push(input);
   });
-  if (!controls.length) return feedback('No price changes to save.');
-  const changes = controls.map(input => {
-    const row = input.closest('tr');
-    return {
-      purchaseRequestId: Number(row.dataset.invoiceId),
-      purchaseItemId: Number(row.dataset.itemId),
-      originalPrice: Number(String(row.cells[4].textContent).replace(/[^\d.-]/g, '')),
-      draftPrice: Number(input.value)
-    };
-  });
-  if (changes.some(change => !Number.isSafeInteger(change.purchaseRequestId) || !Number.isSafeInteger(change.purchaseItemId) || change.purchaseItemId <= 0 || !Number.isFinite(change.draftPrice) || change.draftPrice < change.originalPrice * 0.95 || change.draftPrice > change.originalPrice * 1.05)) {
+
+  if (changedPrices.length === 0) return window.alert('No changes detected.');
+  if (changedPrices.some(change => !Number.isSafeInteger(change.invoice_id) || change.invoice_id <= 0 || !Number.isSafeInteger(change.purchase_item_id) || change.purchase_item_id <= 0 || change.draft_price < 0 || change.draft_price < change.original_price * 0.95 || change.draft_price > change.original_price * 1.05)) {
     return feedback('Save only valid prices within 5% of the PO price. Out-of-range prices need Owner approval.', true);
   }
   saveButton.disabled = true;
   try {
-    await api('/api/purchases/draft-prices', { method: 'PUT', body: JSON.stringify({ items: changes }) });
-    for (const input of controls) {
+    await api('/api/purchases/draft-prices', { method: 'PUT', body: JSON.stringify(changedPrices) });
+    for (const input of changedInputs) {
       const row = input.closest('tr');
       const purchase = approvedPaymentPurchases.find(item => item.id === Number(row.dataset.invoiceId));
       const item = purchase?.items?.find(line => line.id === Number(row.dataset.itemId));
@@ -917,6 +928,7 @@ $('#save-price-changes').addEventListener('click', async event => {
       }
       if (purchase) purchase.effective_total_estimate = paymentReviewLines(purchase).reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.draftPrice ?? line.unitPrice ?? 0), 0);
       row.dataset.savedPrice = String(price);
+      input.dataset.savedPrice = String(price);
     }
     renderPaymentDashboard();
     feedback('Price changes saved successfully.');

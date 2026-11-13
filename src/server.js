@@ -761,13 +761,15 @@ async function route(req, res) {
     if (req.method === 'PUT' && pathname === '/api/purchases/draft-prices') {
       const user = await requireUser(req, res, ['ACCOUNTANT']);
       if (!user) return;
-      const items = req.parsedBody?.items;
+      // Accept the frontend's direct JSON array, while retaining compatibility
+      // with clients that send the same array in an { items } object.
+      const items = Array.isArray(req.parsedBody) ? req.parsedBody : req.parsedBody?.items;
       if (!Array.isArray(items) || items.length < 1 || items.length > 100) return await json(res, 400, { error: 'Submit between 1 and 100 price changes.' });
       const changes = items.map(item => ({
-        purchaseRequestId: Number(item.purchaseRequestId),
-        purchaseItemId: Number(item.purchaseItemId),
-        originalPrice: Number(item.originalPrice),
-        draftPrice: Number(item.draftPrice)
+        purchaseRequestId: Number(item.invoice_id ?? item.purchaseRequestId),
+        purchaseItemId: Number(item.purchase_item_id ?? item.purchaseItemId),
+        originalPrice: Number(item.original_price ?? item.originalPrice),
+        draftPrice: Number(item.draft_price ?? item.draftPrice)
       }));
       if (changes.some(item => !Number.isSafeInteger(item.purchaseRequestId) || item.purchaseRequestId <= 0 || !Number.isSafeInteger(item.purchaseItemId) || item.purchaseItemId <= 0 || !Number.isFinite(item.originalPrice) || item.originalPrice < 0 || !Number.isFinite(item.draftPrice) || item.draftPrice < 0 || item.draftPrice > 1000000)) return await json(res, 400, { error: 'Each change needs valid invoice, item, original price, and draft price values.' });
       if (new Set(changes.map(item => item.purchaseItemId)).size !== changes.length) return await json(res, 400, { error: 'An invoice item may only appear once in a batch.' });
@@ -787,7 +789,7 @@ async function route(req, res) {
           savedItems.push(saved);
         }
         await db.exec('COMMIT');
-        return await json(res, 200, { items: savedItems });
+        return await json(res, 200, { ok: true, count: savedItems.length, items: savedItems });
       } catch (error) {
         await db.exec('ROLLBACK');
         throw error;
