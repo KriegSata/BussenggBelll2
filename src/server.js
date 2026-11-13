@@ -721,13 +721,13 @@ async function route(req, res) {
           u.name AS prepared_by_name, a.name AS approved_by_name,
           ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
           CASE WHEN EXISTS (SELECT 1 FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id)
-            THEN COALESCE((SELECT SUM(effective_pi.kilos * COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = effective_pi.id ORDER BY adjustment.id DESC LIMIT 1), effective_pi.estimated_price)) FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id), p.total_estimate)
+            THEN COALESCE((SELECT SUM(effective_pi.kilos * COALESCE(effective_pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = effective_pi.id ORDER BY adjustment.id DESC LIMIT 1), effective_pi.estimated_price)) FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id), p.total_estimate)
             ELSE COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_request_id = p.id AND adjustment.purchase_item_id IS NULL ORDER BY adjustment.id DESC LIMIT 1), p.total_estimate)
           END AS effective_total_estimate,
           COALESCE((SELECT payment_read.is_read FROM payment_invoice_reads payment_read WHERE payment_read.user_id = ? AND payment_read.purchase_request_id = p.id), FALSE) AS is_read,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id AND status = 'RELEASED'), 0))::numeric, 2) AS released_total,
-          COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'actualPaidPrice', COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price), 'actualPaidReason', (SELECT adjustment.reason_for_change FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
+          COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'draftPrice', pi.draft_price, 'actualPaidPrice', COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price), 'actualPaidReason', (SELECT adjustment.reason_for_change FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
             FROM purchase_items pi JOIN stock_items si ON si.id = pi.stock_item_id WHERE pi.purchase_request_id = p.id), '[]'::json) AS items
         FROM purchase_requests p
         JOIN users u ON u.id = p.prepared_by
@@ -736,6 +736,21 @@ async function route(req, res) {
         ${approvedOnly ? "WHERE p.status = 'APPROVED'" : ''}
         ORDER BY p.id DESC ${approvedOnly ? '' : 'LIMIT 100'}
       `).all(PAYMENT_ALLOWANCE_RATE, user.id) });
+    }
+    const draftPriceAction = pathname.match(/^\/api\/purchases\/(\d+)\/draft-price$/);
+    if (req.method === 'PUT' && draftPriceAction) {
+      const user = await requireUser(req, res, ['ACCOUNTANT']);
+      if (!user) return;
+      const purchaseId = Number(draftPriceAction[1]);
+      const { purchaseItemId, originalPrice, draftPrice } = req.parsedBody;
+      if (!Number.isSafeInteger(Number(purchaseItemId)) || Number(purchaseItemId) <= 0 || !Number.isFinite(Number(originalPrice)) || !Number.isFinite(Number(draftPrice)) || Number(draftPrice) < 0 || Number(draftPrice) > 1000000) return await json(res, 400, { error: 'A valid item and draft price are required.' });
+      const item = await db.prepare(`SELECT pi.id, pi.estimated_price, pr.status FROM purchase_items pi JOIN purchase_requests pr ON pr.id=pi.purchase_request_id WHERE pi.id=? AND pi.purchase_request_id=?`).get(Number(purchaseItemId), purchaseId);
+      if (!item || item.status !== 'APPROVED') return await json(res, 404, { error: 'Approved invoice item not found.' });
+      if (Math.abs(Number(item.estimated_price) - Number(originalPrice)) > 0.005) return await json(res, 409, { error: 'The PO price changed. Refresh and review the invoice again.' });
+      if (Number(draftPrice) < Number(originalPrice) * 0.95 || Number(draftPrice) > Number(originalPrice) * 1.05) return await json(res, 409, { error: 'Draft prices outside the 5% range require Owner approval.' });
+      const saved = await db.prepare('UPDATE purchase_items SET draft_price=? WHERE id=? RETURNING id,draft_price').get(Number(draftPrice), Number(purchaseItemId));
+      await audit(user, 'PURCHASE_PRICE_DRAFT_SAVED', 'purchase_item', item.id, { purchaseId, originalPrice: Number(originalPrice), draftPrice: Number(draftPrice) });
+      return await json(res, 200, { item: saved });
     }
     const paymentReadAction = pathname.match(/^\/api\/purchases\/(\d+)\/read$/);
     if (req.method === "POST" && paymentReadAction) {

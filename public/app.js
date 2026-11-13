@@ -143,6 +143,18 @@ $('.price-variance-table').addEventListener('input', event => {
   row.classList.toggle('price-outside-range', !withinApprovalRange);
   if (proceedButton) proceedButton.hidden = !withinApprovalRange;
   if (approvalButton) approvalButton.hidden = withinApprovalRange;
+  if (withinApprovalRange && row.dataset.itemId && Number(row.dataset.itemId) > 0) {
+    clearTimeout(input.draftSaveTimer);
+    input.draftSaveTimer = setTimeout(async () => {
+      try {
+        await api(`/api/purchases/${row.dataset.invoiceId}/draft-price`, { method: 'PUT', body: JSON.stringify({ purchaseItemId: Number(row.dataset.itemId), originalPrice: oldPrice, draftPrice: actualPrice }) });
+        input.dataset.draftSaved = 'true';
+      } catch (error) {
+        input.dataset.draftSaved = 'false';
+        feedback(`Draft price was not saved: ${error.message}`, true);
+      }
+    }, 500);
+  }
 });
 function requestRows() {
   return $$('#request-items tr[data-stock-item]').map(row => ({ stockItemId: Number(row.dataset.stockItem), unitPrice: $('.request-price', row).value, quantity: $('.request-quantity', row).value }));
@@ -875,12 +887,13 @@ function renderEditPriceTable(invoices) {
         : [{ name: invoice.invoice_description || 'Invoice total', quantity: 1, unit: 'invoice', unitPrice: Number(invoice.total_estimate || 0) }];
       return items.map(item => {
         const oldPrice = Number(item.unitPrice || 0);
+        const initialPrice = Number(item.draftPrice ?? oldPrice);
         const quantity = Number(item.quantity || 0);
-        const subtotal = oldPrice * quantity;
+        const subtotal = initialPrice * quantity;
         const supplier = `${invoice.supplier_name || 'Unspecified'}${invoice.supplier_category ? ` · ${invoice.supplier_category}` : ''}`;
         const date = invoice.created_at ? String(invoice.created_at).slice(0, 10) : '';
         const name = item.name || invoice.reference || 'invoice';
-        return `<tr data-invoice-id="${Number(invoice.id)}" data-item-id="${Number(item.id || 0)}"><td>${escapeHTML(date)}</td><td>${escapeHTML(invoice.reference || '')}</td><td>${escapeHTML(supplier)}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(oldPrice)}</td><td><input type="number" class="actual-price-input" min="0" step="0.01" aria-label="Actual invoice price for ${escapeHTML(name)}" value="${oldPrice.toFixed(2)}"></td><td>${requestMoney(0)}</td><td>${requestMoney(subtotal)}<div class="price-variance-actions"><button type="button" class="proceed-btn">Proceed to Pay</button><button type="button" class="approval-btn" hidden>Request Approval</button></div></td></tr>`;
+        return `<tr data-invoice-id="${Number(invoice.id)}" data-item-id="${Number(item.id || 0)}"><td>${escapeHTML(date)}</td><td>${escapeHTML(invoice.reference || '')}</td><td>${escapeHTML(supplier)}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(oldPrice)}</td><td><input type="number" class="actual-price-input" min="0" step="0.01" aria-label="Actual invoice price for ${escapeHTML(name)}" value="${initialPrice.toFixed(2)}"></td><td>${requestMoney(initialPrice - oldPrice)}</td><td>${requestMoney(subtotal)}<div class="price-variance-actions"><button type="button" class="proceed-btn">Proceed to Pay</button><button type="button" class="approval-btn" hidden>Request Approval</button></div></td></tr>`;
       });
     }).join('');
 }
@@ -977,7 +990,7 @@ function renderPaymentReview() {
       const invoiceGross = paymentReviewLines(p).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.actualPaidPrice ?? item.unitPrice ?? 0), 0);
       const invoiceBalance = Math.max(0, invoiceGross - Number(p.released_total || 0));
       const itemRows = lines.map(item => {
-        const actualPrice = Number(item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
+        const actualPrice = Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
         const quantity = Number(item.quantity || 1);
         return `<tr><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(actualPrice)}</td><td>${requestMoney(quantity * actualPrice)}</td></tr>`;
       }).join('');

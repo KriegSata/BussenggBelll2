@@ -6,7 +6,6 @@ types.setTypeParser(20, Number);
 types.setTypeParser(1700, Number);
 types.setTypeParser(1082, (value) => value);
 types.setTypeParser(1184, (value) => new Date(value).toISOString());
-const { applyPendingRestore } = require("../scripts/backup");
 
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL is required. Set it to a PostgreSQL connection string before starting Tong.");
