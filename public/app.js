@@ -121,9 +121,15 @@ $('.price-variance-table').addEventListener('input', event => {
   const actualPrice = input.value.trim() === '' ? NaN : Number(input.value);
   const quantity = Number(String(cells[3].textContent).replace(/[^\d.-]/g, ''));
   const oldPrice = Number(String(cells[4].textContent).replace(/[^\d.-]/g, ''));
+  const row = input.closest('tr');
+  const proceedButton = row.querySelector('.proceed-btn');
+  const approvalButton = row.querySelector('.approval-btn');
   if (![actualPrice, quantity, oldPrice].every(Number.isFinite)) {
     cells[6].textContent = '';
     cells[7].textContent = '';
+    row.classList.remove('bg-green-100', 'bg-red-100', 'price-within-range', 'price-outside-range');
+    if (proceedButton) proceedButton.hidden = true;
+    if (approvalButton) approvalButton.hidden = true;
     return;
   }
 
@@ -131,11 +137,10 @@ $('.price-variance-table').addEventListener('input', event => {
   cells[6].textContent = `${variance > 0 ? '+' : ''}${requestMoney(variance)}`;
   cells[7].textContent = requestMoney(actualPrice * quantity);
   const withinApprovalRange = actualPrice >= oldPrice * 0.95 && actualPrice <= oldPrice * 1.05;
-  const row = input.closest('tr');
+  row.classList.toggle('bg-green-100', withinApprovalRange);
+  row.classList.toggle('bg-red-100', !withinApprovalRange);
   row.classList.toggle('price-within-range', withinApprovalRange);
   row.classList.toggle('price-outside-range', !withinApprovalRange);
-  const proceedButton = row.querySelector('.proceed-btn');
-  const approvalButton = row.querySelector('.approval-btn');
   if (proceedButton) proceedButton.hidden = !withinApprovalRange;
   if (approvalButton) approvalButton.hidden = withinApprovalRange;
 });
@@ -861,6 +866,24 @@ function renderPaymentDashboard() {
     openPaymentReview();
   }));
 }
+function renderEditPriceTable(invoices) {
+  return invoices
+    .filter(invoice => Number(invoice.effective_total_estimate ?? invoice.total_estimate ?? 0) - Number(invoice.released_total || 0) > 0.005)
+    .flatMap(invoice => {
+      const items = Array.isArray(invoice.items) && invoice.items.length
+        ? invoice.items
+        : [{ name: invoice.invoice_description || 'Invoice total', quantity: 1, unit: 'invoice', unitPrice: Number(invoice.total_estimate || 0) }];
+      return items.map(item => {
+        const oldPrice = Number(item.unitPrice || 0);
+        const quantity = Number(item.quantity || 0);
+        const subtotal = oldPrice * quantity;
+        const supplier = `${invoice.supplier_name || 'Unspecified'}${invoice.supplier_category ? ` · ${invoice.supplier_category}` : ''}`;
+        const date = invoice.created_at ? String(invoice.created_at).slice(0, 10) : '';
+        const name = item.name || invoice.reference || 'invoice';
+        return `<tr data-invoice-id="${Number(invoice.id)}" data-item-id="${Number(item.id || 0)}"><td>${escapeHTML(date)}</td><td>${escapeHTML(invoice.reference || '')}</td><td>${escapeHTML(supplier)}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(oldPrice)}</td><td><input type="number" class="actual-price-input" min="0" step="0.01" aria-label="Actual invoice price for ${escapeHTML(name)}" value="${oldPrice.toFixed(2)}"></td><td>${requestMoney(0)}</td><td>${requestMoney(subtotal)}<div class="price-variance-actions"><button type="button" class="proceed-btn">Proceed to Pay</button><button type="button" class="approval-btn" hidden>Request Approval</button></div></td></tr>`;
+      });
+    }).join('');
+}
 async function loadPayments(page = paymentPage) {
   const load = ++paymentLoad;
   const userId = state.user.id;
@@ -876,6 +899,7 @@ async function loadPayments(page = paymentPage) {
   $('#payments-previous').disabled = currentPage <= 1;
   $('#payments-next').disabled = currentPage >= totalPages;
   approvedPaymentPurchases = purchases.filter(purchase => purchase.status === 'APPROVED');
+  $('#edit-price-rows').innerHTML = renderEditPriceTable(approvedPaymentPurchases);
   renderPaymentDashboard();
   $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Supplier</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
     const action = payment.status === 'PENDING_APPROVAL' && ['MANAGER', 'OWNER'].includes(state.user.role)
@@ -950,20 +974,14 @@ function renderPaymentReview() {
     const supplierName = payee.supplier_name || 'Supplier not set';
     const invoiceSections = rows.map(p => {
       const lines = paymentReviewLines(p);
-      const invoiceGross = paymentInvoiceGross(p);
-      const invoiceBalance = paymentInvoiceBalance(p);
+      const invoiceGross = paymentReviewLines(p).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.actualPaidPrice ?? item.unitPrice ?? 0), 0);
+      const invoiceBalance = Math.max(0, invoiceGross - Number(p.released_total || 0));
       const itemRows = lines.map(item => {
-        const itemId = item.id ?? '';
-        const edit = paymentReviewEdits.get(paymentReviewEditKey(p.id, item.id));
-        const originalPrice = Number(item.unitPrice ?? p.total_estimate ?? 0);
-        const actualPrice = Number(edit?.actualPaidPrice ?? item.actualPaidPrice ?? originalPrice);
+        const actualPrice = Number(item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
         const quantity = Number(item.quantity || 1);
-        const variance = actualPrice - originalPrice;
-        const changed = Math.abs(variance) > 0.005;
-        const varianceText = `${variance > 0 ? '+' : variance < 0 ? '−' : ''}${requestMoney(Math.abs(variance))}`;
-        return `<tr data-review-line="${p.id}:${escapeHTML(itemId || 'invoice')}"><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}<div class="payment-price-reason" ${changed ? '' : 'hidden'}><label>Reason for price change<select data-review-reason data-invoice-id="${p.id}" data-purchase-item-id="${escapeHTML(itemId)}" ${changed ? 'required' : ''}><option value="">Choose a reason</option>${paymentPriceChangeReasons.map(reason => `<option value="${reason}" ${edit?.reasonForChange === reason ? 'selected' : ''}>${reason}</option>`).join('')}</select></label></div></td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(originalPrice)}</td><td><input type="number" min="0" max="1000000" step="0.01" required class="payment-actual-price" aria-label="Actual invoice price for ${escapeHTML(item.name || p.reference)}" data-review-price data-invoice-id="${p.id}" data-purchase-item-id="${escapeHTML(itemId)}" data-original-price="${originalPrice.toFixed(2)}" data-quantity="${quantity}" value="${actualPrice.toFixed(2)}"></td><td data-review-variance class="${variance > 0.005 ? 'payment-variance-high' : variance < -0.005 ? 'payment-variance-low' : ''}">${varianceText}</td><td data-review-line-subtotal>${requestMoney(quantity * actualPrice)}</td></tr>`;
+        return `<tr><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(actualPrice)}</td><td>${requestMoney(quantity * actualPrice)}</td></tr>`;
       }).join('');
-      return `<section class="payment-review-invoice" data-review-invoice="${p.id}" data-released-total="${Number(p.released_total || 0)}"><h4>${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Qty</th><th>Old PO Price</th><th>Actual Invoice Price</th><th>Variance</th><th>Subtotal</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong data-review-invoice-gross>${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong data-review-invoice-balance>${requestMoney(invoiceBalance)}</strong></span></div></section>`;
+      return `<section class="payment-review-invoice"><h4>Invoice ${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Qty</th><th>Final Price</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong>${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong>${requestMoney(invoiceBalance)}</strong></span></div></section>`;
     }).join('');
     const total = rows.reduce((sum,p) => sum + paymentInvoiceBalance(p), 0);
     const validSupplier = payee.supplier_id != null;
@@ -1036,21 +1054,21 @@ $('#payment-review-content').addEventListener('click', async event => {
   const priceAdjustments = [];
   for (const purchase of rows) {
     for (const item of paymentReviewLines(purchase)) {
-      const actualPaidPrice = paymentReviewActualPrice(purchase, item);
+      const actualPaidPrice = Number(item.actualPaidPrice ?? item.unitPrice ?? 0);
       const originalPrice = Number(item.unitPrice ?? purchase.total_estimate ?? 0);
       const changed = Math.abs(actualPaidPrice - originalPrice) > 0.005;
-      const edit = paymentReviewEdits.get(paymentReviewEditKey(purchase.id, item.id));
-      if ((edit && String(edit.actualPaidPrice).trim() === '') || !Number.isFinite(actualPaidPrice) || actualPaidPrice < 0 || actualPaidPrice > 1000000) { feedback(`Enter a valid actual price for ${item.name || purchase.reference}.`, true); return; }
-      if (changed && !paymentPriceChangeReasons.includes(edit?.reasonForChange)) { feedback(`Choose a reason for the price change on ${item.name || purchase.reference}.`, true); return; }
+      if (!Number.isFinite(actualPaidPrice) || actualPaidPrice < 0 || actualPaidPrice > 1000000) { feedback(`The saved price for ${item.name || purchase.reference} is invalid. Reload the invoice and try again.`, true); return; }
+      if (changed && !paymentPriceChangeReasons.includes(item.actualPaidReason)) { feedback(`The saved price change for ${item.name || purchase.reference} has no valid approval reason.`, true); return; }
       priceAdjustments.push({
         invoice_id: purchase.id,
         purchase_item_id: item.id ?? null,
         original_price: Number(originalPrice.toFixed(2)),
         actual_paid_price: Number(actualPaidPrice.toFixed(2)),
-        reason_for_change: changed ? edit.reasonForChange : null
+        reason_for_change: changed ? item.actualPaidReason : null
       });
     }
-    if (paymentInvoiceGross(purchase) - Number(purchase.released_total || 0) <= 0.005) { feedback(`The revised invoice total for ${purchase.reference} has no remaining balance to pay.`, true); return; }
+    const savedGross = paymentReviewLines(purchase).reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.actualPaidPrice ?? item.unitPrice ?? 0), 0);
+    if (savedGross - Number(purchase.released_total || 0) <= 0.005) { feedback(`The saved invoice price for ${purchase.reference} has no remaining balance to pay.`, true); return; }
   }
   state.busy = true;
   $$('[data-payment-confirm-supplier]', $('#payment-review-content')).forEach(control => { control.disabled = true; });
