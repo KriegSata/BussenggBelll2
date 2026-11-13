@@ -15,7 +15,8 @@
     "test": "node --test",
     "backup": "node scripts/backup.js create manual",
     "backup:list": "node scripts/backup.js list",
-    "backup:schedule": "node scripts/backup-scheduler.js"
+    "backup:schedule": "node scripts/backup-scheduler.js",
+    "migrate": "node scripts/migrate.js"
   },
   "engines": {
     "node": ">=22.5"

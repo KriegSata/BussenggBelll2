@@ -2,7 +2,8 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { db, now, ready } = require("./db");
+const { db, now } = require("./db");
+const { ready } = require("./database/migrate");
 const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/backup");
 
 const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inventory");

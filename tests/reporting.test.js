@@ -15,7 +15,7 @@ test('periods include today in Manila and compare the immediately preceding equa
 let db, server, cleanup, base;
 before(async () => {
   cleanup = await createTestDatabase();
-  const database = require('../src/db'); db = database.db; await database.ready;
+  const database = require('../src/db'); db = database.db; await require('../src/database/migrate').ready;
   server = require('../src/server').server;
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;

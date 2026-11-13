@@ -7,7 +7,7 @@ test.before(async () => {
   cleanup = await createTestDatabase();
   ({ server } = require('../src/server'));
   ({ db } = require('../src/db'));
-  await require('../src/db').ready;
+  await require('../src/database/migrate').ready;
   today = (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS date").get()).date;
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;

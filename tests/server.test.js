@@ -14,7 +14,7 @@ test.before(async () => {
   cleanupDatabase = await require("./helpers/postgres").createTestDatabase();
   ({ server } = require("../src/server"));
   ({ db } = require("../src/db"));
-  await require("../src/db").ready;
+  await require('../src/database/migrate').ready;
   await new Promise((resolve) => server.listen(0, resolve));
   address = server.address();
   baseUrl = `http://127.0.0.1:${address.port}`;
