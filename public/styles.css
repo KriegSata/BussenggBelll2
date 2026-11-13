@@ -1278,6 +1278,8 @@ dialog p {
 .payment-subtab { padding:10px 16px; border:0; border-bottom:3px solid transparent; border-radius:8px 8px 0 0; background:transparent; color:var(--text-muted); font-weight:650; cursor:pointer }
 .payment-subtab.is-active { border-bottom-color:var(--primary); color:var(--text) }
 .price-variance-panel { margin:18px 0 }
+.save-price-changes { min-height:40px; padding:9px 16px; white-space:nowrap }
+.save-price-changes:disabled { opacity:.65; cursor:wait }
 .price-variance-table-wrap { overflow-x:auto }
 .price-variance-table { width:100%; min-width:1000px; border-collapse:collapse }
 .price-variance-table th { padding:11px 12px; background:#e5effb; color:#1e3a5f; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; font-size:.82rem }

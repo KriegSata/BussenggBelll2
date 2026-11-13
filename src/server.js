@@ -758,6 +758,41 @@ async function route(req, res) {
         ORDER BY p.id DESC ${approvedOnly ? '' : 'LIMIT 100'}
       `).all(PAYMENT_ALLOWANCE_RATE, user.id) });
     }
+    if (req.method === 'PUT' && pathname === '/api/purchases/draft-prices') {
+      const user = await requireUser(req, res, ['ACCOUNTANT']);
+      if (!user) return;
+      const items = req.parsedBody?.items;
+      if (!Array.isArray(items) || items.length < 1 || items.length > 100) return await json(res, 400, { error: 'Submit between 1 and 100 price changes.' });
+      const changes = items.map(item => ({
+        purchaseRequestId: Number(item.purchaseRequestId),
+        purchaseItemId: Number(item.purchaseItemId),
+        originalPrice: Number(item.originalPrice),
+        draftPrice: Number(item.draftPrice)
+      }));
+      if (changes.some(item => !Number.isSafeInteger(item.purchaseRequestId) || item.purchaseRequestId <= 0 || !Number.isSafeInteger(item.purchaseItemId) || item.purchaseItemId <= 0 || !Number.isFinite(item.originalPrice) || item.originalPrice < 0 || !Number.isFinite(item.draftPrice) || item.draftPrice < 0 || item.draftPrice > 1000000)) return await json(res, 400, { error: 'Each change needs valid invoice, item, original price, and draft price values.' });
+      if (new Set(changes.map(item => item.purchaseItemId)).size !== changes.length) return await json(res, 400, { error: 'An invoice item may only appear once in a batch.' });
+
+      await db.exec('BEGIN');
+      try {
+        const savedItems = [];
+        for (const change of changes) {
+          const item = await db.prepare(`SELECT pi.id, pi.estimated_price, pr.status
+            FROM purchase_items pi JOIN purchase_requests pr ON pr.id=pi.purchase_request_id
+            WHERE pi.id=? AND pi.purchase_request_id=? FOR UPDATE`).get(change.purchaseItemId, change.purchaseRequestId);
+          if (!item || item.status !== 'APPROVED') return await json(res, 404, { error: `Approved invoice item ${change.purchaseItemId} was not found.` });
+          if (Math.abs(Number(item.estimated_price) - change.originalPrice) > 0.005) return await json(res, 409, { error: `The PO price for item ${change.purchaseItemId} changed. Refresh and review again.` });
+          if (change.draftPrice < change.originalPrice * 0.95 || change.draftPrice > change.originalPrice * 1.05) return await json(res, 409, { error: 'Draft prices outside the 5% range require Owner approval.' });
+          const saved = await db.prepare('UPDATE purchase_items SET draft_price=? WHERE id=? RETURNING id,draft_price').get(change.draftPrice, change.purchaseItemId);
+          await audit(user, 'PURCHASE_PRICE_DRAFT_SAVED', 'purchase_item', item.id, { purchaseRequestId: change.purchaseRequestId, originalPrice: change.originalPrice, draftPrice: change.draftPrice });
+          savedItems.push(saved);
+        }
+        await db.exec('COMMIT');
+        return await json(res, 200, { items: savedItems });
+      } catch (error) {
+        await db.exec('ROLLBACK');
+        throw error;
+      }
+    }
     const draftPriceAction = pathname.match(/^\/api\/purchases\/(\d+)\/draft-price$/);
     if (req.method === 'PUT' && draftPriceAction) {
       const user = await requireUser(req, res, ['ACCOUNTANT']);
