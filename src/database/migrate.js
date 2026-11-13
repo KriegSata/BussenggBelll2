@@ -22,7 +22,7 @@ async function initialize() {
   await db.exec(`ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(16,2) CHECK (unit_price >= 0);
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit TEXT;`);
-  await require('./eod-history').installHistory(db);
+  await require('../eod-history').installHistory(db);
   if (process.env.TONG_SKIP_SEED === "1") {
     if (process.env.TONG_DEMO === '1') await installPaymentDemo();
     return;
