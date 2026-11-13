@@ -239,6 +239,10 @@ async function route(req, res) {
         await db.exec("BEGIN");
         res.submission = { key, fingerprint };
       }
+    } else if (['PUT', 'PATCH'].includes(req.method)) {
+      // Read JSON request bodies for update routes too; previously only POST
+      // requests populated req.parsedBody, leaving PUT payloads undefined.
+      req.parsedBody = await parseJson(req);
     }
     if (req.method === 'POST' && pathname === '/api/payments/request-price-approval') {
       const user = await requireUser(req, res, ['ACCOUNTANT']);
@@ -761,9 +765,11 @@ async function route(req, res) {
     if (req.method === 'PUT' && pathname === '/api/purchases/draft-prices') {
       const user = await requireUser(req, res, ['ACCOUNTANT']);
       if (!user) return;
-      // Accept the frontend's direct JSON array, while retaining compatibility
-      // with clients that send the same array in an { items } object.
-      const items = Array.isArray(req.parsedBody) ? req.parsedBody : req.parsedBody?.items;
+      // Accept the current { priceChanges } payload plus the prior array and
+      // { items } shapes so older clients can still save during rollout.
+      const items = Array.isArray(req.parsedBody)
+        ? req.parsedBody
+        : req.parsedBody?.priceChanges ?? req.parsedBody?.items;
       if (!Array.isArray(items) || items.length < 1 || items.length > 100) return await json(res, 400, { error: 'Submit between 1 and 100 price changes.' });
       const changes = items.map(item => ({
         purchaseRequestId: Number(item.invoice_id ?? item.purchaseRequestId),

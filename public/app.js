@@ -886,11 +886,10 @@ function renderEditPriceTable(invoices) {
 }
 $('#save-price-changes').addEventListener('click', async event => {
   const saveButton = event.currentTarget;
-  const tbody = $('#edit-price-rows');
   const changedPrices = [];
   const changedInputs = [];
 
-  tbody.querySelectorAll('tr').forEach(row => {
+  $('#edit-price-rows').querySelectorAll('tr').forEach(row => {
     const input = row.querySelector('.actual-price-input');
     if (!input) return;
 
@@ -916,7 +915,11 @@ $('#save-price-changes').addEventListener('click', async event => {
   }
   saveButton.disabled = true;
   try {
-    await api('/api/purchases/draft-prices', { method: 'PUT', body: JSON.stringify(changedPrices) });
+    console.log('Payload to send:', changedPrices);
+    await api('/api/purchases/draft-prices', {
+      method: 'PUT',
+      body: JSON.stringify({ priceChanges: changedPrices })
+    });
     for (const input of changedInputs) {
       const row = input.closest('tr');
       const purchase = approvedPaymentPurchases.find(item => item.id === Number(row.dataset.invoiceId));
