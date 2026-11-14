@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', valuation: 'Inventory valuation', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -449,7 +449,7 @@ async function setTask(task, focus = true) {
   if (state.busy) return;
   if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
   if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
-  if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
+  if (['request', 'dishes', 'inventory', 'reports', 'valuation', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   if (state.task === 'eod' || task === 'eod') resetEodPreview();
   state.task = task;
   store.set(`task:${state.user.id}`, task);
@@ -483,6 +483,7 @@ async function setTask(task, focus = true) {
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') await loadReports();
+    if (task === 'valuation') await loadValuation();
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
     if (task === 'takeout') await takeout.load();
@@ -1519,6 +1520,51 @@ async function loadBackups() {
     finally { button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
   }));
 }
+let valuationLoad = 0;
+const manilaDay = (offsetDays = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + offsetDays * 86400000));
+async function loadValuation() {
+  const load = ++valuationLoad;
+  const userId = state.user.id;
+  if (!oversightRoles.includes(state.user.role)) return;
+  if (!$('#valuation-date').value) $('#valuation-date').value = manilaDay();
+  if (!$('#valuation-from').value) $('#valuation-from').value = manilaDay();
+  if (!$('#valuation-to').value) $('#valuation-to').value = manilaDay();
+  const date = $('#valuation-date').value, from = $('#valuation-from').value, to = $('#valuation-to').value;
+  const status = $('#valuation-status');
+  $('#valuation-results').hidden = true;
+  status.textContent = 'Loading valuation…';
+  let report;
+  try {
+    report = await api(`/api/reports/inventory-valuation?date=${encodeURIComponent(date)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  } catch (error) {
+    if (load === valuationLoad && state.user.id === userId) status.textContent = `Valuation could not load. Update the report to retry. ${error.message}`;
+    throw error;
+  }
+  if (load !== valuationLoad || state.user.id !== userId || state.task !== 'valuation') return;
+  if (date !== $('#valuation-date').value || from !== $('#valuation-from').value || to !== $('#valuation-to').value) {
+    status.textContent = 'Dates changed. Update the report to load the selected dates.';
+    return;
+  }
+  $('#valuation-metrics').innerHTML = [
+    ['Recorded stock value', requestMoney(report.totalValue), `${report.date === manilaDay() ? 'Recorded so far' : 'Closing balance'} · ${report.date}, Manila`],
+    ['Items valued', report.items.length, 'Raw food and grocery'],
+    ['Usage cost in range', requestMoney(report.usageTotal), `${report.from} to ${report.to}`]
+  ].map(([label, value, note]) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${escapeHTML(String(value))}</strong><small>${escapeHTML(note)}</small></div>`).join('');
+  $('#valuation-table').innerHTML = reportTable(report.items, [
+    ['Item', 'name'],
+    ['Bucket', 'category'],
+    ['Kilos on hand', 'kilos', (value, row) => inventoryQuantity(value, row.unit)],
+    ['Price applied', 'price', value => value === null ? 'Unknown price' : requestMoney(value)],
+    ['Value', 'value', value => value === null ? 'Unknown' : requestMoney(value)]
+  ], `No raw stock to value on ${report.date}.`) + `<p class="muted"><strong>Total recorded value: ${escapeHTML(requestMoney(report.totalValue))}</strong></p>`;
+  $('#valuation-usage-table').innerHTML = reportTable(report.usage, [
+    ['Date', 'date'],
+    ['Kilos issued', 'kilos', kg],
+    ['Cost', 'value', value => value === null ? 'Unknown' : requestMoney(value)]
+  ], 'No kilos were issued in this range.') + `<p class="muted"><strong>Total usage cost: ${escapeHTML(requestMoney(report.usageTotal))}</strong></p>`;
+  $('#valuation-results').hidden = false;
+  status.textContent = report.missingPrices ? `Incomplete valuation: ${report.missingPrices} stock or usage rows have unknown historical prices. Totals include priced rows only.` : `Valued ${report.items.length} raw item${report.items.length === 1 ? '' : 's'} as of ${report.date}, priced from history on or before that day.`;
+}
 function useStation(user, initial = false) {
   state.user = user;
   reportLoad++;
@@ -1554,7 +1600,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
+  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports', 'valuation'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   $('#inventory-management').hidden = !hasOversightTab;
   inventoryManagementAvailable = false;
@@ -1756,6 +1802,10 @@ window.setInterval(async () => {
     if (state.task === 'reports' && !document.activeElement?.closest('#eod-inbox') && !$$('#eod-inbox textarea').some(input => input.value.trim())) await loadEodInbox(true);
   } catch { /* The report status offers retry after a failed automatic update. */ }
 }, 20000);
+$('#valuation-form')?.addEventListener('submit', event => {
+  event.preventDefault();
+  loadValuation().catch(error => feedback(error.message, true));
+});
 let reportPrintState = [];
 window.addEventListener('beforeprint', () => {
   if (state.task !== 'reports') return;
@@ -2104,6 +2154,8 @@ $('#inventory-management-list').addEventListener('click', async event => {
     form.elements.namedItem('itemType').value = item.itemType || 'RAW';
     updateInventoryFields();
     form.elements.namedItem('reason').value = '';
+    form.elements.namedItem('priceNote').value = '';
+    form.elements.namedItem('usualPrice').value = item.currentPrice ?? item.usualPrice;
     $('button[type="submit"]', form).textContent = 'Save changes';
     $('#inventory-editor').showModal();
     form.elements.namedItem('name').focus();

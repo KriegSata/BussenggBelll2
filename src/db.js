@@ -171,6 +171,7 @@ async function initialize() {
   await require('./eod-history').installHistory(db);
   await require('./replenishment').install(db);
   await require('./item-costs').install(db);
+  await require('./price-history').install(db);
   if (process.env.TONG_SKIP_SEED === "1") return;
   await db.exec(`UPDATE stock_items SET category = CASE WHEN category IN ('Seafood', 'Produce', 'Prepared', 'raw food') THEN 'raw food' ELSE 'grocery (food & non-food)' END WHERE category NOT IN ('raw food', 'grocery (food & non-food)')`);
   const users = [["owner-1","Tong Owner","OWNER","Owner PC"],["manager-1","Operations Manager","MANAGER","Manager PC"],["accountant-1","Receiving Accountant","ACCOUNTANT","Accountant PC"],["kitchen-1","Kitchen Lead","KITCHEN","Kitchen PC"],["waiter-1","Service Waiter","WAITER","Waiter PC"],["marketing-1","Online Marketing","ONLINE_MARKETING","Online Marketing"]];
@@ -180,6 +181,7 @@ async function initialize() {
   for (const item of [[1,"Shrimp","raw food",30,0,0,10,350],[2,"Fish","raw food",22,0,0,8,280],[3,"Vegetables","raw food",25,0,0,8,120],[5,"Rice","grocery (food & non-food)",40,0,0,10,25]]) await db.prepare("INSERT INTO stock_items (id,name,category,on_hand,reserved,freezer,reorder_point,usual_price) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING").run(...item);
   await db.exec("SELECT setval(pg_get_serial_sequence('suppliers','id'), COALESCE((SELECT MAX(id) FROM suppliers), 1), true); SELECT setval(pg_get_serial_sequence('stock_items','id'), COALESCE((SELECT MAX(id) FROM stock_items), 1), true);");
   await require('./food-menu').installFoodMenu(db);
+  await require('./price-history').seed(db);
 }
 
 const ready = initialize().catch((error) => {

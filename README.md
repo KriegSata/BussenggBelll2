@@ -430,3 +430,13 @@ The Reports dashboard’s Waste by dish and Waste trend use the same locally bun
 Reports data tables share local search, typed column sorting, eight-row numbered pagination, consistent currency and quantity alignment, status pills and signed variance indicators. Wide tables scroll inside their card with the item column pinned. Successful 20-second refreshes preserve search, sorting, page and input focus. Native printing includes every matching row across pages; checklist exports continue to use all selected source records.
 
 Desktop screens at least 1024px wide with a fine pointer use a default 125% workspace scale. Viewport-sized dialogs use the corresponding logical dimensions so they remain inside the screen; chart pointer coordinates are normalized to preserve accurate tooltips. Touch layouts and print output retain their responsive default scale.
+
+## Inventory prices and valuation
+
+Owner and Manager can edit the current unit price in Manage inventory. Changes require a reason, accept nonnegative amounts with up to two decimal places, and record append-only price history. New raw items receive an initial history entry, including an explicitly entered zero price. Manual edits also update the usual price; existing invoice cost reports keep their current behavior.
+
+The Valuation tab estimates raw stock on hand and ingredient usage costs for buffet and takeout cooking. Dates use Manila time. Historical quantities unwind later recorded inventory movements, cooking, and cooking reversals. Daily costs use the last price effective on each day. Reversals after the selected usage range do not rewrite that range's original costs.
+
+Startup installs the PostgreSQL pricing schema automatically, preserves existing history and explicit zero prices, and establishes a dated baseline for existing positive prices. Valuation is available from the first startup with this feature. Earlier balances are not verified; missing historical prices appear as unknown and totals omit rows without complete prices. Existing zero prices without history remain unknown until explicitly priced. Today's value reflects stock recorded so far, not a verified physical closing count. Direct SQL stock changes outside the application's movement records can invalidate reconstruction.
+
+`npm run prices:check` remains available and continues to inspect usual prices. Existing pricing/EOD helpers and the authoritative development snapshot are preserved.
