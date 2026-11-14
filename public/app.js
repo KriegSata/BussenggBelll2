@@ -61,7 +61,7 @@ async function api(path, options = {}) {
   const body = await response.json().catch(() => null);
   if (response.status === 401) endSession();
   if (generation !== authGeneration) throw Object.assign(new Error('Sign in again to continue. Your unsent entries are preserved.'), { status: 401, uncertain: true });
-  if (!response.ok || !body) throw Object.assign(new Error(body?.error || 'Could not confirm the save. Retry safely.'), { status: response.status, uncertain: response.status >= 500 || !body });
+  if (!response.ok || !body) throw Object.assign(new Error(body?.error || 'Could not confirm the save. Retry safely.'), { status: response.status, code: body?.code, uncertain: response.status >= 500 || !body });
   if (cacheable) store.set(cacheKey, body);
   return body;
 }
@@ -1617,6 +1617,8 @@ function useStation(user, initial = false) {
 async function start({ reportErrors = false } = {}) {
   $('#retry-start').disabled = true;
   try {
+    const session = await api('/api/session');
+    if (session.user.mustChangePassword) { accountSecurity.requirePasswordChange(session.user); return true; }
     state.bootstrap = await api('/api/bootstrap');
     state.bootstrap.items = normalizeStockItems(state.bootstrap.items);
     $('#station-select').innerHTML = [state.bootstrap.currentUser].map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
@@ -1630,6 +1632,7 @@ async function start({ reportErrors = false } = {}) {
     await checkConnection();
     return Boolean(state.user);
   } catch (error) {
+    if (error.code === 'PASSWORD_CHANGE_REQUIRED') { accountSecurity.requirePasswordChange(); return true; }
     if (reportErrors) throw error;
     if (error.status !== 401) {
       $('#startup-error').classList.remove('hidden');
@@ -1875,7 +1878,7 @@ async function loadPeople() {
     $('#people-count').textContent = people.length;
     const role = $('#person-role input:checked')?.value;
     $('#person-role').innerHTML = roles.map(value => `<label class="people-role-card"><input type="radio" name="role" value="${escapeHTML(value)}" required ${value === role ? 'checked' : ''} aria-describedby="person-role-${value.toLowerCase()}-description"><span><strong>${personRoleNames[value]}</strong><small id="person-role-${value.toLowerCase()}-description">${personRoleDescriptions[value]}</small></span></label>`).join('');
-    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
+    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}${person.mustChangePassword ? '<small class="muted">Password change required</small>' : ''}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>${state.user.role === 'OWNER' && person.role !== 'OWNER' ? `<button type="button" class="secondary" data-person-reset="${person.id}" aria-label="Reset password for ${escapeHTML(person.fullName)}">Reset password</button>` : ''}` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
     peopleAvailable = true;
     $('#people-message').textContent = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} added` : 'No one added yet';
   } catch (error) {
@@ -1933,6 +1936,14 @@ $('#person-cancel').addEventListener('click', () => { if (!state.busy && !people
 $('#refresh-people').addEventListener('click', () => { if (!state.busy) loadPeople(); });
 $('#people-list').addEventListener('click', async event => {
   if (state.busy || peopleAttempt) return;
+  const reset = event.target.closest('[data-person-reset]');
+  if (reset) {
+    const person = peopleRecords.find(person => person.id === Number(reset.dataset.personReset));
+    if (state.user.role !== 'OWNER' || !person || person.role === 'OWNER') return;
+    if (!await confirmAction(`Reset the password for ${person.fullName} (${person.username}) and log out their devices?`, 'Reset password')) return;
+    await accountSecurity.resetStaffPassword(person);
+    return;
+  }
   const edit = event.target.closest('[data-person-edit]');
   if (!edit) return;
   const person = peopleRecords.find(person => person.id === Number(edit.dataset.personEdit));
@@ -2155,6 +2166,7 @@ const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,post
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 createTopbarClock();
+const accountSecurity = createAccountSecurity({ api, state, setBusy: value => { state.busy = value; lockPeople(value); }, onPasswordChanged: () => start({ reportErrors: true }), onSignInRequired: () => loginUI.notify('Sign in again to continue.') });
 const topbarMenu = createTopbarMenu({ isBusy: () => state.busy || pendingSync.running });
 const loginUI = createLoginUI({ onSignedIn: () => start({ reportErrors: true }) });
 start();

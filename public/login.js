@@ -81,7 +81,7 @@ function createLoginUI({ document = globalThis.document, window = globalThis.win
     const height = viewport?.height || window.innerHeight;
     document.documentElement.style.setProperty('--login-viewport-height', `${height / scale}px`);
     document.documentElement.style.setProperty('--login-viewport-top', `${(viewport?.offsetTop || 0) / scale}px`);
-    const editing = [username, password].includes(document.activeElement);
+    const editing = [username, password, node('new-account-password'), node('confirm-account-password')].includes(document.activeElement);
     document.body.classList.toggle('login-keyboard-open', editing && height < window.innerHeight - 100);
     document.body.classList.toggle('login-short-viewport', height / scale < 460);
   }
@@ -90,6 +90,9 @@ function createLoginUI({ document = globalThis.document, window = globalThis.win
   window.addEventListener('resize', updateViewport);
   form.addEventListener('focusin', updateViewport);
   form.addEventListener('focusout', () => window.setTimeout(updateViewport, 0));
+  const changeForm = node('change-password-form');
+  changeForm?.addEventListener('focusin', updateViewport);
+  changeForm?.addEventListener('focusout', () => window.setTimeout(updateViewport, 0));
   window.addEventListener('pagehide', hidePassword);
   updateViewport();
   try {

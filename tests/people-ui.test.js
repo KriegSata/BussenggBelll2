@@ -33,7 +33,7 @@ function harness(canManage = true) {
   });
   vm.runInContext(code, context);
   context.savePerson = async body => { changes.push(body); };
-  const edit = () => node('#people-list').click({ target: { closest: () => ({ dataset: { personEdit: '7' } }) } });
+  const edit = () => node('#people-list').click({ target: { closest: selector => selector === '[data-person-edit]' ? ({ dataset: { personEdit: '7' } }) : null } });
   return { node, context, changes, confirmations, edit };
 }
 

@@ -4,7 +4,7 @@ const { promisify } = require('node:util');
 const deriveKey = promisify(scrypt);
 const roles = ['OWNER', 'MANAGER', 'ACCOUNTANT', 'KITCHEN', 'WAITER', 'ONLINE_MARKETING'];
 const staffRoles = ['ACCOUNTANT', 'KITCHEN', 'WAITER', 'ONLINE_MARKETING'];
-const columns = 'id, user_id AS "userId", full_name AS "fullName", username, role';
+const columns = 'id, user_id AS "userId", full_name AS "fullName", username, role, must_change_password AS "mustChangePassword"';
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 function canManage(actor, role) {
   return actor.role === 'OWNER' || (actor.role === 'MANAGER' && staffRoles.includes(role));

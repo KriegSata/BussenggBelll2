@@ -22,6 +22,15 @@
       <button id="login-submit" class="primary" type="submit"><span class="login-spinner" aria-hidden="true" hidden></span><span id="login-submit-label">Log in</span></button>
       <span id="login-progress" class="sr-only" role="status" aria-live="polite"></span>
     </form>
+    <form id="change-password-form" class="card login-card" aria-labelledby="change-password-title" hidden>
+      <input type="hidden" id="change-password-username" name="username" autocomplete="username">
+      <p class="eyebrow">SECURE YOUR ACCOUNT</p><h2 id="change-password-title" tabindex="-1">Choose a new password</h2><p class="muted login-intro">Replace your temporary password to open your station.</p>
+      <div class="login-field"><label for="new-account-password">New password</label><input id="new-account-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="change-password-help change-password-error"></div>
+      <div class="login-field"><label for="confirm-account-password">Confirm password</label><input id="confirm-account-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="change-password-error" enterkeyhint="go"></div>
+      <p id="change-password-help" class="muted">Use 8–128 characters. Choose a different password from the temporary one.</p>
+      <p id="change-password-error" class="login-error" role="alert" tabindex="-1" hidden></p>
+      <button id="change-password-submit" class="primary" type="submit">Save password &amp; continue</button><button id="change-password-cancel" type="button" class="secondary">Back to log in</button>
+    </form>
   </section>
   <a class="skip-link" href="#workspace">Skip to workspace</a>
   <header class="topbar">
@@ -347,6 +356,13 @@
       </aside>
     </div>
   </main>
+  <dialog id="password-reset-dialog" class="account-dialog" aria-labelledby="password-reset-title">
+    <h2 id="password-reset-title">Temporary password</h2><p id="password-reset-person"></p>
+    <p>Share this with the staff member privately. It is shown only here and cannot be retrieved after closing.</p>
+    <label for="password-reset-secret">Temporary password</label><input id="password-reset-secret" type="text" readonly autocomplete="off" spellcheck="false">
+    <p class="muted">Their existing sessions have been logged out. They must choose a new password before using the workspace.</p>
+    <div class="form-actions"><button type="button" id="password-reset-close" class="primary">Done</button></div>
+  </dialog>
 <dialog id="item-cost-dialog" aria-labelledby="item-cost-title">
     <header class="item-cost-header">
       <div class="item-cost-heading"><nav class="item-cost-breadcrumb" aria-label="Breadcrumb">Reports <span aria-hidden="true">/</span> Cost tracking</nav><h2 id="item-cost-title">Item cost &amp; variance</h2></div>
@@ -397,6 +413,7 @@
     <datalist id="takeout-kinds"><option value="Bilao"></option><option value="Party tray"></option><option value="Packed meal"></option><option value="Dessert"></option><option value="Other"></option></datalist>
     <datalist id="takeout-units"><option value="bilao"></option><option value="tray"></option><option value="pack"></option><option value="box"></option><option value="piece"></option></datalist>
   </dialog>
+  <script src="/account-security.js"></script>
   <script src="/topbar-clock.js"></script>
   <script src="/topbar-menu.js"></script>
   <script src="/login.js"></script>
