@@ -974,13 +974,13 @@ async function loadPayments(page = paymentPage) {
   $('#payments').innerHTML = '';
   $('#payments-page').textContent = 'Loading…';
   const query = new URLSearchParams({ page: String(page) });
-  const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=APPROVED')]);
+  const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=PENDING_PAYMENT')]);
   if (state.user.id !== userId || load !== paymentLoad) return;
   paymentPage = currentPage;
   $('#payments-page').textContent = `Page ${currentPage} of ${totalPages}`;
   $('#payments-previous').disabled = currentPage <= 1;
   $('#payments-next').disabled = currentPage >= totalPages;
-  approvedPaymentPurchases = purchases.filter(purchase => purchase.status === 'APPROVED');
+  approvedPaymentPurchases = purchases.filter(purchase => ['APPROVED', 'PENDING_PAYMENT'].includes(purchase.status));
   $('#edit-price-rows').innerHTML = renderEditPriceTable(approvedPaymentPurchases);
   renderPaymentDashboard();
   $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Supplier</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
@@ -1011,7 +1011,7 @@ $('#refresh-payments').addEventListener('click', async event => {
   if (state.busy) return;
   button.disabled = true;
   try {
-    await loadPayments(paymentPage);
+    await loadPayments(1);
     feedback('Payments refreshed.');
   } catch (error) {
     feedback(`Could not refresh payments. ${error.message}`, true);
