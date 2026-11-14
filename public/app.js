@@ -485,6 +485,7 @@ async function setTask(task, focus = true) {
   $('#people-message').hidden = task !== 'people';
   $('#refresh-stock').hidden = task !== 'overview';
   $('#refresh-stock').textContent = state.user.role === 'ONLINE_MARKETING' ? 'Refresh takeout' : 'Refresh stock';
+  $('#refresh-payments').hidden = task !== 'payments';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => { button.hidden = button.dataset.pageAction !== task; });
@@ -535,7 +536,7 @@ function payload(task) {
       if (names.has(normalized)) throw new Error(`Combine ${name} into one row to avoid counting it twice.`);
       names.add(normalized);
       const stock = state.bootstrap.items.find((item) => item.name.toLocaleLowerCase() === normalized);
-      return { ...(stock ? { stockItemId: stock.id } : { name }), category: row.category, kilos: Number(row.kilos), acceptedKilos: Number(row.kilos), rejectedKilos: 0 };
+      return { ...(stock ? { stockItemId: stock.id, estimatedPrice: Number(stock.usualPrice || 0) } : { name, estimatedPrice: 0 }), category: row.category, kilos: Number(row.kilos), acceptedKilos: Number(row.kilos), rejectedKilos: 0 };
     });
     if (!items.length) throw new Error('Enter accepted kilos for at least one item.');
     return { path: '/api/deliveries', body: { supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
@@ -1005,6 +1006,19 @@ async function loadPayments(page = paymentPage) {
 }
 $('#payments-previous').addEventListener('click', () => { if (!state.busy && paymentPage > 1) loadPayments(paymentPage - 1).catch(error => feedback(error.message, true)); });
 $('#payments-next').addEventListener('click', () => { if (!state.busy) loadPayments(paymentPage + 1).catch(error => feedback(error.message, true)); });
+$('#refresh-payments').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (state.busy) return;
+  button.disabled = true;
+  try {
+    await loadPayments(paymentPage);
+    feedback('Payments refreshed.');
+  } catch (error) {
+    feedback(`Could not refresh payments. ${error.message}`, true);
+  } finally {
+    button.disabled = false;
+  }
+});
 $('#payment-search').addEventListener('input', renderPaymentDashboard);
 $('#payment-supplier-filter').addEventListener('change', renderPaymentDashboard);
 $('#payment-status-filter').addEventListener('change', renderPaymentDashboard);
