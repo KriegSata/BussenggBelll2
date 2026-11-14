@@ -935,6 +935,7 @@ $('#save-price-changes').addEventListener('click', async event => {
       input.dataset.savedPrice = String(price);
     }
     renderPaymentDashboard();
+    $('#edit-price-rows').innerHTML = renderEditPriceTable(approvedPaymentPurchases);
     feedback('Price changes saved successfully.');
   } catch (error) {
     feedback(`Price changes were not saved. ${error.message}`, true);
