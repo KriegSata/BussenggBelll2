@@ -22,9 +22,9 @@
   <main class="app-shell" id="workspace" tabindex="-1">
     <nav class="tabs" aria-label="Station tasks">
       <button data-task="request">Request stock</button>
-      <button data-task="delivery">Receive delivery</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
+      <button data-task="delivery">Receive delivery</button>
       <button data-task="takeout" hidden>For takeout</button>
       <button data-task="override" hidden>Override</button>
       <button data-task="activity">Recent activity</button>
@@ -173,13 +173,11 @@
         <div class="section-heading"><h2 id="service-entry-title">What happened?</h2><button type="button" class="secondary" data-close-service-dialog>Close</button></div>
         <form id="service-form" class="entry-form">
           <fieldset><legend>What happened?</legend><div class="event-options">
-            <label><input type="radio" name="event-kind" value="REFILL" checked><span>Refill</span></label>
+            <label><input type="radio" name="event-kind" value="REFILL" checked><span>Kitchen Out</span></label>
             <label><input type="radio" name="event-kind" value="FREEZER_OUT"><span>Freezer out</span></label>
-            <label><input type="radio" name="event-kind" value="LEFTOVER"><span>Leftover</span></label>
           </div></fieldset>
           <label>Dish<select id="service-item" class="dish-select" required></select></label>
           <label>Quantity (kg)<input id="service-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label>
-          <div id="leftover-fields" hidden><label>Decision<select id="service-decision"><option value="">Count only</option><option value="REUSE">Reuse</option><option value="REFREEZE">Re-freeze</option><option value="DISCARD">Discard</option></select></label><label id="reason-field" hidden>Discard reason<input id="service-reason"></label></div>
           <p class="entry-summary" hidden></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save service event</button></div>
         </form>
