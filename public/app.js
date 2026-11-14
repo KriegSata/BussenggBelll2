@@ -268,7 +268,6 @@ function overviewStockItems() {
 }
 function renderStockOverview() {
   const items = overviewStockItems();
-  $('#stock-overview-date').textContent = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) + ' · Manila';
   $('#stock-overview-table').innerHTML = ['raw food', 'grocery (food & non-food)'].map(bucket => {
     const expanded = expandedOverviewBuckets.has(bucket);
     const id = bucket === 'raw food' ? 'show-raw-stocks' : 'show-grocery-stocks';
@@ -471,7 +470,7 @@ async function setTask(task, focus = true) {
   if (state.busy) return;
   if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
   if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
-  if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
+  if (['request', 'dishes', 'inventory', 'reports', 'people', 'override', 'backup'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   if (state.task === 'eod' || task === 'eod') resetEodPreview();
   state.task = task;
   store.set(`task:${state.user.id}`, task);
@@ -1543,6 +1542,7 @@ async function loadBackups() {
 }
 function useStation(user, initial = false) {
   state.user = user;
+  topbarMenu.setUser(user);
   reportLoad++;
   reportUpdatedAt = 0;
   reportLastAttemptAt = 0;
@@ -2154,6 +2154,8 @@ const itemCostChart = createItemCostChart({api,state,$,$$,escapeHTML});
 const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,postAction,id,today:manilaDishDate});
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+createTopbarClock();
+const topbarMenu = createTopbarMenu({ isBusy: () => state.busy || pendingSync.running });
 const loginUI = createLoginUI({ onSignedIn: () => start({ reportErrors: true }) });
 start();
 

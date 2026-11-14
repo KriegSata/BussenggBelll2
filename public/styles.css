@@ -1620,3 +1620,50 @@ html:has(body.signed-out), body.signed-out { height: 100%; overflow: hidden; ove
 .signed-out:is(.login-keyboard-open, .login-short-viewport) .login-card input,
 .signed-out:is(.login-keyboard-open, .login-short-viewport) #login-submit { min-height: 44px; padding-block: 8px; }
 .signed-out:is(.login-keyboard-open, .login-short-viewport) .login-field { gap: 4px; }
+
+/* Collapsed station controls and management navigation. */
+.topbar { position: relative; z-index: 30; flex-wrap: nowrap; }
+.topbar .brand { min-width: 0; }
+.station-menu { position: relative; flex: 0 0 auto; }
+.station-menu-toggle { display: flex; align-items: center; gap: 8px; }
+.station-menu-toggle[aria-expanded="true"] { background: var(--selected); border-color: var(--border-strong); }
+.station-menu-panel {
+  position: absolute; right: 0; top: calc(100% + 10px); width: 300px; max-width: calc(var(--app-viewport-width) - 32px);
+  max-height: calc(var(--app-viewport-height) - 110px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 16px; display: grid; gap: 16px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--menu-shadow);
+}
+.station-menu-account { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.station-menu-account p { margin: 0; color: var(--accent-hover); }
+.station-menu-account .muted { font-size: .8rem; }
+.station-menu .station-controls { display: grid; width: 100%; gap: 12px; }
+.station-menu .station-controls label { margin: 0; }
+.station-menu #current-service { width: 100%; }
+.station-menu #connection { margin: 0; border-radius: 8px; white-space: normal; }
+.station-menu-links { display: grid; gap: 4px; padding-block: 12px; border-block: 1px solid var(--border); }
+.station-menu-links button { width: 100%; padding: 10px 12px; background: transparent; color: var(--text); text-align: left; }
+.station-menu-links button:hover { background: var(--selected); }
+.station-menu-links button[aria-current="page"] { background: var(--selected); color: var(--text); box-shadow: inset 3px 0 var(--accent-hover); }
+.station-menu-logout { width: 100%; }
+@media(max-width: 480px) {
+  .topbar { padding: 10px 16px; gap: 10px; }
+  .topbar .brand h1 { font-size: 1.15rem; }
+  .topbar .brand .eyebrow { font-size: .6rem; }
+  .station-menu-toggle { padding: 10px 12px; }
+}
+@media print { .station-menu { display: none; } }
+
+.topbar-clock { display: grid; gap: 2px; margin-left: auto; color: var(--text); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .85rem; }
+.topbar-clock-time { display: flex; gap: 8px; justify-content: flex-end; align-items: baseline; font-weight: 700; }
+.topbar-clock-zone { color: var(--text-muted); font-size: .75rem; font-weight: 400; }
+@media(max-width: 600px) {
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'brand menu' 'clock clock'; column-gap: 12px; row-gap: 8px; }
+  .topbar .brand { grid-area: brand; }
+  .topbar .station-menu { grid-area: menu; }
+  .topbar-clock { grid-area: clock; display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; width: 100%; margin: 0; text-align: left; font-size: .78rem; }
+  .topbar-clock-time { gap: 6px; }
+}
+@media(max-width: 600px) {
+  .topbar .station-menu { position: static; }
+  .topbar .station-menu-panel { top: calc(100% + 8px); right: 16px; max-height: calc(var(--app-viewport-height) - 140px); }
+}

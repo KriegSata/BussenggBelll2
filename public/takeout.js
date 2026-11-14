@@ -29,8 +29,6 @@ function createTakeoutUI({ api, state, $, $$, escapeHTML: esc, requestMoney: mon
     $('#takeout-overview-table').innerHTML = table(viewItems());
     $('#takeout-kitchen-table').innerHTML = table(viewItems());
     $$('[data-takeout-expand]').forEach(button => { button.textContent = expanded ? 'Show less' : 'Show all'; button.setAttribute('aria-expanded', String(expanded)); });
-    const date = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) + ' · Manila';
-    $('#takeout-overview-date').textContent = date;
     const previous = $('#takeout-food').value;
     $('#takeout-food').innerHTML = '<option value="">Choose takeout food</option>' + items.filter(item => !item.removed).map(item => `<option value="${item.id}">${esc(item.name)} · ${item.onHand} ${esc(item.unit)} available</option>`).join('');
     if (items.some(item => String(item.id) === previous && !item.removed)) $('#takeout-food').value = previous;
