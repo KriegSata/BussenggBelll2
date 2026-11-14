@@ -448,3 +448,11 @@ Logout and detected session expiry clear downloaded API/report caches and render
 Owner can reset a non-Owner account with **Reset password** in Add people. A unique temporary password is shown once; resetting logs out the account's devices and requires a new password before workspace access. Reset responses and password-change payloads are excluded from saved retry submissions. An interrupted reset can be issued again, replacing the earlier temporary password.
 
 Existing session expiration and development test credentials remain unchanged. Session management, login history, and expiry warnings are not included. See [account access verification](docs/account-access-qa.md) for automated coverage and the pending physical-device checklist.
+
+### Legacy station record migration
+
+Startup migrates old station references to the matching login accounts: `owner-1` → `owner`, `manager-1` → `manager`, `accountant-1` → `accountant`, `kitchen-1` → `kitchen`, `waiter-1` → `waiter`, and `marketing-1` → `online_marketing`. It resolves each destination's actual generated `USR-…` ID, checks the account role, and updates application foreign-key references to `users.id` in one transaction before accepting input. This runs after the existing shared-snapshot preparation; it does not change capture mode, snapshot markers, or the tracked SQL file.
+
+The migration preserves record IDs, values, timestamps, original receipt role/station fields, and immutable historical JSON/retry payloads. `station_account_migrations` records the source and destination IDs and affected-reference counts. A later account rename does not change an established destination. Old station identity rows are retained for historical context; they are not login accounts.
+
+Missing matching accounts or conflicting EOD submissions abort the transaction and prevent startup with a descriptive error. No reports are combined or deleted. Repeated starts do not duplicate records; any additional legacy references use the previously recorded destination. Restart only the intended app/database to apply it. Authoritative snapshot publication remains the designated source owner's workflow.

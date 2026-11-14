@@ -21,10 +21,10 @@ function harness() {
     { id: 6, actor_id: 'manager', actor_name: 'Manager', source_type: 'SERVICE_LOG', action: 'CORRECTION', service: 'LUNCH', correction_of: 1, created_at: '2026-10-20T13:00:00+08:00' }
   ].map(receipt => ({ station: 'Test station', kilos: 1, receipt_number: `RC-${receipt.id}`, source_reference: `REF-${receipt.id}`, ...receipt }));
   const context = vm.createContext({
-    state: { user: { id: 'alex-2', role: 'WAITER' }, bootstrap: { users: [{ id: 'idle-person', name: 'No activity person' }] }, activityReceipts: receipts },
+    state: { user: { id: 'alex-2', role: 'WAITER' }, bootstrap: { users: [{ id: 'idle-person', name: 'No activity person' }] }, activityPeople: [{ id: 'idle-person', name: 'No activity person' }], activityReceipts: receipts },
     $: node, $$: () => [], kg: value => `${value} kg`,
     escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
-    api: async () => ({ receipts })
+    api: async () => ({ receipts, people: [{ id: 'idle-person', name: 'No activity person' }] })
   });
   vm.runInContext(code, context);
   node('#activity-filter').reset = () => {
@@ -255,4 +255,23 @@ test('activity paginates eight rows, clamps pages and resets page when filters c
   assert.equal(ui.context.state.activityPage,1);
   ui.context.renderActivity(3);ui.node('#activity-filter').submit({preventDefault(){}});
   assert.equal(ui.context.state.activityPage,1);
+});
+
+test('current accounts appear once without unused legacy station duplicates; recorded legacy work stays searchable',()=>{
+ const ui=harness();
+ ui.context.state.bootstrap.users=[{id:'kitchen-1',name:'Kitchen Lead',role:'KITCHEN'},{id:'USR-4',name:'Kitchen Lead',role:'KITCHEN'}];
+ ui.context.state.activityPeople=[{id:'USR-4',name:'Kitchen Lead',role:'KITCHEN'}];
+ ui.context.state.activityReceipts=[];
+ ui.context.populateActivityFilters();
+ assert.ok(!ui.node('#activity-person').innerHTML.includes('value="kitchen-1"'));
+ assert.equal((ui.node('#activity-person').innerHTML.match(/value="USR-4"/g)||[]).length,1);
+ assert.equal((ui.node('#activity-user-id').innerHTML.match(/value="USR-4"/g)||[]).length,1);
+ ui.context.state.activityReceipts=[{actor_id:'kitchen-1',actor_name:'Kitchen Lead',actor_role:'KITCHEN',action:'REFILL'}];
+ ui.context.populateActivityFilters();
+ assert.ok(ui.node('#activity-person').innerHTML.includes('Kitchen Lead (previous station history)'));
+ assert.ok(ui.node('#activity-user-id').innerHTML.includes('kitchen-1 (Kitchen Lead (previous station history))'));
+ ui.node('#activity-person').value='kitchen-1';
+ ui.context.populateActivityFilters();
+ assert.equal(ui.node('#activity-person').value,'kitchen-1');
+ assert.ok(ui.node('#activity-action').innerHTML.includes('REFILL'));
 });

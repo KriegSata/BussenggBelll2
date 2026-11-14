@@ -884,9 +884,16 @@ function populateActivityFilters() {
     person = '';
   }
   const personReceipts = receipts.filter(receipt => eligibleRole(receipt.actor_role_name || receipt.actor_role) && (!person || receipt.actor_id === person));
-  const activityUsers = [...(state.bootstrap?.users || []), ...(state.activityPeople || [])].filter(user => eligibleRole(user.role));
+  // Login accounts are the current people directory. Legacy station identities only
+  // belong in these choices when they actually appear in the loaded history.
+  const activityUsers = (state.activityPeople || []).filter(user => eligibleRole(user.role));
   const people = new Map(activityUsers.map(user => [user.id, user.name]));
-  receipts.forEach(receipt => { if (eligibleRole(receipt.actor_role_name || receipt.actor_role) && !people.has(receipt.actor_id)) people.set(receipt.actor_id, receipt.actor_name || receipt.actor_id); });
+  receipts.forEach(receipt => {
+    if (!eligibleRole(receipt.actor_role_name || receipt.actor_role) || people.has(receipt.actor_id)) return;
+    const legacyStation = /^(owner|manager|accountant|kitchen|waiter|marketing)-1$/.test(receipt.actor_id);
+    const name = receipt.actor_name || receipt.actor_id;
+    people.set(receipt.actor_id, legacyStation ? `${name} (previous station history)` : name);
+  });
   const readable = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
   for (const [selector, all, options] of [
     ['#activity-person', 'All people', [...people]],
