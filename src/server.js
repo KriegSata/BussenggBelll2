@@ -72,8 +72,7 @@ function parseJson(req) {
 }
 
 async function getUser(req) {
-  const id = req.headers["x-user-id"] || "owner-1";
-  return await db.prepare("SELECT id, name, role, station FROM users WHERE id = ?").get(id);
+  return require('./auth').current(db, req);
 }
 
 async function requireUser(req, res, allowedRoles = []) {
@@ -223,7 +222,10 @@ async function route(req, res) {
   if (!pathname.startsWith("/api/")) return serveStatic(req, res, pathname);
 
   try {
+    if (await require('./auth').handle(db, req, res, pathname, parseJson, json)) return;
     const currentActor = await getUser(req);
+    if (!currentActor) return await json(res, 401, { error: 'Sign-in required.' });
+    if (req.headers['x-user-id'] && req.headers['x-user-id'] !== currentActor.id) return await json(res, 403, { error: 'Sign in to the account that saved this entry.' });
     if (currentActor?.role === 'ONLINE_MARKETING' && !(req.method === 'GET' && ['/api/bootstrap', '/api/takeout', '/api/exports/stock'].includes(pathname))) return await json(res, 403, { error: 'Online Marketing can view takeout availability only.' });
     if (req.method === "POST") {
       req.parsedBody = await parseJson(req);

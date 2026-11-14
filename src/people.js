@@ -1,4 +1,4 @@
-// Account records for the future login integration. They do not create station identities.
+// Account records used by station login.
 const { randomBytes, scrypt } = require('node:crypto');
 const { promisify } = require('node:util');
 const deriveKey = promisify(scrypt);

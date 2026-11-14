@@ -30,12 +30,13 @@ async function api(path, options = {}) {
   const cacheable = !options.method && /^\/api\/(bootstrap|inventory(?:\/manage)?|dishes|cooked-batches|purchases|payments)(?:\?|$)/.test(path);
   let response;
   try {
-    response = await fetch(path, { signal: AbortSignal.timeout(12000), ...options, headers: { 'content-type': 'application/json', 'x-user-id': state.user?.id || 'kitchen-1', ...options.headers } });
+    response = await fetch(path, { signal: AbortSignal.timeout(12000), ...options, headers: { 'content-type': 'application/json', 'x-user-id': state.user?.id || '', ...options.headers } });
   } catch {
     if (cacheable && store.get(cacheKey)) { $('#connection').textContent = '○ Offline · cached data'; return store.get(cacheKey); }
     throw Object.assign(new Error(options.headers?.['idempotency-key'] ? 'Connection interrupted. Your entry is cached on this device and will upload automatically when the connection returns.' : 'Connection interrupted. Reconnect and retry.'), { uncertain: true });
   }
   const body = await response.json().catch(() => null);
+  if (response.status === 401) { document.body.classList.add('signed-out'); state.user = null; }
   if (!response.ok || !body) throw Object.assign(new Error(body?.error || 'Could not confirm the save. Retry safely.'), { status: response.status, uncertain: response.status >= 500 || !body });
   if (cacheable) store.set(cacheKey, body);
   return body;
@@ -1591,17 +1592,18 @@ function useStation(user, initial = false) {
 async function start() {
   $('#retry-start').disabled = true;
   try {
-    state.bootstrap = await api('/api/bootstrap', { headers: { 'x-user-id': store.get('station', 'kitchen-1') } });
+    state.bootstrap = await api('/api/bootstrap');
     state.bootstrap.items = normalizeStockItems(state.bootstrap.items);
-    $('#station-select').innerHTML = state.bootstrap.users.map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
+    $('#station-select').innerHTML = [state.bootstrap.currentUser].map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
     populateStockOptions();
     $('#suppliers').innerHTML = state.bootstrap.suppliers.map((supplier) => `<option value="${escapeHTML(supplier.name)}"></option>`).join('');
     $('#current-service').value = store.get('service', new Date().getHours() >= 15 ? 'DINNER' : 'LUNCH');
     $('#workspace-content').hidden = false;
     $('#startup-error').classList.add('hidden');
-    useStation(state.bootstrap.users.find((user) => user.id === store.get('station')) || state.bootstrap.users.find((user) => user.role === 'KITCHEN'), true);
+    useStation(state.bootstrap.currentUser, true);
+    document.body.classList.remove('signed-out');
     await checkConnection();
-  } catch { $('#startup-error').classList.remove('hidden'); }
+  } catch (error) { if (error.status !== 401) $('#startup-error').classList.remove('hidden'); }
   finally { $('#retry-start').disabled = false; }
 }
 async function checkConnection() {
@@ -1610,7 +1612,7 @@ async function checkConnection() {
   $('#connection').textContent = connected ? '● Connected' : '○ Offline · drafts kept';
   $('#connection').classList.toggle('offline', !connected);
   updateSyncStatus();
-  if (connected && !state.user && !$('#retry-start').disabled) { await start(); return; }
+  if (!state.user) return;
   if (connected) await syncPendingEntries();
 }
 $('#retry-sync').addEventListener('click', async () => {
@@ -1648,13 +1650,6 @@ $('#print-eod').addEventListener('click', () => exportUI.open('eod', 'print'));
 
 $('#override-task').addEventListener('change', (event) => setTask(event.target.value));
 $('#return-to-override').addEventListener('click', () => setTask('override'));
-$('#station-select').addEventListener('change', event => {
-  const user = state.bootstrap.users.find(user => user.id === event.target.value);
-  if (state.user.role === 'ONLINE_MARKETING' || user.role === 'ONLINE_MARKETING') {
-    store.set('station', user.id);
-    location.reload();
-  } else useStation(user);
-});
 $('#current-service').addEventListener('change', () => { store.set('service', $('#current-service').value); Object.keys(forms).forEach(updateSummary); });
 $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.undo, $('#undo-button')));
 $('#print-custody').addEventListener('click', () => exportUI.open('activity', 'print'));
@@ -2121,3 +2116,21 @@ const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,post
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();
+
+$('#login-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget, button = $('button', form);
+  button.disabled = true; $('#login-error').textContent = '';
+  try {
+    const response = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    form.reset(); await start();
+  } catch (error) { $('#login-error').textContent = error.message; }
+  finally { button.disabled = false; }
+});
+$('#logout-button').addEventListener('click', async () => {
+  if (state.busy || pendingSync.running) return;
+  try { await api('/api/logout', { method: 'POST' }); location.reload(); }
+  catch (error) { feedback(error.message, true); }
+});

@@ -430,3 +430,11 @@ The Reports dashboard’s Waste by dish and Waste trend use the same locally bun
 Reports data tables share local search, typed column sorting, eight-row numbered pagination, consistent currency and quantity alignment, status pills and signed variance indicators. Wide tables scroll inside their card with the item column pinned. Successful 20-second refreshes preserve search, sorting, page and input focus. Native printing includes every matching row across pages; checklist exports continue to use all selected source records.
 
 Desktop screens at least 1024px wide with a fine pointer use a default 125% workspace scale. Viewport-sized dialogs use the corresponding logical dimensions so they remain inside the screen; chart pointer coordinates are normalized to preserve accurate tooltips. Touch layouts and print output retain their responsive default scale.
+
+### Station login
+
+Station access requires a username and password from Add people. Logging out or signing in to another account replaces the station picker. Password edits and account deletion invalidate existing sessions; sessions otherwise expire after 12 hours.
+
+Development startup creates missing temporary accounts for `owner`, `manager`, `accountant`, `kitchen`, `waiter`, and `online_marketing`, using password `TongTemp2026!`. These accounts appear in Add people, where Owner can update their names, usernames, roles, and passwords. Existing usernames and passwords are preserved. Temporary accounts are never seeded with `NODE_ENV=production`; production requires provisioned people accounts and HTTPS.
+
+API callers must sign in with `POST /api/login` and retain the returned cookie. `x-user-id` alone no longer authenticates requests. Integration tests that previously impersonated stations with that header need authenticated sessions.

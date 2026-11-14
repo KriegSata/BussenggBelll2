@@ -9,12 +9,21 @@
   <link rel="stylesheet" href="/styles.css">
   <title>Tong · Station workspace</title>
 </head>
-<body>
+<body class="signed-out">
+  <section id="login-page" class="login-page" aria-labelledby="login-title">
+    <div class="login-brand"><p class="eyebrow">TONG SEAFOOD BUFFET</p><h1>Every station.<br>One workspace.</h1><p>Sign in to keep your service running smoothly.</p></div>
+    <form id="login-form" class="card login-card">
+      <p class="eyebrow">STATION ACCESS</p><h2 id="login-title">Welcome back</h2><p class="muted">Use your account to sign in to your station.</p>
+      <label>Username<input name="username" autocomplete="username" maxlength="50" required autofocus></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <p id="login-error" role="alert"></p><button class="primary" type="submit">Log in</button>
+    </form>
+  </section>
   <a class="skip-link" href="#workspace">Skip to workspace</a>
   <header class="topbar">
     <div class="brand"><div><p class="eyebrow">TONG SEAFOOD BUFFET</p><h1>Station workspace</h1></div></div>
     <div class="station-controls">
-      <label>Station<select id="station-select" aria-label="Change station"></select></label>
+      <label>Signed in<select id="station-select" aria-label="Current account" disabled></select></label><button id="logout-button" class="secondary" type="button">Log out</button>
       <label>Service<select id="current-service"><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option><option value="CATERING">Catering</option></select></label>
       <span id="connection" role="status">Checking connection…</span>
     </div>
