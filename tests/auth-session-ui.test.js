@@ -29,7 +29,8 @@ test('an expired session clears visible and cached data while preserving unsent 
  ui.session.set('tong:reports:v1:USR-1:query','private report');
  await assert.rejects(ui.context.api('/api/session'),error=>error.status===401&&error.uncertain);
  assert.equal(ui.local.has('tong:api-cache:USR-1:/api/payments'),false);
- assert.equal(ui.session.size,0);
+ assert.equal(ui.session.has('tong:reports:v1:USR-1:query'),false);
+ assert.equal(ui.session.get('tong:login-notice'),'expired');
  assert.equal(ui.local.get('tong:draft:USR-1:service'),'draft');
  assert.equal(ui.context.state.user,null);
  assert.equal(ui.context.state.bootstrap,null);

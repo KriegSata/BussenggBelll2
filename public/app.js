@@ -25,7 +25,7 @@ let pendingSync;
 try { pendingSync = new PendingSync(localStorage); } catch { pendingSync = new PendingSync(null); }
 
 let authGeneration = 0;
-function endSession(broadcast = true) {
+function endSession(broadcast = true, reason = 'expired') {
   const wasSignedIn = Boolean(state.user);
   authGeneration++;
   let local, session;
@@ -37,6 +37,7 @@ function endSession(broadcast = true) {
   $('#workspace-content').hidden = true;
   for (const dialog of $$('dialog[open]')) dialog.close();
   if (wasSignedIn) {
+    try { session?.setItem('tong:login-notice', reason); } catch { /* Optional sign-in notice. */ }
     // Drop rendered data and in-memory account state before returning to sign-in.
     $('#workspace-content').replaceChildren();
     if (broadcast) try { local?.setItem('tong:auth-ended', String(Date.now())); } catch { /* Other tabs may not be available. */ }
@@ -1613,7 +1614,7 @@ function useStation(user, initial = false) {
   resetEodPreview();
   setTask(startingTask, !initial);
 }
-async function start() {
+async function start({ reportErrors = false } = {}) {
   $('#retry-start').disabled = true;
   try {
     state.bootstrap = await api('/api/bootstrap');
@@ -1627,7 +1628,15 @@ async function start() {
     useStation(state.bootstrap.currentUser, true);
     document.body.classList.remove('signed-out');
     await checkConnection();
-  } catch (error) { if (error.status !== 401) $('#startup-error').classList.remove('hidden'); }
+    return Boolean(state.user);
+  } catch (error) {
+    if (reportErrors) throw error;
+    if (error.status !== 401) {
+      $('#startup-error').classList.remove('hidden');
+      loginUI.notify('Connect to the server to sign in and load your station.');
+    }
+    return false;
+  }
   finally { $('#retry-start').disabled = false; }
 }
 async function checkConnection() {
@@ -2145,22 +2154,11 @@ const itemCostChart = createItemCostChart({api,state,$,$$,escapeHTML});
 const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,postAction,id,today:manilaDishDate});
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const loginUI = createLoginUI({ onSignedIn: () => start({ reportErrors: true }) });
 start();
 
-$('#login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget, button = $('button', form);
-  button.disabled = true; $('#login-error').textContent = '';
-  try {
-    const response = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
-    form.reset(); await start();
-  } catch (error) { $('#login-error').textContent = error.message; }
-  finally { button.disabled = false; }
-});
 $('#logout-button').addEventListener('click', async () => {
   if (state.busy || pendingSync.running) return;
-  try { await api('/api/logout', { method: 'POST' }); endSession(); }
+  try { await api('/api/logout', { method: 'POST' }); endSession(true, 'logout'); }
   catch (error) { feedback(error.message, true); }
 });

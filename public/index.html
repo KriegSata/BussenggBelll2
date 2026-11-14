@@ -12,11 +12,15 @@
 <body class="signed-out">
   <section id="login-page" class="login-page" aria-labelledby="login-title">
     <div class="login-brand"><p class="eyebrow">TONG SEAFOOD BUFFET</p><h1>Every station.<br>One workspace.</h1><p>Sign in to keep your service running smoothly.</p></div>
-    <form id="login-form" class="card login-card">
-      <p class="eyebrow">STATION ACCESS</p><h2 id="login-title">Welcome back</h2><p class="muted">Use your account to sign in to your station.</p>
-      <label>Username<input name="username" autocomplete="username" maxlength="50" required autofocus></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
-      <p id="login-error" role="alert"></p><button class="primary" type="submit">Log in</button>
+    <form id="login-form" class="card login-card" aria-labelledby="login-title" aria-busy="false">
+      <p class="eyebrow">STATION ACCESS</p><h2 id="login-title">Welcome back</h2><p class="muted login-intro">Use your account to sign in to your station.</p>
+      <div class="login-field"><label for="login-username">Username</label><input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="50" required aria-describedby="login-caps-lock login-error"></div>
+      <div class="login-field"><label for="login-password">Password</label><div class="login-password-control"><input id="login-password" name="password" type="password" autocomplete="current-password" enterkeyhint="go" maxlength="128" required aria-describedby="login-caps-lock login-error"><button id="login-password-toggle" class="login-password-toggle" type="button" aria-label="Show password" aria-controls="login-password" aria-pressed="false">Show</button></div></div>
+      <p id="login-caps-lock" class="login-caps-lock" role="status" hidden>Caps Lock is on.</p>
+      <p id="login-notice" class="login-notice" role="status" aria-live="polite" hidden></p>
+      <p id="login-error" class="login-error" role="alert" aria-atomic="true" tabindex="-1" hidden></p>
+      <button id="login-submit" class="primary" type="submit"><span class="login-spinner" aria-hidden="true" hidden></span><span id="login-submit-label">Log in</span></button>
+      <span id="login-progress" class="sr-only" role="status" aria-live="polite"></span>
     </form>
   </section>
   <a class="skip-link" href="#workspace">Skip to workspace</a>
@@ -388,6 +392,7 @@
     <datalist id="takeout-kinds"><option value="Bilao"></option><option value="Party tray"></option><option value="Packed meal"></option><option value="Dessert"></option><option value="Other"></option></datalist>
     <datalist id="takeout-units"><option value="bilao"></option><option value="tray"></option><option value="pack"></option><option value="box"></option><option value="piece"></option></datalist>
   </dialog>
+  <script src="/login.js"></script>
   <script src="/auth-privacy.js"></script>
   <script src="/pending-sync.js"></script>
   <script src="/stock-export.js"></script>
