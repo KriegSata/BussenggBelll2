@@ -24,26 +24,49 @@ if (!deviceId) { deviceId = id(); store.set('device', deviceId); }
 let pendingSync;
 try { pendingSync = new PendingSync(localStorage); } catch { pendingSync = new PendingSync(null); }
 
+let authGeneration = 0;
+function endSession(broadcast = true) {
+  const wasSignedIn = Boolean(state.user);
+  authGeneration++;
+  let local, session;
+  try { local = localStorage; } catch { /* Unavailable storage. */ }
+  try { session = sessionStorage; } catch { /* Unavailable storage. */ }
+  clearDownloadedData(local, session, store.memory);
+  state.user = null; state.bootstrap = null; state.undo = null;
+  document.body.classList.add('signed-out');
+  $('#workspace-content').hidden = true;
+  for (const dialog of $$('dialog[open]')) dialog.close();
+  if (wasSignedIn) {
+    // Drop rendered data and in-memory account state before returning to sign-in.
+    $('#workspace-content').replaceChildren();
+    if (broadcast) try { local?.setItem('tong:auth-ended', String(Date.now())); } catch { /* Other tabs may not be available. */ }
+    location.reload();
+  }
+}
+window.addEventListener('storage', event => { if (event.key === 'tong:auth-ended') endSession(false); });
+
 async function api(path, options = {}) {
-  const userId = options.headers?.['x-user-id'] || state.user?.id || 'kitchen-1';
+  const generation = authGeneration;
+  const userId = options.headers?.['x-user-id'] || state.user?.id || '';
   const cacheKey = `api-cache:${userId}:${path}`;
-  const cacheable = !options.method && /^\/api\/(bootstrap|inventory(?:\/manage)?|dishes|cooked-batches|purchases|payments)(?:\?|$)/.test(path);
+  const cacheable = Boolean(state.user) && !options.method && /^\/api\/(bootstrap|inventory(?:\/manage)?|dishes|cooked-batches|purchases|payments)(?:\?|$)/.test(path);
   let response;
   try {
     response = await fetch(path, { signal: AbortSignal.timeout(12000), ...options, headers: { 'content-type': 'application/json', 'x-user-id': state.user?.id || '', ...options.headers } });
   } catch {
-    if (cacheable && store.get(cacheKey)) { $('#connection').textContent = '○ Offline · cached data'; return store.get(cacheKey); }
+    if (generation === authGeneration && cacheable && store.get(cacheKey)) { $('#connection').textContent = '○ Offline · cached data'; return store.get(cacheKey); }
     throw Object.assign(new Error(options.headers?.['idempotency-key'] ? 'Connection interrupted. Your entry is cached on this device and will upload automatically when the connection returns.' : 'Connection interrupted. Reconnect and retry.'), { uncertain: true });
   }
   const body = await response.json().catch(() => null);
-  if (response.status === 401) { document.body.classList.add('signed-out'); state.user = null; }
+  if (response.status === 401) endSession();
+  if (generation !== authGeneration) throw Object.assign(new Error('Sign in again to continue. Your unsent entries are preserved.'), { status: 401, uncertain: true });
   if (!response.ok || !body) throw Object.assign(new Error(body?.error || 'Could not confirm the save. Retry safely.'), { status: response.status, uncertain: response.status >= 500 || !body });
   if (cacheable) store.set(cacheKey, body);
   return body;
 }
 function updateSyncStatus() {
   try {
-    const entries = pendingSync.entries();
+    const entries = pendingSync.entries(state.user?.id || null);
     $('#sync-status').hidden = !entries.length;
     $('#sync-message').textContent = entries.length ? `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} saved on this device, waiting to upload.${entries[0].blocked ? ' Needs review: ' + entries[0].error + ' Correct the entry in its original station, or retry after resolving the issue.' : ' Upload resumes automatically when connected.'}` : '';
     $('#retry-sync').disabled = pendingSync.running || state.busy;
@@ -51,9 +74,10 @@ function updateSyncStatus() {
 }
 async function syncPendingEntries() {
   if (state.busy || pendingSync.running || !state.user) return;
-  try { const entries = pendingSync.entries(); if (!entries.length || entries[0].blocked) { updateSyncStatus(); return; } } catch { updateSyncStatus(); return; }
+  try { const entries = pendingSync.entries(state.user?.id || null); if (!entries.length || entries[0].blocked) { updateSyncStatus(); return; } } catch { updateSyncStatus(); return; }
   state.busy = true;
   $('#station-select').disabled = true;
+  const syncUserId = state.user.id;
   let uploaded = 0;
   let lastUndo = null;
   try {
@@ -73,7 +97,7 @@ async function syncPendingEntries() {
       const undo = result.receipt && !result.receipt.correction_of ? { path: `/api/custody/${result.receipt.id}/undo`, key: id() } : result.request?.status === 'DRAFT' ? { path: `/api/requests/${result.request.id}/cancel`, key: id() } : null;
       if (undo) { store.set(`last-undo:${entry.userId}`, undo); if (state.user.id === entry.userId) lastUndo = undo; }
       uploaded++;
-    });
+    }, syncUserId);
     if (uploaded) {
       feedback(`${uploaded} cached entr${uploaded === 1 ? 'y' : 'ies'} uploaded successfully.`, false, lastUndo);
       if (state.task === 'overview') await loadOverview(); else await refreshStock();
@@ -592,7 +616,7 @@ async function submitEntry(event, task) {
   }
 }
 async function postAction(path, actionKey = id(), body = {}) {
-  const existing = pendingSync.entries().find(entry => entry.key === actionKey);
+  const existing = pendingSync.entries(state.user?.id || null).find(entry => entry.key === actionKey);
   const storageKey = existing ? existing.storageKeys[0].slice(5) : key('pending', `action:${actionKey}`);
   const previous = store.get(storageKey);
   const pending = { ...previous, key: actionKey, path, body, createdAt: previous?.createdAt || Date.now() };
@@ -1613,12 +1637,18 @@ async function checkConnection() {
   $('#connection').classList.toggle('offline', !connected);
   updateSyncStatus();
   if (!state.user) return;
-  if (connected) await syncPendingEntries();
+  if (connected) {
+    try {
+      const { user } = await api('/api/session');
+      if (user.id !== state.user?.id || user.role !== state.user?.role) { endSession(); return; }
+    } catch { return; }
+    await syncPendingEntries();
+  }
 }
 $('#retry-sync').addEventListener('click', async () => {
   if (state.busy) return;
   try {
-    for (const entry of pendingSync.entries()) for (const storageKey of entry.storageKeys) {
+    for (const entry of pendingSync.entries(state.user?.id || null)) for (const storageKey of entry.storageKeys) {
       const value = store.get(storageKey.slice(5));
       store.set(storageKey.slice(5), { ...value, blocked: false, error: null });
     }
@@ -2131,6 +2161,6 @@ $('#login-form').addEventListener('submit', async event => {
 });
 $('#logout-button').addEventListener('click', async () => {
   if (state.busy || pendingSync.running) return;
-  try { await api('/api/logout', { method: 'POST' }); location.reload(); }
+  try { await api('/api/logout', { method: 'POST' }); endSession(); }
   catch (error) { feedback(error.message, true); }
 });

@@ -1,6 +1,6 @@
 class PendingSync {
   constructor(storage) { this.storage = storage; this.running = false; }
-  entries() {
+  entries(accountId) {
     if (!this.storage) throw new Error('Device storage is unavailable. Enable storage to cache entries safely.');
     const entries = new Map();
     for (let index = 0; index < this.storage.length; index++) {
@@ -9,6 +9,7 @@ class PendingSync {
       const value = JSON.parse(this.storage.getItem(storageKey));
       if (!value?.key || !value.body) continue;
       const [, , userId, ...parts] = storageKey.split(':');
+      if (accountId !== undefined && accountId !== userId) continue;
       const task = parts.join(':');
       const path = value.path || (task === 'inventory-management' ? '/api/inventory/manage' : null);
       if (!path) continue;
@@ -18,11 +19,11 @@ class PendingSync {
     }
     return [...entries.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   }
-  async sync(send, settled) {
+  async sync(send, settled, accountId) {
     if (this.running) return;
     this.running = true;
     try {
-      for (const entry of this.entries()) {
+      for (const entry of this.entries(accountId)) {
         if (entry.blocked) break;
         let result;
         try { result = await send(entry); } catch (error) {

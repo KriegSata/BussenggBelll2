@@ -1,5 +1,5 @@
-const CACHE = 'tong-buffet-shell-v115';
-const SHELL = ['/', '/index.html', '/styles.css', '/pending-sync.js', '/app.js', '/approval-inbox.js', '/procurement.js', '/item-cost-chart.js', '/takeout.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
+const CACHE = 'tong-buffet-shell-v116';
+const SHELL = ['/', '/index.html', '/styles.css', '/pending-sync.js', '/auth-privacy.js', '/app.js', '/approval-inbox.js', '/procurement.js', '/item-cost-chart.js', '/takeout.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
 SHELL.push('/vendor/echarts.min.js','/report-charts.js','/report-tables.js','/chart-interactions.js');
 self.addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (event) => event.waitUntil(Promise.all([

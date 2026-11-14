@@ -51,25 +51,7 @@ function text(res, status, body, type = "text/plain; charset=utf-8") {
   res.end(body);
 }
 
-function parseJson(req) {
-  if (req.parsedBody) return Promise.resolve(req.parsedBody);
-  return new Promise((resolve, reject) => {
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 2_000_000) req.destroy();
-    });
-    req.on("end", () => {
-      if (!body) return resolve({});
-      try {
-        resolve(JSON.parse(body));
-      } catch {
-        reject(new Error("Request body must be valid JSON."));
-      }
-    });
-    req.on("error", reject);
-  });
-}
+const { parseJson, dispatch } = require('./http-request');
 
 async function getUser(req) {
   return require('./auth').current(db, req);
@@ -1464,11 +1446,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST') res.once('finish', () => {
     if (res.statusCode >= 200 && res.statusCode < 300) require('../scripts/snapshot').recordChange();
   });
-  await ready.catch(() => {});
-  db.withSession(req.method === "POST", () => route(req, res)).catch(async (error) => {
-    console.error(error);
-    await json(res, 500, { error: "Unexpected server error." });
-  });
+  await dispatch(req, res, { ready, db, route, json });
 });
 
 if (require.main === module) {

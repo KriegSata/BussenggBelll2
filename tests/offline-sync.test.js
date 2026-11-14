@@ -101,7 +101,7 @@ test('pending writes fail explicitly when durable storage is unavailable while d
 test('offline GETs use their own station cache while POST failures remain unconfirmed', async () => {
   const cached = { items: [{ id: 1, name: 'Fish' }] };
   const context = vm.createContext({
-    state: { user: { id: 'waiter-1' } }, store: { get: key => key === 'api-cache:waiter-1:/api/inventory' ? cached : null },
+    authGeneration: 0, state: { user: { id: 'waiter-1' } }, store: { get: key => key === 'api-cache:waiter-1:/api/inventory' ? cached : null },
     $: () => ({}), AbortSignal, fetch: async () => { throw new Error('Offline'); }
   });
   vm.runInContext(source.slice(source.indexOf('async function api('), source.indexOf('function updateSyncStatus(')), context);
@@ -113,6 +113,7 @@ test('successful health checks trigger automatic sync, while offline health chec
   let connected = true, uploads = 0;
   const context = vm.createContext({
     state: { user: { id: 'waiter-1' } }, AbortSignal, updateSyncStatus() {},
+    api: async () => ({user:{id:'waiter-1'}}),
     $: () => ({ classList: { toggle() {} } }), fetch: async () => ({ ok: connected }),
     syncPendingEntries: async () => { uploads++; }
   });
