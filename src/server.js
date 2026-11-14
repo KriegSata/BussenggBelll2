@@ -1348,6 +1348,11 @@ async function route(req, res) {
       `).all();
       return await json(res, 200, { periodDays: days, services });
     }
+    if (req.method === "GET" && pathname === "/api/reports/inventory-valuation") {
+      if (!await requireUser(req, res, ["MANAGER", "OWNER"])) return;
+      try { return await json(res, 200, await require('./inventory-valuation').report(db, url.searchParams.get('date'), url.searchParams.get('from'), url.searchParams.get('to'))); }
+      catch (error) { if (error.status) return await json(res, error.status, { error: error.message }); throw error; }
+    }
     if (req.method === "GET" && pathname === "/api/backups") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER"]);
       if (!user) return;

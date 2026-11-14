@@ -34,7 +34,8 @@ CREATE OR REPLACE TRIGGER append_only_price_history BEFORE UPDATE OR DELETE OR T
 
 -- 4) Seed current_price from the price the app already keeps.
 UPDATE stock_items SET current_price = usual_price
-WHERE current_price = 0 AND usual_price > 0;
+WHERE current_price = 0 AND usual_price > 0 AND price_updated_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM item_price_history h WHERE h.stock_item_id = stock_items.id);
 
 -- 5) Report: eyeball this before COMMIT.
 SELECT count(*) AS items,
