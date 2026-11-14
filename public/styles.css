@@ -1340,14 +1340,15 @@ dialog p {
 .payment-review-payee dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 20px; margin:0 }
 .payment-review-payee dt { color:var(--muted); font-size:.78rem }
 .payment-review-payee dd { margin:2px 0 0; font-weight:600; overflow-wrap:anywhere }
-.payment-review-invoices { display:grid; gap:0; list-style:none; margin:0; padding:0; overflow:visible }
+.payment-review-invoices { overflow:hidden; border:1px solid var(--line); border-radius:8px }
 .payment-review-invoice { margin:18px 0; padding:14px; border:1px solid var(--line); border-radius:10px; background:var(--surface) }
 .payment-review-invoice h4 { margin:0 0 10px; color:var(--text); font-size:.9rem }
-.payment-review-line { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:10px 0; border-bottom:1px solid var(--line) }
-.payment-review-line:last-child { border-bottom:0 }
-.payment-review-line-name { min-width:0; overflow-wrap:anywhere; font-weight:600 }
-.payment-review-line-math { flex:0 0 auto; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums }
-.payment-review-line-math strong { color:var(--text) }
+.payment-review-invoices table { width:100%; border-collapse:collapse; table-layout:fixed }
+.payment-review-invoices th,.payment-review-invoices td { padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top }
+.payment-review-invoices th { background:#e5effb; color:#1e3a5f; font-size:.78rem; text-align:right; white-space:nowrap }
+.payment-review-invoices th:first-child,.payment-review-invoices td:first-child { width:42%; text-align:left; overflow-wrap:anywhere }
+.payment-review-invoices td:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.payment-review-invoices tbody tr:last-child td { border-bottom:0 }
 .payment-actual-price { width:142px; min-height:36px; padding:6px 8px; text-align:right; font-variant-numeric:tabular-nums }
 .payment-variance-high { color:#b42318; font-weight:700 }
 .payment-variance-low { color:#16803c; font-weight:700 }
@@ -1359,7 +1360,7 @@ dialog p {
 .payment-review-invoice-totals strong { display:inline-block; margin-left:6px; color:var(--text); font-variant-numeric:tabular-nums }
 .payment-review-total { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:18px 0 8px; padding-top:14px; border-top:2px solid var(--line); font-size:1.05rem }
 .payment-review-total strong { font-size:1.25rem; color:var(--positive); font-variant-numeric:tabular-nums }
-@media(max-width:600px) { .payment-dialog { padding:16px } .payment-review-line { flex-direction:column; gap:4px } .payment-review-line-math { white-space:normal; text-align:left } .payment-review-invoice-totals { justify-content:space-between; gap:10px; flex-wrap:wrap } }
+@media(max-width:600px) { .payment-dialog { padding:16px } .payment-review-invoices th,.payment-review-invoices td { padding:8px 6px; font-size:.78rem } .payment-review-invoice-totals { justify-content:space-between; gap:10px; flex-wrap:wrap } }
 #payment-history-section { margin-top:18px }
 .payment-table-card { padding:0; overflow:hidden; margin:18px 0 }
 .payment-table-toolbar { display:flex; flex-wrap:nowrap; gap:12px; align-items:center; padding:16px; border-bottom:1px solid var(--line) }

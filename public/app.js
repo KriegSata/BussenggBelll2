@@ -1060,15 +1060,9 @@ function renderPaymentReview() {
       const itemRows = lines.map(item => {
         const actualPrice = Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
         const quantity = Number(item.quantity || 1);
-        return `<tr><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(actualPrice)}</td><td>${requestMoney(quantity * actualPrice)}</td></tr>`;
+        return `<tr><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(actualPrice)}</td><td data-review-line-amount data-amount="${quantity * actualPrice}">${requestMoney(quantity * actualPrice)}</td></tr>`;
       }).join('');
-      const itemList = lines.map(item => {
-        const actualPrice = Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
-        const quantity = Number(item.quantity || 1);
-        const label = item.unit ? `${quantity.toLocaleString()} ${escapeHTML(item.unit)}` : quantity.toLocaleString();
-        return `<li class="payment-review-line"><span class="payment-review-line-name">${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</span><span class="payment-review-line-math">${label} × ${requestMoney(actualPrice)} = <strong>${requestMoney(quantity * actualPrice)}</strong></span></li>`;
-      }).join('');
-      return `<section class="payment-review-invoice"><h4>Invoice ${escapeHTML(p.reference)}</h4><ul class="payment-review-invoices">${itemList}</ul><div class="payment-review-invoice-totals"><span>Invoice total <strong>${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong>${requestMoney(invoiceBalance)}</strong></span></div></section>`;
+      return `<section class="payment-review-invoice" data-review-invoice data-released-total="${Number(p.released_total || 0)}"><h4>Invoice ${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Quantity</th><th>Price</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong data-review-invoice-gross data-value="${invoiceGross}">${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong data-review-invoice-balance data-value="${invoiceBalance}">${requestMoney(invoiceBalance)}</strong></span></div></section>`;
     }).join('');
     const total = rows.reduce((sum,p) => sum + paymentInvoiceBalance(p), 0);
     const validSupplier = payee.supplier_id != null;
@@ -1080,13 +1074,17 @@ function renderPaymentReview() {
 function updatePaymentReviewTotals() {
   const content = $('#payment-review-content');
   $$('[data-review-invoice]', content).forEach(invoiceSection => {
-    const gross = $$('[data-review-price]', invoiceSection).reduce((sum, input) => sum + Number(input.dataset.quantity || 0) * Number(input.value || 0), 0);
+    const gross = $$('[data-review-line-amount]', invoiceSection).reduce((sum, amount) => sum + Number(amount.dataset.amount || 0), 0);
     const balance = Math.max(0, gross - Number(invoiceSection.dataset.releasedTotal || 0));
-    $('[data-review-invoice-gross]', invoiceSection).textContent = requestMoney(gross);
-    $('[data-review-invoice-balance]', invoiceSection).textContent = requestMoney(balance);
+    const grossTotal = $('[data-review-invoice-gross]', invoiceSection);
+    const remaining = $('[data-review-invoice-balance]', invoiceSection);
+    grossTotal.dataset.value = String(gross);
+    grossTotal.textContent = requestMoney(gross);
+    remaining.dataset.value = String(balance);
+    remaining.textContent = requestMoney(balance);
   });
   $$('[data-review-supplier]', content).forEach(group => {
-    const total = $$('[data-review-invoice-balance]', group).reduce((sum, amount) => sum + Number(amount.textContent.replace(/[^\d.-]/g, '') || 0), 0);
+    const total = $$('[data-review-invoice-balance]', group).reduce((sum, amount) => sum + Number(amount.dataset.value || 0), 0);
     $('[data-review-supplier-total]', group).textContent = requestMoney(total);
   });
 }
