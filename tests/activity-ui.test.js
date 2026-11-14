@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
-const code = source.slice(source.indexOf('function populateActivityFilters('), source.indexOf('async function loadOverview('));
+const code = source.slice(source.indexOf('function activityStation('), source.indexOf('async function loadOverview('));
 
 function harness() {
   const nodes = new Map();
@@ -28,7 +28,7 @@ function harness() {
   });
   vm.runInContext(code, context);
   node('#activity-filter').reset = () => {
-    for (const selector of ['#activity-from', '#activity-to', '#activity-person', '#activity-user-id', '#activity-action', '#activity-service']) node(selector).value = '';
+    for (const selector of ['#activity-from', '#activity-to', '#activity-station', '#activity-user-id', '#activity-action', '#activity-service']) node(selector).value = '';
   };
   vm.runInContext(source.slice(source.indexOf("$('#activity-filter').addEventListener"), source.indexOf("$('#reports-filter')?.addEventListener")), context);
   return { context, node, receipts };
@@ -36,7 +36,7 @@ function harness() {
 
 test('activity filters combine person ID, action, service and inclusive time boundaries', () => {
   const ui = harness();
-  ui.node('#activity-person').value = 'alex-1';
+  ui.node('#activity-user-id').value = 'alex-1';
   ui.node('#activity-action').value = 'REFILL';
   ui.node('#activity-service').value = 'LUNCH';
   ui.node('#activity-from').value = '2026-10-20T12:00:00+08:00';
@@ -59,11 +59,11 @@ test('user and action choices cover all loaded work and preserve filters across 
   assert.equal(ui.node('#activity-action').value, 'PAYMENT_RELEASED');
   assert.equal(ui.node('#activity-filter-status').textContent, '1 of 6 receipts shown.');
   for (const value of ['REFILL', 'RAW_RELEASED_TO_COOK', 'DELIVERY_RECEIVED', 'PAYMENT_RELEASED', 'CORRECTION']) assert.ok(ui.node('#activity-action').innerHTML.includes(`value="${value}"`));
-  assert.ok(ui.node('#activity-person').innerHTML.includes('idle-person'));
-  assert.ok(ui.node('#activity-person').innerHTML.includes('&lt;Alex&gt;'));
+  assert.ok(ui.node('#activity-user-id').innerHTML.includes('idle-person'));
+  assert.ok(ui.node('#activity-user-id').innerHTML.includes('&lt;Alex&gt;'));
   assert.ok(ui.node('#activity-user-id').innerHTML.includes('alex-1 (&lt;Alex&gt;)'));
   assert.ok(ui.node('#activity-user-id').innerHTML.includes('alex-2 (&lt;Alex&gt;)'));
-  assert.ok(ui.node('#activity-person').innerHTML.includes('value="alex-1">&lt;Alex&gt;</option>'));
+  assert.ok(ui.node('#activity-user-id').innerHTML.includes('value="alex-1">alex-1 (&lt;Alex&gt;)</option>'));
   assert.ok(!fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8').includes('id="activity-job"'));
   ui.context.state.activityReceipts = [];
   ui.context.populateActivityFilters();
@@ -77,7 +77,7 @@ test('clear restores all jobs and service filters exclude jobs without a service
   ui.context.renderActivity();
   assert.equal(ui.node('#activity-filter-status').textContent, '3 of 6 receipts shown.');
   assert.ok(!ui.node('#activity').innerHTML.includes('REF-4'));
-  ui.node('#activity-person').value = 'nobody';
+  ui.node('#activity-user-id').value = 'nobody';
   ui.context.renderActivity();
   assert.match(ui.node('#activity').innerHTML, /No receipts match these filters/);
   ui.node('#clear-activity-filter').click();
@@ -88,8 +88,8 @@ test('clear restores all jobs and service filters exclude jobs without a service
 test('selecting a person limits actions to their history and clears incompatible selections', () => {
   const ui = harness();
   ui.node('#activity-action').value = 'RAW_RELEASED_TO_COOK';
-  ui.node('#activity-person').value = 'accountant';
-  ui.node('#activity-person').change();
+  ui.node('#activity-user-id').value = 'accountant';
+  ui.node('#activity-user-id').change();
   assert.equal(ui.node('#activity-action').value, '');
   assert.ok(ui.node('#activity-action').innerHTML.includes('PAYMENT_RELEASED'));
   assert.ok(ui.node('#activity-action').innerHTML.includes('DELIVERY_RECEIVED'));
@@ -99,8 +99,8 @@ test('selecting a person limits actions to their history and clears incompatible
   ui.node('#activity-action').value = 'PAYMENT_RELEASED';
   ui.context.populateActivityFilters();
   assert.equal(ui.node('#activity-action').value, 'PAYMENT_RELEASED');
-  ui.node('#activity-person').value = 'alex-1';
-  ui.node('#activity-person').change();
+  ui.node('#activity-user-id').value = 'alex-1';
+  ui.node('#activity-user-id').change();
   assert.equal(ui.node('#activity-action').value, '');
   assert.ok(ui.node('#activity-action').innerHTML.includes('RAW_RELEASED_TO_COOK'));
   assert.ok(!ui.node('#activity-action').innerHTML.includes('PAYMENT_RELEASED'));
@@ -109,33 +109,33 @@ test('selecting a person limits actions to their history and clears incompatible
   for (const action of ['REFILL', 'PAYMENT_RELEASED', 'RAW_RELEASED_TO_COOK']) assert.ok(ui.node('#activity-action').innerHTML.includes(action));
 });
 
-test('people without recent activity get no unrelated actions, and All people restores choices', () => {
+test('people without recent activity get no unrelated actions, and All users restores choices', () => {
   const ui = harness();
-  ui.node('#activity-person').value = 'idle-person';
-  ui.node('#activity-person').change();
+  ui.node('#activity-user-id').value = 'idle-person';
+  ui.node('#activity-user-id').change();
   assert.equal(ui.node('#activity-action').innerHTML, '<option value="">All actions</option>');
   assert.match(ui.node('#activity').innerHTML, /No receipts match/);
-  ui.node('#activity-person').value = '';
-  ui.node('#activity-person').change();
+  ui.node('#activity-user-id').value = '';
+  ui.node('#activity-user-id').change();
   assert.ok(ui.node('#activity-action').innerHTML.includes('PAYMENT_RELEASED'));
   assert.equal(ui.node('#activity-filter-status').textContent, '6 of 6 receipts shown.');
 });
 
-test('the former Job control selects users by ID and name while Person retains names', () => {
+test('UserID selects an individual while Station is a separate control', () => {
   const ui = harness();
   ui.context.populateActivityFilters();
   ui.node('#activity-user-id').value = 'accountant';
   ui.node('#activity-user-id').change();
-  assert.equal(ui.node('#activity-person').value, 'accountant');
+  assert.equal(ui.node('#activity-user-id').value, 'accountant');
   assert.ok(!ui.node('#activity-action').innerHTML.includes('RAW_RELEASED_TO_COOK'));
   assert.equal(ui.node('#activity-filter-status').textContent, '2 of 6 receipts shown.');
-  ui.node('#activity-person').value = 'alex-1';
-  ui.node('#activity-person').change();
+  ui.node('#activity-user-id').value = 'alex-1';
+  ui.node('#activity-user-id').change();
   assert.equal(ui.node('#activity-user-id').value, 'alex-1');
   ui.node('#clear-activity-filter').click();
   assert.equal(ui.node('#activity-user-id').value, '');
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-  assert.ok(html.includes('<label>Person<select id="activity-person">'));
+  assert.ok(html.includes('<label>Station<select id="activity-station">'));
   assert.ok(html.includes('<label>userID (name of the person)<select id="activity-user-id">'));
 });
 
@@ -155,11 +155,11 @@ test('generated account userIDs appear in Recent activity without creating fake 
   ui.context.api = async () => ({ receipts: ui.receipts, people: [{ id: 'USR-123', name: '<New person>' }] });
   await ui.context.loadActivity();
   assert.ok(ui.node('#activity-user-id').innerHTML.includes('USR-123 (&lt;New person&gt;)'));
-  assert.ok(ui.node('#activity-person').innerHTML.includes('value="USR-123">&lt;New person&gt;'));
+  assert.ok(ui.node('#activity-user-id').innerHTML.includes('value="USR-123">USR-123 (&lt;New person&gt;)'));
   assert.ok(ui.node('#activity').innerHTML.includes('<dt>UserID</dt><dd>alex-1</dd>'));
   ui.node('#activity-user-id').value = 'USR-123';
   ui.node('#activity-user-id').change();
-  assert.equal(ui.node('#activity-person').value, 'USR-123');
+  assert.equal(ui.node('#activity-user-id').value, 'USR-123');
   assert.match(ui.node('#activity').innerHTML, /No receipts match/);
   assert.equal(ui.context.state.activityReceipts.length, 6);
 });
@@ -263,15 +263,29 @@ test('current accounts appear once without unused legacy station duplicates; rec
  ui.context.state.activityPeople=[{id:'USR-4',name:'Kitchen Lead',role:'KITCHEN'}];
  ui.context.state.activityReceipts=[];
  ui.context.populateActivityFilters();
- assert.ok(!ui.node('#activity-person').innerHTML.includes('value="kitchen-1"'));
- assert.equal((ui.node('#activity-person').innerHTML.match(/value="USR-4"/g)||[]).length,1);
+ assert.ok(!ui.node('#activity-user-id').innerHTML.includes('value="kitchen-1"'));
  assert.equal((ui.node('#activity-user-id').innerHTML.match(/value="USR-4"/g)||[]).length,1);
  ui.context.state.activityReceipts=[{actor_id:'kitchen-1',actor_name:'Kitchen Lead',actor_role:'KITCHEN',action:'REFILL'}];
  ui.context.populateActivityFilters();
- assert.ok(ui.node('#activity-person').innerHTML.includes('Kitchen Lead (previous station history)'));
+ assert.ok(ui.node('#activity-user-id').innerHTML.includes('Kitchen Lead (previous station history)'));
  assert.ok(ui.node('#activity-user-id').innerHTML.includes('kitchen-1 (Kitchen Lead (previous station history))'));
- ui.node('#activity-person').value='kitchen-1';
+ ui.node('#activity-user-id').value='kitchen-1';
  ui.context.populateActivityFilters();
- assert.equal(ui.node('#activity-person').value,'kitchen-1');
+ assert.equal(ui.node('#activity-user-id').value,'kitchen-1');
  assert.ok(ui.node('#activity-action').innerHTML.includes('REFILL'));
+});
+
+test('Station groups multiple users and combines with the independent UserID filter',()=>{
+ const ui=harness();
+ ui.context.state.activityPeople=[{id:'alex-1',name:'Alex One',role:'KITCHEN'},{id:'alex-2',name:'Alex Two',role:'KITCHEN'},{id:'accountant',name:'Accountant',role:'ACCOUNTANT'}];
+ for(const receipt of ui.receipts)receipt.actor_role=receipt.actor_id.startsWith('alex')?'KITCHEN':receipt.actor_id==='accountant'?'ACCOUNTANT':'MANAGER';
+ ui.context.populateActivityFilters();
+ ui.node('#activity-station').value='KITCHEN';ui.node('#activity-station').change();
+ assert.equal(ui.node('#activity-filter-status').textContent,'3 of 6 receipts shown.');
+ assert.ok(ui.node('#activity-user-id').innerHTML.includes('alex-1'));assert.ok(ui.node('#activity-user-id').innerHTML.includes('alex-2'));assert.ok(!ui.node('#activity-user-id').innerHTML.includes('value="accountant"'));
+ ui.node('#activity-user-id').value='alex-1';ui.node('#activity-user-id').change();
+ assert.equal(ui.node('#activity-station').value,'KITCHEN');assert.equal(ui.node('#activity-filter-status').textContent,'2 of 6 receipts shown.');
+ ui.node('#activity-station').value='ACCOUNTANT';ui.node('#activity-station').change();
+ assert.equal(ui.node('#activity-user-id').value,'');assert.equal(ui.node('#activity-filter-status').textContent,'2 of 6 receipts shown.');
+ ui.node('#clear-activity-filter').click();assert.equal(ui.node('#activity-station').value,'');assert.equal(ui.node('#activity-filter-status').textContent,'6 of 6 receipts shown.');
 });

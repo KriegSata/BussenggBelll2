@@ -873,38 +873,37 @@ $('#clear-payment-filter').addEventListener('click', () => {
 });
 $('#payments-previous').addEventListener('click', () => { if (!state.busy && paymentPage > 1) loadPayments(paymentPage - 1).catch(error => feedback(error.message, true)); });
 $('#payments-next').addEventListener('click', () => { if (!state.busy) loadPayments(paymentPage + 1).catch(error => feedback(error.message, true)); });
+function activityStation(receipt) {
+  return receipt.actor_role || receipt.actor_role_name || String(receipt.station || '').replace(/ PC$/i, '').trim().toUpperCase().replaceAll(' ', '_');
+}
 function populateActivityFilters() {
-  const receipts = state.activityReceipts;
   const hideManagement = state.user?.role === 'ACCOUNTANT';
   const eligibleRole = role => !hideManagement || !['OWNER', 'MANAGER'].includes(role);
-  let person = $('#activity-person').value;
-  if (hideManagement && person && receipts.some(receipt => receipt.actor_id === person && !eligibleRole(receipt.actor_role_name || receipt.actor_role))) {
-    $('#activity-person').value = '';
-    $('#activity-user-id').value = '';
-    person = '';
-  }
-  const personReceipts = receipts.filter(receipt => eligibleRole(receipt.actor_role_name || receipt.actor_role) && (!person || receipt.actor_id === person));
-  // Login accounts are the current people directory. Legacy station identities only
-  // belong in these choices when they actually appear in the loaded history.
-  const activityUsers = (state.activityPeople || []).filter(user => eligibleRole(user.role));
-  const people = new Map(activityUsers.map(user => [user.id, user.name]));
-  receipts.forEach(receipt => {
-    if (!eligibleRole(receipt.actor_role_name || receipt.actor_role) || people.has(receipt.actor_id)) return;
-    const legacyStation = /^(owner|manager|accountant|kitchen|waiter|marketing)-1$/.test(receipt.actor_id);
-    const name = receipt.actor_name || receipt.actor_id;
-    people.set(receipt.actor_id, legacyStation ? `${name} (previous station history)` : name);
-  });
+  const receipts = state.activityReceipts.filter(receipt => eligibleRole(receipt.actor_role_name || receipt.actor_role));
+  const accounts = (state.activityPeople || []).filter(user => eligibleRole(user.role));
   const readable = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
-  for (const [selector, all, options] of [
-    ['#activity-person', 'All people', [...people]],
-    ['#activity-user-id', 'All users', [...people].map(([userId, name]) => [userId, `${userId} (${name})`])],
-    ['#activity-action', 'All actions', [...new Set(personReceipts.map(receipt => receipt.action))].map(value => [value, readable(value)])]
+  const stations = [...new Set([...accounts.map(user => user.role), ...receipts.map(activityStation)].filter(Boolean))].map(role => [role, readable(role)]);
+  let station = $('#activity-station').value;
+  if (!stations.some(([value]) => value === station)) station = '';
+  const stationReceipts = receipts.filter(receipt => !station || activityStation(receipt) === station);
+  const people = new Map(accounts.filter(user => !station || user.role === station || stationReceipts.some(receipt => receipt.actor_id === user.id)).map(user => [user.id, user.name]));
+  stationReceipts.forEach(receipt => {
+    if (people.has(receipt.actor_id)) return;
+    const legacy = /^(owner|manager|accountant|kitchen|waiter|marketing)-1$/.test(receipt.actor_id);
+    const name = receipt.actor_name || receipt.actor_id;
+    people.set(receipt.actor_id, legacy ? `${name} (previous station history)` : name);
+  });
+  let person = $('#activity-user-id').value;
+  if ((station || hideManagement) && !people.has(person)) person = '';
+  const selectedReceipts = stationReceipts.filter(receipt => !person || receipt.actor_id === person);
+  for (const [selector, all, options, previous, keepMissing] of [
+    ['#activity-station', 'All stations', stations, station, false],
+    ['#activity-user-id', 'All users', [...people].map(([id, name]) => [id, `${id} (${name})`]), person, !station && !hideManagement],
+    ['#activity-action', 'All actions', [...new Set(selectedReceipts.map(receipt => receipt.action))].map(value => [value, readable(value)]), $('#activity-action').value, !station && !person && !hideManagement]
   ]) {
-    const select = $(selector), previous = selector === '#activity-user-id' ? person : select.value;
-    select.innerHTML = `<option value="">${all}</option>` + options.sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => `<option value="${escapeHTML(value)}">${escapeHTML(label)}</option>`).join('');
+    const select = $(selector);
+    select.innerHTML = `<option value="">${all}</option>` + options.sort((a,b) => a[1].localeCompare(b[1])).map(([value,label]) => `<option value="${escapeHTML(value)}">${escapeHTML(label)}</option>`).join('');
     const available = options.some(([value]) => value === previous);
-    const keepMissing = !hideManagement && (!person || selector !== '#activity-action');
-    // Keep missing selections only when they are not constrained to a person's history.
     if (previous && !available && keepMissing) select.innerHTML += `<option value="${escapeHTML(previous)}">${escapeHTML(readable(previous))}</option>`;
     select.value = available || keepMissing ? previous : '';
   }
@@ -916,14 +915,15 @@ function renderActivity(page = state.activityPage || 1) {
     $('#activity-filter-status').textContent = 'Enter a valid time range. The From time must be earlier than or equal to the To time.';
     return;
   }
-  const person = $('#activity-person').value;
+  const station = $('#activity-station').value;
+  const person = $('#activity-user-id').value;
   const action = $('#activity-action').value, service = $('#activity-service').value;
   // shortcut: filters cover the latest 200 receipts, move filtering to the API when full-history search is needed.
   const filtered = state.activityReceipts.filter((receipt) => {
     const timestamp = new Date(receipt.created_at).getTime();
-    return timestamp >= from && timestamp <= to && (!person || receipt.actor_id === person) && (!action || receipt.action === action) && (!service || receipt.service === service);
+    return timestamp >= from && timestamp <= to && (!station || activityStation(receipt) === station) && (!person || receipt.actor_id === person) && (!action || receipt.action === action) && (!service || receipt.service === service);
   });
-  const filterKey=JSON.stringify([state.user.id,person,action,service,$('#activity-from').value,$('#activity-to').value]);
+  const filterKey=JSON.stringify([state.user.id,station,person,action,service,$('#activity-from').value,$('#activity-to').value]);
   if(state.activityPageFilter!==filterKey) page=1;
   state.activityPageFilter=filterKey;
   const totalPages=Math.max(1,Math.ceil(filtered.length/8));
@@ -1715,12 +1715,11 @@ $('#activity-filter').addEventListener('submit', (event) => {
   event.preventDefault();
   renderActivity(1);
 });
-$('#activity-person').addEventListener('change', () => {
+$('#activity-station').addEventListener('change', () => {
   populateActivityFilters();
   renderActivity(1);
 });
 $('#activity-user-id').addEventListener('change', () => {
-  $('#activity-person').value = $('#activity-user-id').value;
   populateActivityFilters();
   renderActivity(1);
 });
