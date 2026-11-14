@@ -907,6 +907,7 @@ async function route(req, res) {
         for (const invoice of invoices) {
           if (invoice.status !== 'APPROVED') throw new Error(`Invoice ${invoice.reference} is not approved.`);
           const purchaseItems = await db.prepare('SELECT id, kilos AS quantity, estimated_price AS original_price FROM purchase_items WHERE purchase_request_id = ? ORDER BY id').all(invoice.id);
+          const totalKilos = purchaseItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
           const invoiceLines = priceAdjustments.filter(line => Number(line.invoice_id) === invoice.id);
           if (purchaseItems.length) {
             if (invoiceLines.length !== purchaseItems.length || invoiceLines.some(line => line.purchase_item_id == null) || new Set(invoiceLines.map(line => Number(line.purchase_item_id))).size !== purchaseItems.length) throw new Error(`Invoice ${invoice.reference} must include exactly one price for every purchase item.`);
@@ -921,10 +922,10 @@ async function route(req, res) {
             if (Math.abs(actualPrice - originalPrice) > 0.005 && !["Market Fluctuation", "Supplier Discount", "Correction"].includes(line.reason_for_change)) throw new Error(`A reason is required for the price change on ${invoice.reference}.`);
             if (Math.abs(actualPrice - originalPrice) <= 0.005 && line.reason_for_change != null) throw new Error(`Remove the price-change reason for unchanged items on ${invoice.reference}.`);
             actualInvoiceTotal += Number(item.quantity) * actualPrice;
-            if (Math.abs(actualPrice - originalPrice) > 0.005) changedLines.push({ purchaseItemId: item.id, originalPrice: Number(originalPrice.toFixed(2)), actualPrice: Number(actualPrice.toFixed(2)), reason: line.reason_for_change });
+            if (Math.abs(actualPrice - originalPrice) > 0.005) changedLines.push({ purchaseItemId: item.id, quantity: Number(item.quantity), originalPrice: Number(originalPrice.toFixed(2)), actualPrice: Number(actualPrice.toFixed(2)), reason: line.reason_for_change });
           }
-          actualInvoiceTotal = Number(actualInvoiceTotal.toFixed(2));
-          const amount = Math.max(0, actualInvoiceTotal - Number(invoice.released_total));
+          actualInvoiceTotal = Math.round(actualInvoiceTotal * 100) / 100;
+          const amount = Math.round(Math.max(0, actualInvoiceTotal - Number(invoice.released_total)) * 100) / 100;
           const limit = Number((invoice.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
           if (!amount || Number(invoice.payment_total) + amount > limit + 0.005) throw new Error(`Invoice ${invoice.reference} has no payable balance or exceeds its authorization limit.`);
           const reference = nextReference("PAY");
@@ -933,11 +934,11 @@ async function route(req, res) {
           for (const line of changedLines) {
             await db.prepare(`INSERT INTO payment_price_adjustments (payment_id,purchase_request_id,purchase_item_id,original_price,actual_paid_price,reason_for_change,actor_id,created_at)
               VALUES (?,?,?,?,?,?,?,?)`).run(result.lastInsertRowid,invoice.id,line.purchaseItemId,line.originalPrice,line.actualPrice,line.reason,user.id,now());
-            await audit(user,"PAYMENT_PRICE_RECONCILED","payment",result.lastInsertRowid,{reference,purchaseReference:invoice.reference,purchaseItemId:line.purchaseItemId,originalPrice:line.originalPrice,actualPaidPrice:line.actualPrice,reasonForChange:line.reason});
+            await audit(user,"PAYMENT_PRICE_RECONCILED","payment",result.lastInsertRowid,{reference,purchaseReference:invoice.reference,purchaseItemId:line.purchaseItemId,quantity:line.quantity,originalPrice:line.originalPrice,actualPaidPrice:line.actualPrice,message:`Paid ₱${line.actualPrice.toFixed(2)} (Price adjusted from ₱${line.originalPrice.toFixed(2)})`,reasonForChange:line.reason});
           }
-          await audit(user,"PAYMENT_PREPARED","payment",result.lastInsertRowid,{reference,amount,method,batch:true});
-          await audit(user,"PAYMENT_RELEASED","payment",result.lastInsertRowid,{reference,amount,method,batch:true});
-          await createCustodyReceipt(user,{sourceType:"PAYMENT",sourceReference:reference,action:"PAYMENT_RELEASED",kilos:0,condition:method});
+          await audit(user,"PAYMENT_PREPARED","payment",result.lastInsertRowid,{reference,amount,method,batch:true,totalKilos});
+          await audit(user,"PAYMENT_RELEASED","payment",result.lastInsertRowid,{reference,amount,method,batch:true,totalKilos,supplierId:invoice.supplier_id,supplierName:invoice.supplier_name,purchaseRequestId:invoice.id,purchaseReference:invoice.reference});
+          await createCustodyReceipt(user,{sourceType:"PAYMENT",sourceReference:reference,action:"PAYMENT_RELEASED",kilos:totalKilos,condition:method});
           payments.push(await db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid));
         }
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
@@ -954,17 +955,18 @@ async function route(req, res) {
       const body = req.parsedBody;
       const purchase = await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(Number(body.purchaseRequestId));
       const amount = Number(body.amount);
-      if (!purchase || !Number.isFinite(amount) || amount < 0 || !["CASH", "BANK", "GCASH"].includes(body.method)) return await json(res, 400, { error: "Valid purchase, amount, and payment method are required." });
+      if (!purchase || !Number.isFinite(amount) || amount <= 0 || !["CASH", "BANK", "GCASH"].includes(body.method)) return await json(res, 400, { error: "Valid purchase, positive amount, and payment method are required." });
       if (purchase.status !== "APPROVED") return await json(res, 409, { error: "The purchase must be approved before a payment can be recorded." });
       const paidTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ?").get(purchase.id)).total;
-      const authorizationLimit = Number((purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
-      if (paidTotal + amount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
+      const roundedAmount = Math.round(amount * 100) / 100;
+      const authorizationLimit = Math.round(purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE) * 100) / 100;
+      if (paidTotal + roundedAmount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
       const reference = nextReference("PAY");
       const result = await db.prepare(`
         INSERT INTO payments (reference, purchase_request_id, amount, method, status, prepared_by, proof_photo, created_at)
         VALUES (?, ?, ?, ?, 'APPROVED', ?, ?, ?)
-      `).run(reference, purchase.id, amount, body.method, user.id, body.proofPhoto || null, now());
-      await audit(user, "PAYMENT_PREPARED", "payment", result.lastInsertRowid, { reference, amount, method: body.method });
+      `).run(reference, purchase.id, roundedAmount, body.method, user.id, body.proofPhoto || null, now());
+      await audit(user, "PAYMENT_PREPARED", "payment", result.lastInsertRowid, { reference, amount: roundedAmount, method: body.method });
       return await json(res, 201, { payment: await db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid) });
     }
     const paymentAction = pathname.match(/^\/api\/payments\/(\d+)\/(approve|decline|release)$/);
