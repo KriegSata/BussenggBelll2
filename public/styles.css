@@ -642,6 +642,26 @@ legend {
 .table-card {
   overflow-x:auto
 }
+#cooked-batches {
+  max-width:100%;
+  max-height:480px;
+  overflow:auto;
+  border:1px solid var(--border);
+  border-radius:10px;
+  scrollbar-width:thin
+}
+#cooked-batches:focus-visible { outline:3px solid var(--focus); outline-offset:3px }
+.cooked-batches-table { min-width:720px; border-collapse:separate; border-spacing:0 }
+.cooked-batches-table th,.cooked-batches-table td { padding:12px 14px; vertical-align:middle }
+.cooked-batches-table thead th { position:sticky; top:0; z-index:2; background:var(--selected) }
+.cooked-batches-table tbody th { min-width:180px; max-width:260px; background:var(--surface); color:var(--text); font-size:inherit; font-weight:600; white-space:normal; overflow-wrap:anywhere }
+.cooked-batches-table .batch-dish { display:block }
+.cooked-batches-table .batch-code { display:block; margin-top:3px; font-size:.75rem; font-weight:500; color:var(--text-muted) }
+.cooked-batches-table .quantity { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums }
+.cooked-batches-table tbody tr:nth-child(even)>* { background:#f7f9fc }
+.cooked-batches-table tbody tr:hover>* { background:var(--bg) }
+.cooked-batches-table tbody tr:last-child>* { border-bottom:0 }
+#cooked-batches>p { padding:16px; margin:0 }
 .request-table {
   min-width:760px
 }
@@ -1543,3 +1563,9 @@ dialog p {
     --app-viewport-height:80dvh;
   }
 }
+
+.service-entry-actions { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:20px }
+.service-entry-actions>button { padding:12px 18px }
+.service-entry-dialog { width:560px; max-width:calc(var(--app-viewport-width) - 32px); max-height:calc(var(--app-viewport-height) - 48px); overflow:auto }
+.service-entry-dialog .section-heading h2 { margin:0 }
+.service-entry-dialog .entry-form { margin:0 }

@@ -155,17 +155,22 @@
         </form>
       </section>
       <section class="view" data-panel="service">
-        <article class="card"><div class="section-heading"><h3>Cooked batches</h3><button type="button" id="refresh-cooked" class="secondary">Refresh batches</button></div><p class="muted">Choose a batch to display all or part of its standby quantity. Valid means cooked = display + standby + freezer. Display is the total sent to service, not the amount currently left on the buffet.</p><div id="cooked-batches" class="table-card"></div></article>
-        <form id="display-form" class="card entry-form">
-          <h3>Display cooked food</h3>
+        <article class="card"><div class="section-heading"><h3>Cooked batches</h3><button type="button" id="refresh-cooked" class="secondary">Refresh batches</button></div><div id="cooked-batches" class="table-card" role="region" aria-label="Cooked batches" tabindex="0"></div></article>
+        <div class="service-entry-actions"><button type="button" class="primary" data-open-service-dialog="display-entry-dialog" aria-haspopup="dialog" aria-controls="display-entry-dialog">Display cooked food</button><button type="button" class="secondary" data-open-service-dialog="service-entry-dialog" aria-haspopup="dialog" aria-controls="service-entry-dialog">What happened?</button></div>
+        <dialog id="display-entry-dialog" class="service-entry-dialog" aria-labelledby="display-entry-title">
+        <div class="section-heading"><h2 id="display-entry-title">Display cooked food</h2><button type="button" class="secondary" data-close-service-dialog>Close</button></div>
+        <form id="display-form" class="entry-form">
           <label>Cooked batch<select id="display-batch" required><option value="">Choose a cooked batch</option></select></label>
-          <p id="display-input" class="muted"></p>
+          <p id="display-input" class="muted" hidden></p>
           <label>Display quantity (kg)<input id="display-kilos" type="text" inputmode="decimal" required placeholder="Enter kilos to display"></label>
           <button type="button" id="display-all" class="secondary">Display all standby</button>
-          <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
+          <p class="entry-summary" hidden></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save display</button></div>
         </form>
-        <form id="service-form" class="card entry-form">
+        </dialog>
+        <dialog id="service-entry-dialog" class="service-entry-dialog" aria-labelledby="service-entry-title">
+        <div class="section-heading"><h2 id="service-entry-title">What happened?</h2><button type="button" class="secondary" data-close-service-dialog>Close</button></div>
+        <form id="service-form" class="entry-form">
           <fieldset><legend>What happened?</legend><div class="event-options">
             <label><input type="radio" name="event-kind" value="REFILL" checked><span>Refill</span></label>
             <label><input type="radio" name="event-kind" value="FREEZER_OUT"><span>Freezer out</span></label>
@@ -174,9 +179,10 @@
           <label>Dish<select id="service-item" class="dish-select" required></select></label>
           <label>Quantity (kg)<input id="service-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label>
           <div id="leftover-fields" hidden><label>Decision<select id="service-decision"><option value="">Count only</option><option value="REUSE">Reuse</option><option value="REFREEZE">Re-freeze</option><option value="DISCARD">Discard</option></select></label><label id="reason-field" hidden>Discard reason<input id="service-reason"></label></div>
-          <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
+          <p class="entry-summary" hidden></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save service event</button></div>
         </form>
+        </dialog>
       </section>
       <section class="view" data-panel="takeout">
         <article class="card"><div class="section-heading"><h3>Takeout availability</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div><div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button></div><div id="takeout-kitchen-table" class="table-card"></div></article>

@@ -412,7 +412,11 @@ async function loadCookedBatches() {
   const previous = select.value || store.get(key('draft', 'display'), {})['display-batch'];
   select.innerHTML = '<option value="">Choose a cooked batch</option>' + batches.filter(batch => batch.standby > 0).map(batch => `<option value="${batch.id}">${batchCode(batch.id)} · ${escapeHTML(batch.name)} · ${escapeHTML(batch.service)} · ${kg(batch.standby)} standby</option>`).join('');
   if (previous) select.value = previous;
-  $('#cooked-batches').innerHTML = batches.length ? `<table><thead><tr><th>Batch / Dish</th><th>Service</th><th>Cooked (kg)</th><th>Display (kg)</th><th>Standby (kg)</th><th>Freezer (kg)</th><th>Valid</th></tr></thead><tbody>${batches.map(batch => `<tr><td>${batchCode(batch.id)} · ${escapeHTML(batch.name)}</td><td>${escapeHTML(batch.service)}</td><td>${kg(batch.cooked)}</td><td>${kg(batch.display)}</td><td>${kg(batch.standby)}</td><td>${kg(batch.freezer)}</td><td>${batch.standby >= 0 && Math.abs(batch.cooked - batch.display - batch.standby - batch.freezer) < 1e-8 ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No cooked batches yet. Kitchen cooking logs will appear here.</p>';
+  const quantity = value => Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  $('#cooked-batches').innerHTML = batches.length ? `<table class="cooked-batches-table" aria-label="Cooked batch quantities in kilograms"><thead><tr><th scope="col">Batch / Dish</th><th scope="col">Service</th><th scope="col" class="quantity">Cooked (kg)</th><th scope="col" class="quantity">Display (kg)</th><th scope="col" class="quantity">Standby (kg)</th><th scope="col" class="quantity">Freezer (kg)</th><th scope="col">Valid</th></tr></thead><tbody>${batches.map(batch => {
+    const valid = batch.standby >= 0 && Math.abs(batch.cooked - batch.display - batch.standby - batch.freezer) < 1e-8;
+    return `<tr><th scope="row"><span class="batch-dish">${escapeHTML(batch.name)}</span><span class="batch-code">${batchCode(batch.id)}</span></th><td>${escapeHTML(batch.service)}</td><td class="quantity">${quantity(batch.cooked)}</td><td class="quantity">${quantity(batch.display)}</td><td class="quantity">${quantity(batch.standby)}</td><td class="quantity">${quantity(batch.freezer)}</td><td><span class="stock-status ${valid ? 'stock-status-ok' : 'stock-status-low'}">${valid ? 'Yes' : 'No'}</span></td></tr>`;
+  }).join('')}</tbody></table>` : '<p class="muted">No cooked batches yet. Kitchen cooking logs will appear here.</p>';
   updateSummary('display');
   lockForm('display', false);
 }
@@ -1658,6 +1662,15 @@ $('#station-select').addEventListener('change', event => {
 $('#current-service').addEventListener('change', () => { store.set('service', $('#current-service').value); Object.keys(forms).forEach(updateSummary); });
 $('#undo-button').addEventListener('click', () => state.undo && undoEntry(state.undo, $('#undo-button')));
 $('#print-custody').addEventListener('click', () => exportUI.open('activity', 'print'));
+$$('[data-open-service-dialog]').forEach(button => button.addEventListener('click', () => {
+  if (state.busy || state.task !== 'service') return;
+  updateSummary(button.dataset.openServiceDialog === 'display-entry-dialog' ? 'display' : 'service');
+  document.getElementById(button.dataset.openServiceDialog).showModal();
+}));
+$$('.service-entry-dialog').forEach(dialog => {
+  $('[data-close-service-dialog]', dialog).addEventListener('click', () => { if (!state.busy) dialog.close(); });
+  dialog.addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
+});
 $('#refresh-cooked').addEventListener('click', () => { if (!state.busy) loadCookedBatches().catch(error => feedback(error.message, true)); });
 $('#refresh-dishes').addEventListener('click', () => { if (!state.busy) loadDishStatus(); });
 $('#display-all').addEventListener('click', () => {
