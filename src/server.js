@@ -972,10 +972,14 @@ async function route(req, res) {
         name: typeof entry.name === "string" ? entry.name.trim().replace(/\s+/g, " ") : "",
         kilos: Number(entry.kilos),
         acceptedKilos: Number(entry.acceptedKilos ?? entry.kilos),
-        rejectedKilos: Number(entry.rejectedKilos ?? 0)
+        rejectedKilos: Number(entry.rejectedKilos ?? 0),
+        // Optional price paid per unit on this delivery. Null or omitted leaves the item's price alone.
+        unitPrice: entry.unitPrice === undefined || entry.unitPrice === null || entry.unitPrice === "" ? null : Number(entry.unitPrice)
+
       }));
       if (!entries.every((item) => (Number.isInteger(item.stockItemId) && item.stockItemId > 0 || item.name.length > 0 && item.name.length <= 100) && [item.kilos, item.acceptedKilos, item.rejectedKilos].every(Number.isFinite) && item.kilos > 0 && item.acceptedKilos >= 0 && item.rejectedKilos >= 0 && item.acceptedKilos + item.rejectedKilos <= item.kilos)) return await json(res, 400, { error: "A valid food and positive ordered kilos are required; accepted and rejected totals cannot exceed ordered kilos." });
       if (entries.some(item => item.category !== undefined && !buckets.includes(item.category))) return await json(res, 400, { error: "A valid inventory bucket is required." });
+      if (entries.some(item => item.unitPrice !== null && (!/^\d+(\.\d{1,2})?$/.test(String(item.unitPrice)) || !Number.isSafeInteger(Math.round(item.unitPrice * 100)) || item.unitPrice >= 1e14))) return await json(res, 400, { error: "Each unit price must be a valid nonnegative amount with up to 2 decimal places." });
       const reference = nextReference("DR");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
@@ -1027,6 +1031,15 @@ async function route(req, res) {
               INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at)
               VALUES (?, 'RECEIPT_ACCEPTED', ?, ?, ?, ?)
             `).run(item.stockItemId, item.acceptedKilos, reference, user.id, now());
+            // A price reflects only the kilos actually accepted, and is recorded only when
+            // the caller sent one. Both writes share the delivery's transaction above.
+            if (item.unitPrice !== null) {
+              await db.prepare("UPDATE stock_items SET current_price = ?, price_updated_at = ? WHERE id = ?").run(item.unitPrice, now(), item.stockItemId);
+              await db.prepare(`INSERT INTO item_price_history
+                (stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at)
+                VALUES (?, ?, (SELECT (created_at AT TIME ZONE 'Asia/Manila')::date FROM deliveries WHERE id = ?), 'PURCHASE', ?, ?, ?, ?)`)
+                .run(item.stockItemId, item.unitPrice, delivery.lastInsertRowid, delivery.lastInsertRowid, user.id, `Delivery ${reference}`, now());
+            }
           }
         }
         const receipt = await createCustodyReceipt(user, {
