@@ -1360,6 +1360,7 @@ dialog p {
 @media(max-width:600px) { .payment-dialog { padding:16px } .payment-review-invoices th,.payment-review-invoices td { padding:8px 6px; font-size:.78rem } .payment-review-invoice-totals { justify-content:space-between; gap:10px; flex-wrap:wrap } }
 #payment-history-section { margin-top:18px }
 .payment-table-card { padding:0; overflow:hidden; margin:18px 0 }
+.payment-ledger-heading { margin:0; padding:20px 16px 4px }
 .payment-table-toolbar { display:flex; flex-wrap:nowrap; gap:12px; align-items:center; padding:16px; border-bottom:1px solid var(--line) }
 .payment-table-toolbar label { min-width:130px; margin:0; gap:6px; flex:0 1 160px }
 .payment-table-toolbar .payment-search { min-width:190px; flex:1 1 240px }

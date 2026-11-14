@@ -1077,11 +1077,11 @@ function renderPaymentReview() {
         const quantity = Number(item.quantity || 1);
         return `<tr><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(actualPrice)}</td><td data-review-line-amount data-amount="${quantity * actualPrice}">${requestMoney(quantity * actualPrice)}</td></tr>`;
       }).join('');
-      return `<section class="payment-review-invoice" data-review-invoice data-released-total="${Number(p.released_total || 0)}"><h4>Invoice ${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Quantity</th><th>Price</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong data-review-invoice-gross data-value="${invoiceGross}">${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong data-review-invoice-balance data-value="${invoiceBalance}">${requestMoney(invoiceBalance)}</strong></span></div></section>`;
+      return `<section class="payment-review-invoice" data-review-invoice data-invoice-id="${p.id}" data-released-total="${Number(p.released_total || 0)}" data-current-balance="${invoiceBalance}"><h4>Invoice ${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Quantity</th><th>Price</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong data-review-invoice-gross data-value="${invoiceGross}">${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong data-review-invoice-balance data-value="${invoiceBalance}">${requestMoney(invoiceBalance)}</strong></span></div></section>`;
     }).join('');
     const total = rows.reduce((sum,p) => sum + paymentInvoiceBalance(p), 0);
     const validSupplier = payee.supplier_id != null;
-    return `<section class="payment-review-group" data-review-supplier="${escapeHTML(payee.supplier_id ?? '')}"><h2>Review payment · ${escapeHTML(supplierName)}</h2><section class="payment-review-payee"><h3>Payee details</h3><dl><div><dt>Bank / wallet</dt><dd>${escapeHTML(payee.bank_name || 'Not provided')}</dd></div><div><dt>Account name</dt><dd>${escapeHTML(payee.account_name || 'Not provided')}</dd></div><div><dt>Account number</dt><dd>${escapeHTML(payee.account_number || 'Not provided')}</dd></div><div><dt>Payment method</dt><dd>${methodLabel}</dd></div></dl></section>${invoiceSections}<p class="payment-review-total"><span>Supplier subtotal</span><strong data-review-supplier-total>${requestMoney(total)}</strong></p><button type="button" class="primary" data-payment-confirm-supplier="${escapeHTML(payee.supplier_id ?? '')}" data-payment-method="${method}" ${validSupplier ? '' : 'disabled'}>Pay / Confirm ${escapeHTML(supplierName)}</button></section>`;
+    return `<section class="payment-review-group" data-review-supplier="${escapeHTML(payee.supplier_id ?? '')}"><h2>Review payment · ${escapeHTML(supplierName)}</h2><section class="payment-review-payee"><h3>Payee details</h3><dl><div><dt>Bank / wallet</dt><dd>${escapeHTML(payee.bank_name || 'Not provided')}</dd></div><div><dt>Account name</dt><dd>${escapeHTML(payee.account_name || 'Not provided')}</dd></div><div><dt>Account number</dt><dd>${escapeHTML(payee.account_number || 'Not provided')}</dd></div><div><dt>Payment method</dt><dd>${methodLabel}</dd></div></dl></section>${invoiceSections}<p class="payment-review-total"><span>Supplier subtotal</span><strong data-review-supplier-total>${requestMoney(total)}</strong></p><label class="payment-amount-field">Amount to Pay (₱)<input type="number" min="0.01" step="0.01" class="form-control" data-custom-pay-input value="${total.toFixed(2)}"></label><button type="button" class="primary" data-payment-confirm-supplier="${escapeHTML(payee.supplier_id ?? '')}" data-payment-method="${method}" ${validSupplier ? '' : 'disabled'}>Confirm Payment</button></section>`;
   }).join('');
   updatePaymentReviewTotals();
   updatePaymentSelectionBar();
@@ -1091,6 +1091,7 @@ function updatePaymentReviewTotals() {
   $$('[data-review-invoice]', content).forEach(invoiceSection => {
     const gross = $$('[data-review-line-amount]', invoiceSection).reduce((sum, amount) => sum + Number(amount.dataset.amount || 0), 0);
     const balance = Math.max(0, gross - Number(invoiceSection.dataset.releasedTotal || 0));
+    invoiceSection.dataset.currentBalance = String(balance);
     const grossTotal = $('[data-review-invoice-gross]', invoiceSection);
     const remaining = $('[data-review-invoice-balance]', invoiceSection);
     grossTotal.dataset.value = String(gross);
@@ -1101,6 +1102,20 @@ function updatePaymentReviewTotals() {
   $$('[data-review-supplier]', content).forEach(group => {
     const total = $$('[data-review-invoice-balance]', group).reduce((sum, amount) => sum + Number(amount.dataset.value || 0), 0);
     $('[data-review-supplier-total]', group).textContent = requestMoney(total);
+    updatePaymentAllocation(group);
+  });
+}
+function updatePaymentAllocation(group) {
+  const input = $('[data-custom-pay-input]', group);
+  if (!input) return;
+  let amount = Math.max(0, Number(input.value) || 0);
+  $$('[data-review-invoice]', group).forEach(invoice => {
+    const balance = Number(invoice.dataset.currentBalance || 0);
+    const paid = Math.min(balance, amount);
+    amount = Math.max(0, amount - paid);
+    const remaining = $('[data-review-invoice-balance]', invoice);
+    remaining.dataset.value = String(balance - paid);
+    remaining.textContent = requestMoney(balance - paid);
   });
 }
 function updatePaymentReviewLine(input) {
@@ -1135,6 +1150,8 @@ function openPaymentReview() {
 $('#payment-review-content').addEventListener('input', event => {
   const input = event.target.closest('[data-review-price]');
   if (input) updatePaymentReviewLine(input);
+  const amountInput = event.target.closest('[data-custom-pay-input]');
+  if (amountInput) updatePaymentAllocation(amountInput.closest('[data-review-supplier]'));
 });
 $('#payment-review-content').addEventListener('change', event => {
   const select = event.target.closest('[data-review-reason]');
