@@ -33,10 +33,10 @@
     const rows = [
       [title],
       [timestamp],
-      ['Item', 'Bucket', 'Unit', 'On hand', 'Reserved', 'Available', 'Unit price (PHP)', 'Stock value (PHP)', 'Status'],
+      ['Item', 'Bucket', 'Unit', 'On hand', 'Reserved', 'Available', 'Unit price (PHP)', 'Status'],
       ...items.map(item => {
         const stock = Number(item.onHand || 0), reserved = Number(item.reserved || 0), price = Number(item.usualPrice || 0);
-        return [item.name, item.category, item.unit || 'kg', stock, reserved, stock - reserved, price, Math.round(stock * price * 100) / 100, item.status || (stock - reserved <= Number(item.reorderPoint || 0) ? 'Reorder soon' : 'Available')];
+        return [item.name, item.category, item.unit || 'kg', stock, reserved, stock - reserved, price, item.status || (stock - reserved <= Number(item.reorderPoint || 0) ? 'Reorder soon' : 'Available')];
       })
     ];
     return createRowsWorkbook(rows);
@@ -63,7 +63,7 @@
       'xl/workbook.xml': '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Stock on hand" sheetId="1" r:id="rId1"/></sheets></workbook>',
       'xl/_rels/workbook.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
       'xl/styles.xml': '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf xfId="0"/><xf fontId="1" xfId="0" applyFont="1"/><xf numFmtId="4" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
-      'xl/worksheets/sheet1.xml': `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="30" customWidth="1"/><col min="3" max="9" width="19" customWidth="1"/></cols><sheetData>${sheet}</sheetData>${filter ? `<autoFilter ref="A3:I${Math.max(3, rows.length)}"/>` : ""}<pageSetup orientation="landscape" paperSize="9"/></worksheet>`
+      'xl/worksheets/sheet1.xml': `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="2" width="30" customWidth="1"/><col min="3" max="9" width="19" customWidth="1"/></cols><sheetData>${sheet}</sheetData>${filter ? `<autoFilter ref="A3:H${Math.max(3, rows.length)}"/>` : ""}<pageSetup orientation="landscape" paperSize="9"/></worksheet>`
     });
   }
   root.createStockWorkbook = createStockWorkbook;

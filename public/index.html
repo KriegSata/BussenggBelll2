@@ -35,7 +35,6 @@
       <button data-task="dishes" hidden>Dish status</button>
       <button data-task="approvals" hidden>Approvals</button>
       <button data-task="reports" hidden>Reports</button>
-      <button data-task="valuation" hidden>Valuation</button>
       <button data-task="backup" hidden>Backups</button>
       <button data-task="people" hidden>Add people</button>
       <button data-task="payments" hidden>Payments</button>
@@ -347,30 +346,6 @@
             </form>
           </article>
           <article class="card people-list-card"><div class="section-heading"><h3>People <span id="people-count" class="people-count">0</span></h3><button type="button" id="refresh-people" class="secondary">Refresh</button></div><div id="people-list" class="table-card"></div></article>
-        </div>
-      </section>
-      <section class="view" data-panel="valuation">
-        <form id="valuation-form" class="card entry-form">
-          <h3>Inventory valuation</h3>
-          <p class="muted">Estimated stock value and ingredient usage cost for buffet and takeout cooking, from the date valuation was enabled. All dates are Manila time. Today shows stock recorded so far; earlier dates show reconstructed closing stock.</p>
-          <div class="form-grid">
-            <label>Value as of<input id="valuation-date" type="date" required></label>
-            <label>Usage from<input id="valuation-from" type="date" required></label>
-            <label>Usage to<input id="valuation-to" type="date" required></label>
-          </div>
-          <div class="form-actions"><button type="submit" class="primary">Update report</button></div>
-          <p id="valuation-status" class="muted" role="status" aria-live="polite"></p>
-        </form>
-        <div id="valuation-results" hidden>
-          <div id="valuation-metrics" class="metrics"></div>
-          <article class="card table-card">
-            <div class="section-heading"><h3>Stock on hand and value</h3><span class="muted">Raw food and grocery</span></div>
-            <div id="valuation-table"></div>
-          </article>
-          <article class="card table-card">
-            <div class="section-heading"><h3>Kilos used per day</h3><span class="muted">Buffet and takeout cooking</span></div>
-            <div id="valuation-usage-table"></div>
-          </article>
         </div>
       </section>
       <section class="view" data-panel="backup">

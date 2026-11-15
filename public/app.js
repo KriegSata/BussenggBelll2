@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', valuation: 'Inventory valuation', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -244,10 +244,10 @@ function renderStockOverview() {
     const expanded = expandedOverviewBuckets.has(bucket);
     const id = bucket === 'raw food' ? 'show-raw-stocks' : 'show-grocery-stocks';
     const rows = items.filter(item => item.category === bucket);
-    return '<section class="stock-bucket"><div class="stock-bucket-heading"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4><button type="button" id="' + id + '" class="secondary stock-bucket-toggle" data-stock-bucket="' + escapeHTML(bucket) + '" aria-pressed="' + expanded + '" aria-controls="' + id + '-table">' + (expanded ? 'Show less' : 'Show all') + '</button></div><div id="' + id + '-table">' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>On hand</th><th>Available</th><th>Reserved</th><th>Unit price (PHP)</th><th>Stock value (PHP)</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
+    return '<section class="stock-bucket"><div class="stock-bucket-heading"><h4>' + escapeHTML(bucket === 'raw food' ? 'Raw food' : 'Grocery (food & non-food)') + '</h4><button type="button" id="' + id + '" class="secondary stock-bucket-toggle" data-stock-bucket="' + escapeHTML(bucket) + '" aria-pressed="' + expanded + '" aria-controls="' + id + '-table">' + (expanded ? 'Show less' : 'Show all') + '</button></div><div id="' + id + '-table">' + (rows.length ? '<table><thead><tr><th>Stock item</th><th>On hand</th><th>Available</th><th>Reserved</th><th>Unit price (PHP)</th><th>Status</th></tr></thead><tbody>' + rows.map(item => {
       const available = Number(item.onHand || 0) - Number(item.reserved || 0);
       const low = available <= Number(item.reorderPoint || 0);
-      return '<tr class="' + (low ? 'stock-low' : '') + '"><td><strong>' + escapeHTML(item.name) + '</strong></td><td>' + inventoryQuantity(item.onHand, item.unit) + '</td><td>' + inventoryQuantity(available, item.unit) + '</td><td>' + inventoryQuantity(item.reserved, item.unit) + '</td><td>' + requestMoney(item.usualPrice || 0) + ' / ' + escapeHTML(item.unit || 'kg') + '</td><td>' + requestMoney(Number(item.onHand || 0) * Number(item.usualPrice || 0)) + '</td><td><span class="stock-status ' + (low ? 'stock-status-low' : 'stock-status-ok') + '">' + (low ? 'Reorder soon' : 'Available') + '</span></td></tr>';
+      return '<tr class="' + (low ? 'stock-low' : '') + '"><td><strong>' + escapeHTML(item.name) + '</strong></td><td>' + inventoryQuantity(item.onHand, item.unit) + '</td><td>' + inventoryQuantity(available, item.unit) + '</td><td>' + inventoryQuantity(item.reserved, item.unit) + '</td><td>' + requestMoney(item.usualPrice || 0) + ' / ' + escapeHTML(item.unit || 'kg') + '</td><td><span class="stock-status ' + (low ? 'stock-status-low' : 'stock-status-ok') + '">' + (low ? 'Reorder soon' : 'Available') + '</span></td></tr>';
     }).join('') + '</tbody></table>' : '<p class="muted">No stock items in this bucket.</p>') + '</div></section>';
   }).join('');
 }
@@ -489,7 +489,6 @@ async function setTask(task, focus = true) {
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') { await loadReports(); await loadKitchenMovementWidgets(); }
-    if (task === 'valuation') await loadValuation();
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
     if (task === 'takeout') await takeout.load();
@@ -1980,51 +1979,6 @@ async function loadBackups() {
     finally { button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
   }));
 }
-let valuationLoad = 0;
-const manilaDay = (offsetDays = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + offsetDays * 86400000));
-async function loadValuation() {
-  const load = ++valuationLoad;
-  const userId = state.user.id;
-  if (!oversightRoles.includes(state.user.role)) return;
-  if (!$('#valuation-date').value) $('#valuation-date').value = manilaDay();
-  if (!$('#valuation-from').value) $('#valuation-from').value = manilaDay();
-  if (!$('#valuation-to').value) $('#valuation-to').value = manilaDay();
-  const date = $('#valuation-date').value, from = $('#valuation-from').value, to = $('#valuation-to').value;
-  const status = $('#valuation-status');
-  $('#valuation-results').hidden = true;
-  status.textContent = 'Loading valuation…';
-  let report;
-  try {
-    report = await api(`/api/reports/inventory-valuation?date=${encodeURIComponent(date)}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
-  } catch (error) {
-    if (load === valuationLoad && state.user.id === userId) status.textContent = `Valuation could not load. Update the report to retry. ${error.message}`;
-    throw error;
-  }
-  if (load !== valuationLoad || state.user.id !== userId || state.task !== 'valuation') return;
-  if (date !== $('#valuation-date').value || from !== $('#valuation-from').value || to !== $('#valuation-to').value) {
-    status.textContent = 'Dates changed. Update the report to load the selected dates.';
-    return;
-  }
-  $('#valuation-metrics').innerHTML = [
-    ['Recorded stock value', requestMoney(report.totalValue), `${report.date === manilaDay() ? 'Recorded so far' : 'Closing balance'} · ${report.date}, Manila`],
-    ['Items valued', report.items.length, 'Raw food and grocery'],
-    ['Usage cost in range', requestMoney(report.usageTotal), `${report.from} to ${report.to}`]
-  ].map(([label, value, note]) => `<div class="metric"><span>${escapeHTML(label)}</span><strong>${escapeHTML(String(value))}</strong><small>${escapeHTML(note)}</small></div>`).join('');
-  $('#valuation-table').innerHTML = reportTable(report.items, [
-    ['Item', 'name'],
-    ['Bucket', 'category'],
-    ['Kilos on hand', 'kilos', (value, row) => inventoryQuantity(value, row.unit)],
-    ['Price applied', 'price', value => value === null ? 'Unknown price' : requestMoney(value)],
-    ['Value', 'value', value => value === null ? 'Unknown' : requestMoney(value)]
-  ], `No raw stock to value on ${report.date}.`) + `<p class="muted"><strong>Total recorded value: ${escapeHTML(requestMoney(report.totalValue))}</strong></p>`;
-  $('#valuation-usage-table').innerHTML = reportTable(report.usage, [
-    ['Date', 'date'],
-    ['Kilos issued', 'kilos', kg],
-    ['Cost', 'value', value => value === null ? 'Unknown' : requestMoney(value)]
-  ], 'No kilos were issued in this range.') + `<p class="muted"><strong>Total usage cost: ${escapeHTML(requestMoney(report.usageTotal))}</strong></p>`;
-  $('#valuation-results').hidden = false;
-  status.textContent = report.missingPrices ? `Incomplete valuation: ${report.missingPrices} stock or usage rows have unknown historical prices. Totals include priced rows only.` : `Valued ${report.items.length} raw item${report.items.length === 1 ? '' : 's'} as of ${report.date}, priced from history on or before that day.`;
-}
 function useStation(user, initial = false) {
   state.user = user;
   reportLoad++;
@@ -2255,10 +2209,6 @@ window.setInterval(async () => {
     if (state.task === 'reports' && !document.activeElement?.closest('#eod-inbox') && !$$('#eod-inbox textarea').some(input => input.value.trim())) await loadEodInbox(true);
   } catch { /* The report status offers retry after a failed automatic update. */ }
 }, 20000);
-$('#valuation-form')?.addEventListener('submit', event => {
-  event.preventDefault();
-  loadValuation().catch(error => feedback(error.message, true));
-});
 let reportPrintState = [];
 window.addEventListener('beforeprint', () => {
   if (state.task !== 'reports') return;

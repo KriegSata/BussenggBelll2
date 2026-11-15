@@ -29,7 +29,8 @@ test('Excel workbook includes inventory prices, numeric quantities, safe text an
   assert.match(sheet, /r="D4" s="3"><v>5.5<\/v>/);
   assert.match(sheet, /r="F4" s="3"><v>3.5<\/v>/);
   assert.match(sheet, /r="G4" s="2"><v>12.34<\/v>/);
-  assert.match(sheet, /r="H4" s="2"><v>67.87<\/v>/);
+  assert.match(sheet, /r="H4" t="inlineStr"[^>]*><is><t xml:space="preserve">Available/);
+  assert.ok(!sheet.includes("Stock value") && !sheet.includes("67.87"));
   assert.match(sheet, /orientation="landscape"/);
   assert.ok(!sheet.includes('<f>'));
 });
@@ -51,6 +52,6 @@ test('selected export sections keep headings, safe text and decimal quantities i
 test('empty overview produces a workbook with table headings and no data rows', async () => {
   const files = await entries([]);
   const sheet = files.get('xl/worksheets/sheet1.xml');
-  assert.match(sheet, /autoFilter ref="A3:I3"/);
+  assert.match(sheet, /autoFilter ref="A3:H3"/);
   assert.ok(!sheet.includes('r="A4"'));
 });

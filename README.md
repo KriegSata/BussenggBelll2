@@ -446,13 +446,11 @@ Reports data tables share local search, typed column sorting, eight-row numbered
 
 Desktop screens at least 1024px wide with a fine pointer use a default 125% workspace scale. Viewport-sized dialogs use the corresponding logical dimensions so they remain inside the screen; chart pointer coordinates are normalized to preserve accurate tooltips. Touch layouts and print output retain their responsive default scale.
 
-## Inventory prices and valuation
+## Inventory prices
 
 Owner and Manager can edit the current unit price in Manage inventory. Changes require a reason, accept nonnegative amounts with up to two decimal places, and record append-only price history. New raw items receive an initial history entry, including an explicitly entered zero price. Manual edits also update the usual price; existing invoice cost reports keep their current behavior.
 
-The Valuation tab estimates raw stock on hand and ingredient usage costs for buffet and takeout cooking. Dates use Manila time. Historical quantities unwind later recorded inventory movements, cooking, and cooking reversals. Daily costs use the last price effective on each day. Reversals after the selected usage range do not rewrite that range's original costs.
-
-Startup installs the PostgreSQL pricing schema automatically, preserves existing history and explicit zero prices, and establishes a dated baseline for existing positive prices. Valuation is available from the first startup with this feature. Earlier balances are not verified; missing historical prices appear as unknown and totals omit rows without complete prices. Existing zero prices without history remain unknown until explicitly priced. Today's value reflects stock recorded so far, not a verified physical closing count. Direct SQL stock changes outside the application's movement records can invalidate reconstruction.
+Startup installs the PostgreSQL pricing schema automatically, preserves existing history and explicit zero prices, and establishes a dated baseline for existing positive prices.
 
 `npm run prices:check` remains available and continues to inspect usual prices. Existing pricing/EOD helpers and the authoritative development snapshot are preserved.
 
@@ -472,4 +470,4 @@ These are running daily totals, not individually paired transfers or proof of fo
 
 The payment dashboard prioritizes due invoices, supports supplier batches and partial payments, and saves item prices before checkout. Prices outside the 5% range require an Owner review tied to the exact invoice item. Batch checkout submits payments for a separate Manager/Owner approval; Accountant releases approved payments. Pending amounts reserve the invoice balance to prevent duplicate payment.
 
-Receiving a priced delivery with a supplier creates a payable invoice due in 14 days. Deliveries linked to an existing purchase order retain that order and its remaining-quantity checks. Unpriced deliveries can still be recorded without an automatically valued invoice. Existing valuation, price history, item-cost reports, replenishment, and activity inbox controls remain available. The original main top bar is retained.
+Receiving a priced delivery with a supplier creates a payable invoice due in 14 days. Deliveries linked to an existing purchase order retain that order and its remaining-quantity checks. Unpriced deliveries can still be recorded without an automatically valued invoice. Existing price history, item-cost reports, replenishment, and activity inbox controls remain available. The original main top bar is retained.

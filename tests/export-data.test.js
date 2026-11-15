@@ -23,7 +23,8 @@ test('stock export returns all selected balances and only movements in inclusive
   const { sections } = await response.json();
   assert.equal(sections.length, 2);
   const balance = sections[0].rows.find(row => row[0] === 'Export test ingredient');
-  assert.equal(balance[2], 12); assert.equal(balance[5], 25); assert.equal(balance[6], 300);
+  assert.equal(balance[2], 12); assert.equal(balance[5], 25); assert.equal(balance[6], "Available");
+  assert.ok(!sections[0].headers.includes("Stock value (PHP)"));
   assert.deepEqual(sections[1].rows.filter(row => row[1] === 'Export test ingredient').map(row => row[5]), ['START', 'END']);
   assert.equal((await request('/api/exports/stock?' + dates + '&sections=bad')).status, 400);
   assert.equal((await request('/api/exports/stock?' + dates + '&sections=raw', 'marketing-1')).status, 403);

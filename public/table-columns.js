@@ -25,7 +25,8 @@ function createTableColumnSorting(doc) {
       if (rows.some(row => [...row.cells].some(cell => cell.colSpan > 1))) continue;
       const kind = /date|time|eta/i.test(state.labels[state.column]) ? 'date' : 'text';
       const value = row => row.cells[state.column]?.querySelector('time[datetime]')?.dateTime || row.cells[state.column]?.textContent || '';
-      const ordered = rows.map((row,index) => ({ row,index })).sort((a,b) => compareColumnValues(value(a.row),value(b.row),state.direction,kind) || a.index-b.index).map(entry => entry.row);
+      const reorderPriority = row => table.closest('#stock-overview-table') && row.classList.contains('stock-low') ? 1 : 0;
+      const ordered = rows.map((row,index) => ({ row,index })).sort((a,b) => reorderPriority(b.row) - reorderPriority(a.row) || compareColumnValues(value(a.row),value(b.row),state.direction,kind) || a.index-b.index).map(entry => entry.row);
       if (ordered.some((row,index) => row !== rows[index])) ordered.forEach(row => body.append(row));
     }
   }

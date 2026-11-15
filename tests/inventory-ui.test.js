@@ -171,7 +171,8 @@ test('overview uses inventory prices and all-stock mode includes hidden stock bu
   ]);
   assert.ok(html.includes('Hidden soap') && html.includes('Shrimp'));
   assert.ok(!html.includes('<strong>Removed') && !html.includes('<strong>Dish'));
-  assert.ok(html.includes('₱350.00 / kg') && html.includes('₱1750.00'));
+  assert.ok(html.includes('₱350.00 / kg'));
+  assert.ok(!html.includes('Stock value') && !html.includes('₱1750.00'));
   assert.ok(html.includes('5 kg') && html.includes('3 kg'));
 });
 
