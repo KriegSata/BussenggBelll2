@@ -54,6 +54,19 @@ CREATE INDEX IF NOT EXISTS kitchen_supply_movements_recent ON kitchen_supply_mov
 CREATE TABLE IF NOT EXISTS requests (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, service TEXT NOT NULL, requested_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), status TEXT NOT NULL DEFAULT 'DRAFT', notes TEXT, created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, received_by TEXT REFERENCES users(id), received_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS request_items (id SERIAL PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), kilos DOUBLE PRECISION NOT NULL CHECK (kilos > 0), unit_price NUMERIC(16,2) CHECK (unit_price >= 0), description TEXT NOT NULL DEFAULT '', unit TEXT);
 CREATE TABLE IF NOT EXISTS purchase_requests (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, request_id INTEGER REFERENCES requests(id), supplier_id INTEGER REFERENCES suppliers(id), status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (status IN ('PENDING_APPROVAL','HELD','DECLINED','APPROVED','PENDING_PAYMENT','PARTIAL','PAID')), total_estimate DOUBLE PRECISION NOT NULL DEFAULT 0, prepared_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, due_date DATE, invoice_description TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS approvals (
+  id SERIAL PRIMARY KEY,
+  invoice_id INTEGER NOT NULL REFERENCES purchase_requests(id),
+  requested_by TEXT NOT NULL REFERENCES users(id),
+  type TEXT NOT NULL,
+  original_price NUMERIC(16,2) NOT NULL CHECK (original_price >= 0),
+  requested_price NUMERIC(16,2) NOT NULL CHECK (requested_price >= 0),
+  quantity DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+  status TEXT NOT NULL DEFAULT 'Pending',
+  reason TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS approvals_pending_recent ON approvals (created_at DESC, id DESC) WHERE status = 'Pending';
 CREATE TABLE IF NOT EXISTS payment_invoice_reads (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   purchase_request_id INTEGER NOT NULL REFERENCES purchase_requests(id) ON DELETE CASCADE,

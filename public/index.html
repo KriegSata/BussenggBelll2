@@ -28,6 +28,7 @@
       <button data-task="service">Log service</button>
       <button data-task="takeout" hidden>For takeout</button>
       <button data-task="kitchenStock" hidden>Kitchen stock</button>
+      <button data-task="supplyHistory" hidden>Kitchen supply history</button>
       <button data-task="override" hidden>Override</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
@@ -212,6 +213,13 @@
             <div class="form-actions"><button type="button" class="secondary" id="close-kitchen-supply-cart">Cancel</button><button type="submit" class="primary">Confirm</button></div>
           </form>
         </dialog>
+      </section>
+      <section class="view" data-panel="supplyHistory">
+        <article class="card">
+          <div class="section-heading"><div><h3>Kitchen supply movement history</h3><p class="muted">Review supplies pulled out of the storeroom and put back by kitchen staff.</p></div><button type="button" class="secondary" id="refresh-kitchen-supply-history">Refresh history</button></div>
+          <p id="owner-kitchen-supply-history-status" class="muted" role="status" aria-live="polite"></p>
+          <div id="owner-kitchen-supply-history-table" class="table-card"></div>
+        </article>
       </section>
       <section class="view" data-panel="activity">
         <form id="activity-filter" class="card activity-filter">

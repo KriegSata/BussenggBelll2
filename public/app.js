@@ -1,8 +1,8 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock'], ONLINE_MARKETING: ['overview'] };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
@@ -510,6 +510,7 @@ async function setTask(task, focus = true) {
     if (task === 'people') await loadPeople();
     if (task === 'takeout') await takeout.load();
     if (task === 'kitchenStock') await kitchenSupplies.load();
+    if (task === 'supplyHistory') await loadOwnerKitchenSupplyHistory();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -695,8 +696,11 @@ async function loadApprovals() {
   try {
     results = await Promise.all([api('/api/requests'), api('/api/purchases'), api('/api/payments'), api('/api/approvals/price-changes')]);
   } catch (error) {
-    if (load === approvalLoad && state.user.id === userId) status.textContent = 'Could not load approvals. Use Refresh approvals to try again.';
-    throw error;
+    if (load === approvalLoad && state.user.id === userId) {
+      list.innerHTML = '<p class="muted">No pending approvals are available right now. Refresh to check again.</p>';
+      status.textContent = 'Approvals could not be loaded. The page is still available; refresh to retry.';
+    }
+    return;
   }
   if (load !== approvalLoad || state.user.id !== userId) return;
   const [{ requests }, { purchases }, { payments }, { approvals }] = results;
@@ -1295,6 +1299,23 @@ async function loadKitchenDeliveries() {
   } catch (error) {
     $('#kitchen-deliveries-table').innerHTML = '';
     status.textContent = `Could not load Kitchen deliveries. ${error.message}`;
+  }
+}
+async function loadOwnerKitchenSupplyHistory() {
+  const status = $('#owner-kitchen-supply-history-status');
+  status.textContent = 'Loading kitchen supply history…';
+  try {
+    const { movements = [] } = await api('/api/kitchen-supplies');
+    if (state.task !== 'supplyHistory') return;
+    const actionName = { ISSUE: 'Pulled Out', RETURN: 'Put Back' };
+    const rows = movements.filter(move => ['ISSUE', 'RETURN'].includes(move.action));
+    $('#owner-kitchen-supply-history-table').innerHTML = rows.length
+      ? `<table><thead><tr><th>Time</th><th>Action</th><th>Items and quantity</th><th>Note</th><th>Kitchen staff</th></tr></thead><tbody>${rows.map(move => `<tr><td>${escapeHTML(new Date(move.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${actionName[move.action]}</td><td>${(move.items || []).map(item => `${escapeHTML(item.name)} · ${escapeHTML(item.quantity)} ${escapeHTML(item.unit)}`).join('<br>')}</td><td>${escapeHTML(move.note || '—')}</td><td>${escapeHTML(move.actorName)}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="muted">No kitchen supply pull-outs or returns have been recorded yet.</p>';
+    status.textContent = `${rows.length} movement${rows.length === 1 ? '' : 's'} shown.`;
+  } catch (error) {
+    $('#owner-kitchen-supply-history-table').innerHTML = '';
+    status.textContent = `Could not load kitchen supply history. ${error.message}`;
   }
 }
 let eodLoad = 0;
@@ -2190,6 +2211,7 @@ $('#person-delete').addEventListener('click', async () => {
 });
 $('#retry-start').addEventListener('click', start);
 $('#refresh-kitchen-deliveries').addEventListener('click', () => { if (!state.busy && state.user.role === 'ACCOUNTANT') loadKitchenDeliveries(); });
+$('#refresh-kitchen-supply-history').addEventListener('click', () => { if (!state.busy && ['OWNER', 'MANAGER'].includes(state.user.role)) loadOwnerKitchenSupplyHistory(); });
 $('#add-request-item').addEventListener('click', () => {
   if (state.busy || store.get(key('pending', 'request'))) return;
   $('#request-catalog').open = true;

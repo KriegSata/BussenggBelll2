@@ -254,17 +254,22 @@ async function route(req, res) {
       if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || !Number.isFinite(originalPrice) || originalPrice < 0 || !Number.isFinite(requestedPrice) || requestedPrice < 0 || requestedPrice > 1000000 || !Number.isFinite(qty) || qty <= 0 || typeof reason !== 'string' || !reason.trim() || reason.length > 500) return await json(res, 400, { error: 'Invoice, prices, quantity, and a reason are required.' });
       const invoice = await db.prepare("SELECT id, reference, status FROM purchase_requests WHERE id=?").get(invoiceId);
       if (!invoice || !PAYABLE_PURCHASE_STATUSES.includes(invoice.status)) return await json(res, 409, { error: 'Only payable invoices can request a price change.' });
-      const result = await db.prepare(`INSERT INTO approvals (invoice_id,requested_by,type,original_price,requested_price,status,reason,created_at)
-        VALUES (?,?,'Price Change',?,?,'Pending',?,?) RETURNING *`).run(invoiceId,user.id,originalPrice,requestedPrice,reason.trim(),now());
+      const result = await db.prepare(`INSERT INTO approvals (invoice_id,requested_by,type,original_price,requested_price,quantity,status,reason,created_at)
+        VALUES (?,?,'Price Change',?,?,?,'Pending',?,?) RETURNING *`).run(invoiceId,user.id,originalPrice,requestedPrice,qty,reason.trim(),now());
       await audit(user,'PRICE_CHANGE_APPROVAL_REQUESTED','purchase_request',invoiceId,{ approvalId: result.lastInsertRowid, reference: invoice.reference, originalPrice, requestedPrice, quantity: qty, reason: reason.trim() });
       return await json(res,201,{ approval: result });
     }
     if (req.method === 'GET' && pathname === '/api/approvals/price-changes') {
       const user = await requireUser(req,res,['OWNER','MANAGER']);
       if (!user) return;
-      const approvals = await db.prepare(`SELECT a.*,p.reference AS invoice_reference,s.name AS supplier_name,u.name AS requested_by_name
-        FROM approvals a JOIN purchase_requests p ON p.id=a.invoice_id LEFT JOIN suppliers s ON s.id=p.supplier_id JOIN users u ON u.id=a.requested_by
-        WHERE a.status='Pending' ORDER BY a.created_at DESC,a.id DESC`).all();
+      let approvals = [];
+      try {
+        approvals = await db.prepare(`SELECT a.*,p.reference AS invoice_reference,s.name AS supplier_name,u.name AS requested_by_name
+          FROM approvals a JOIN purchase_requests p ON p.id=a.invoice_id LEFT JOIN suppliers s ON s.id=p.supplier_id JOIN users u ON u.id=a.requested_by
+          WHERE a.status='Pending' ORDER BY a.created_at DESC,a.id DESC`).all();
+      } catch (error) {
+        console.error('Could not load price-change approvals:', error.message);
+      }
       return await json(res,200,{approvals});
     }
     if (pathname === '/api/takeout' && req.method === 'GET') {

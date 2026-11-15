@@ -7,6 +7,7 @@ async function initialize() {
   await db.exec(schema);
   await db.exec('ALTER TABLE takeout_movements ADD COLUMN IF NOT EXISTS cooked_kilos DOUBLE PRECISION CHECK (cooked_kilos > 0 AND cooked_kilos <= 1000000)');
   await db.exec('ALTER TABLE kitchen_supply_movements ADD COLUMN IF NOT EXISTS batch_reference TEXT');
+  await db.exec('ALTER TABLE approvals ADD COLUMN IF NOT EXISTS quantity DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (quantity >= 0)');
   await db.exec(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS paid_amount DOUBLE PRECISION;
     UPDATE payments SET paid_amount = amount WHERE paid_amount IS NULL OR paid_amount = 0;
     ALTER TABLE payments ALTER COLUMN paid_amount SET DEFAULT 0;
