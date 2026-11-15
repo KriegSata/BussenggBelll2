@@ -312,6 +312,33 @@ test("purchase approval and payment release preserve maker-checker custody", asy
   assert.ok(custody.body.receipts.some((receipt) => receipt.action === "PAYMENT_RELEASED"));
 });
 
+test('batch payment stores partial amount, preserves invoice balance, and keeps invoice payable', async () => {
+  const purchase = await request('/api/purchases', {
+    method: 'POST', headers: { 'x-user-id': 'accountant-1' },
+    body: JSON.stringify({ supplierId: 1, items: [{ stockItemId: 1, kilos: 3, estimatedPrice: 300 }] })
+  });
+  assert.equal(purchase.response.status, 201);
+  const invoiceId = purchase.body.purchase.id;
+  const approved = await request(`/api/purchases/${invoiceId}/approve`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } });
+  assert.equal(approved.response.status, 200);
+  const line = await db.prepare('SELECT id, estimated_price FROM purchase_items WHERE purchase_request_id = ?').get(invoiceId);
+  const paid = await request('/api/payments/batch', {
+    method: 'POST', headers: { 'x-user-id': 'accountant-1' },
+    body: JSON.stringify({ purchaseRequestIds: [invoiceId], method: 'BANK', paid_amount: 700,
+      priceAdjustments: [{ invoice_id: invoiceId, purchase_item_id: line.id, original_price: line.estimated_price, actual_paid_price: line.estimated_price, reason_for_change: null }] })
+  });
+  assert.equal(paid.response.status, 201);
+  assert.equal(paid.body.payments[0].paid_amount, 700);
+  assert.equal(paid.body.payments[0].remaining_balance, 200);
+  const purchases = await request('/api/purchases?status=PENDING_PAYMENT');
+  const stillPending = purchases.body.purchases.find(row => row.id === invoiceId);
+  assert.equal(stillPending.status, 'PARTIAL');
+  const history = await request('/api/payments');
+  const entry = history.body.payments.find(row => row.purchase_request_id === invoiceId);
+  assert.equal(entry.payment_total, 700);
+  assert.equal(entry.remaining_balance, 200);
+});
+
 test("kiosk opens without authentication headers", async () => {
   const response = await fetch(`${baseUrl}/api/bootstrap`);
   assert.equal(response.status, 200);

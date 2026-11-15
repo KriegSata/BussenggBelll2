@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "dotenv": "^18.0.10",
+    "echarts": "^6.1.0",
     "pg": "^8.16.3"
   }
 }

@@ -751,7 +751,7 @@ async function route(req, res) {
             ELSE COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_request_id = p.id AND adjustment.purchase_item_id IS NULL ORDER BY adjustment.id DESC LIMIT 1), p.total_estimate)
           END AS effective_total_estimate,
           COALESCE((SELECT payment_read.is_read FROM payment_invoice_reads payment_read WHERE payment_read.user_id = ? AND payment_read.purchase_request_id = p.id), FALSE) AS is_read,
-          ROUND((COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total,
+          ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total,
           ROUND((COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = p.id AND status = 'RELEASED'), 0))::numeric, 2) AS released_total,
           COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'draftPrice', pi.draft_price, 'actualPaidPrice', COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price), 'actualPaidReason', (SELECT adjustment.reason_for_change FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
             FROM purchase_items pi JOIN stock_items si ON si.id = pi.stock_item_id WHERE pi.purchase_request_id = p.id), '[]'::json) AS items
@@ -864,7 +864,7 @@ async function route(req, res) {
         SELECT p.*, pr.reference AS purchase_reference, s.name AS supplier_name, u.name AS prepared_by_name,
           a.name AS approved_by_name, r.name AS released_by_name,
           pr.total_estimate, ROUND((pr.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
-          ROUND(((SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id AND status = 'RELEASED'))::numeric, 2) AS payment_total,
+          ROUND(((SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id))::numeric, 2) AS payment_total,
           ROUND((pr.total_estimate - (SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id AND status = 'RELEASED'))::numeric, 2) AS remaining_balance
         FROM payments p
         JOIN purchase_requests pr ON pr.id = p.purchase_request_id
@@ -932,7 +932,7 @@ async function route(req, res) {
             if (Math.abs(actualPrice - originalPrice) > 0.005) changedLines.push({ purchaseItemId: item.id, quantity: Number(item.quantity), originalPrice: Number(originalPrice.toFixed(2)), actualPrice: Number(actualPrice.toFixed(2)), reason: line.reason_for_change });
           }
           actualInvoiceTotal = Math.round(actualInvoiceTotal * 100) / 100;
-          const remainingBefore = Math.max(0, Math.round((actualInvoiceTotal - Number(invoice.released_total)) * 100) / 100);
+          const remainingBefore = Math.max(0, Math.round((Number(invoice.total_estimate) - Number(invoice.released_total)) * 100) / 100);
           const amount = Math.min(remainingBefore, amountToAllocate);
           amountToAllocate = Math.round((amountToAllocate - amount) * 100) / 100;
           const limit = Number((invoice.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
@@ -941,7 +941,7 @@ async function route(req, res) {
           const reference = nextReference("PAY");
           const result = await db.prepare(`INSERT INTO payments (reference,purchase_request_id,amount,paid_amount,method,status,prepared_by,approved_by,released_by,created_at,approved_at,released_at)
             VALUES (?,?,?,?,?, 'RELEASED',?,?,?,?,?,?)`).run(reference,invoice.id,amount,amount,method,user.id,user.id,user.id,now(),now(),now());
-          const remaining = Math.max(0, Math.round((actualInvoiceTotal - Number(invoice.released_total) - amount) * 100) / 100);
+          const remaining = Math.max(0, Math.round((Number(invoice.total_estimate) - Number(invoice.released_total) - amount) * 100) / 100);
           await db.prepare("UPDATE purchase_requests SET status = ? WHERE id = ?").run(remaining > 0 ? 'PARTIAL' : 'PAID', invoice.id);
           for (const line of changedLines) {
             await db.prepare(`INSERT INTO payment_price_adjustments (payment_id,purchase_request_id,purchase_item_id,original_price,actual_paid_price,reason_for_change,actor_id,created_at)
@@ -970,7 +970,7 @@ async function route(req, res) {
       const amount = Number(body.amount);
       if (!purchase || !Number.isFinite(amount) || amount <= 0 || !["CASH", "BANK", "GCASH"].includes(body.method)) return await json(res, 400, { error: "Valid purchase, positive amount, and payment method are required." });
       if (!PAYABLE_PURCHASE_STATUSES.includes(purchase.status)) return await json(res, 409, { error: "The purchase must be approved before a payment can be recorded." });
-      const paidTotal = (await db.prepare("SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) AS total FROM payments WHERE purchase_request_id = ? AND status = 'RELEASED'").get(purchase.id)).total;
+      const paidTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ?").get(purchase.id)).total;
       const roundedAmount = Math.round(amount * 100) / 100;
       const authorizationLimit = Math.round(purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE) * 100) / 100;
       if (paidTotal + roundedAmount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });

@@ -32,6 +32,8 @@ async function initialize() {
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit TEXT;`);
   await require('../eod-history').installHistory(db);
+  const priceHistory = require('../price-history');
+  await priceHistory.install(db);
   if (process.env.TONG_SKIP_SEED === "1") {
     if (process.env.TONG_DEMO === '1') await installPaymentDemo();
     return;
@@ -43,9 +45,10 @@ async function initialize() {
   for (const supplier of [[1,"Pasil Seafood Market","MARKET"],[2,"Carbon Vegetable Market","MARKET"],[3,"Main Grocery Supplier","SUPPLIER"],[4,"Back-up Supplier","SUPPLIER"]]) await db.prepare("INSERT INTO suppliers (id,name,source_type) VALUES (?,?,?) ON CONFLICT (id) DO NOTHING").run(...supplier);
   await db.prepare("UPDATE suppliers SET name = 'Back-up Supplier' WHERE id = 4 AND name = 'Backup Supplier'").run();
   for (const item of [[1,"Shrimp","raw food",30,0,0,10,350],[2,"Fish","raw food",22,0,0,8,280],[3,"Vegetables","raw food",25,0,0,8,120],[5,"Rice","grocery (food & non-food)",40,0,0,10,25]]) await db.prepare("INSERT INTO stock_items (id,name,category,on_hand,reserved,freezer,reorder_point,usual_price) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING").run(...item);
+  await priceHistory.seed(db);
   await db.exec("SELECT setval(pg_get_serial_sequence('suppliers','id'), COALESCE((SELECT MAX(id) FROM suppliers), 1), true); SELECT setval(pg_get_serial_sequence('stock_items','id'), COALESCE((SELECT MAX(id) FROM stock_items), 1), true);");
   if (process.env.TONG_DEMO === '1' || (process.env.npm_lifecycle_event === 'dev' && process.env.TONG_DEMO !== '0')) await installPaymentDemo();
-  await require('./food-menu').installFoodMenu(db);
+  await require('../food-menu').installFoodMenu(db);
 }
 
 async function installPaymentDemo() {
