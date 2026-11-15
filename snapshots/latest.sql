@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict HWHQBSPp84nfFNOQo6RNOiRqACiYO4UVDRvNUSH1effp00f4RzZuh4CVghUiZr2
+\restrict ONytVh1BH5eldDkjpgDQVcy9S7KepAdzP5N2t9QnYFNJE4DxCg4yJC8B2mfsg8f
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -1711,6 +1711,9 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 192	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	66	{"source":"Max-Main-Branch-3","name":"Plastic gloves","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":71.1}	2026-11-15 16:01:40.489061+08
 193	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	67	{"source":"Max-Main-Branch-3","name":"Powder","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":40.4}	2026-11-15 16:01:40.489892+08
 194	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	68	{"source":"Max-Main-Branch-3","name":"Uling","unit":"sack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":450}	2026-11-15 16:01:40.490636+08
+195	owner-1	INVENTORY_REORDERED	stock_item	7	{"direction":"move","ids":[6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25]}	2026-11-15 21:35:35.033+08
+196	owner-1	INVENTORY_REORDERED	stock_item	6	{"direction":"move","ids":[7,6,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25]}	2026-11-15 21:35:41.9+08
+197	owner-1	INVENTORY_REORDERED	stock_item	7	{"direction":"move","ids":[6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25]}	2026-11-15 21:35:44.983+08
 \.
 
 
@@ -1832,6 +1835,10 @@ COPY public.inventory_ledger (id, stock_item_id, action, kilos, reference, actor
 --
 
 COPY public.inventory_preferences (stock_item_id, visible, removed, sort_order) FROM stdin;
+4	1	1	1
+1	1	0	2
+3	1	0	3
+2	1	0	4
 6	1	0	1
 7	1	0	2
 8	1	0	3
@@ -1852,10 +1859,6 @@ COPY public.inventory_preferences (stock_item_id, visible, removed, sort_order) 
 23	1	0	18
 24	1	0	19
 25	1	0	20
-4	1	1	1
-1	1	0	2
-3	1	0	3
-2	1	0	4
 \.
 
 
@@ -2136,6 +2139,9 @@ b971a34e-5321-47fa-8978-ea33d8cef1cd	["owner-1","/api/requests/5/decline",{}]	20
 e5a69be9-f52b-40db-9570-b96f7ec0c1f2	["owner-1","/api/requests/3/decline",{}]	200	{"request":{"id":3,"reference":"RF-20261015-03F8D8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:15:29.844Z","approved_at":null,"received_by":null,"received_at":null}}
 a7c52e15-9d42-401e-8bfa-10d096b327e3	["owner-1","/api/requests/2/decline",{}]	200	{"request":{"id":2,"reference":"RF-20261015-E1D0A8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:03:43.724Z","approved_at":null,"received_by":null,"received_at":null}}
 507a95b1-ae5c-46e8-bc15-f16adc604856	["owner-1","/api/requests/1/decline",{}]	200	{"request":{"id":1,"reference":"RF-20261015-FD2104","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T18:49:48.330Z","approved_at":null,"received_by":null,"received_at":null}}
+58d39329-0f6c-4998-845f-7aad9b59ecc5	["owner-1","/api/inventory/manage",{"action":"move","id":7,"targetId":6,"position":"after"}]	200	{"item":{"id":7,"name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","itemType":"DISH","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"currentPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":2}}
+84075124-f0ee-487e-a1d7-d97692fef1d1	["owner-1","/api/inventory/manage",{"action":"move","id":6,"targetId":7,"position":"after"}]	200	{"item":{"id":6,"name":"Champorado","category":"raw food","unit":"kg","itemType":"DISH","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"currentPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":2}}
+6b2d9f8c-1e4d-4d86-b521-f74a5ecb865e	["owner-1","/api/inventory/manage",{"action":"move","id":7,"targetId":6,"position":"after"}]	200	{"item":{"id":7,"name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","itemType":"DISH","onHand":0,"reserved":0,"freezer":0,"reorderPoint":0,"usualPrice":0,"currentPrice":0,"recentPrice":0,"visible":1,"removed":0,"sortOrder":2}}
 \.
 
 
@@ -2291,7 +2297,7 @@ SELECT pg_catalog.setval('public.alerts_id_seq', 5, true);
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 194, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 197, true);
 
 
 --
@@ -3386,5 +3392,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict HWHQBSPp84nfFNOQo6RNOiRqACiYO4UVDRvNUSH1effp00f4RzZuh4CVghUiZr2
+\unrestrict ONytVh1BH5eldDkjpgDQVcy9S7KepAdzP5N2t9QnYFNJE4DxCg4yJC8B2mfsg8f
 
