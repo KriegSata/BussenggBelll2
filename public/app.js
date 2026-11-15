@@ -2,7 +2,7 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
 const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', valuation: 'Inventory valuation', backup: 'Backups', people: 'Add people', takeout: 'For takeout', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service', 'takeout'], WAITER: ['service'], ACCOUNTANT: ['delivery', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], ONLINE_MARKETING: ['overview'] };
+const tasks = { KITCHEN: ['batch', 'service', 'delivery', 'takeout'], WAITER: ['service'], ACCOUNTANT: ['payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
@@ -195,7 +195,8 @@ function restoreForm(task) {
     const field = document.getElementById(fieldId);
     if (field && form.contains(field)) field.value = value;
   }
-  const radio = $$('input[name="event-kind"]', form).find((field) => field.value === draft.eventKind);
+  const savedKind = draft.eventKind === 'LEFTOVER' ? 'REFILL' : draft.eventKind;
+  const radio = $$('input[name="event-kind"]', form).find((field) => field.value === savedKind);
   if (radio) radio.checked = true;
   $$('details', form).forEach((details) => { details.open = $$('input', details).some((field) => field.value); });
   formError(form, '');
@@ -447,11 +448,7 @@ function updateSummary(task) {
     return;
   }
   if (task === 'service') {
-    const leftover = $('input[name="event-kind"]:checked').value === 'LEFTOVER';
-    $('#leftover-fields').hidden = !leftover;
-    const discard = leftover && $('#service-decision').value === 'DISCARD';
-    $('#reason-field').hidden = !discard;
-    $('#service-reason').required = discard;
+    $('#service-kilos').setAttribute('aria-label', `${$('input[name="event-kind"]:checked').nextElementSibling.textContent} quantity in kilograms`);
   }
   let text = '';
   const item = (selector) => (selector === '#service-item' || selector === '#batch-dish' ? state.bootstrap.dishes || [] : state.bootstrap.items).find((entry) => entry.id === Number($(selector).value))?.name || '';
@@ -546,8 +543,7 @@ function payload(task) {
     return { path: '/api/batches', body: { stockItemId: stock.id, dishId: dish.id, rawKilos, cookedKilos, freezerKilos, service } };
   }
   const kind = $('input[name="event-kind"]:checked').value;
-  const decision = kind === 'LEFTOVER' ? $('#service-decision').value : '';
-  return { path: '/api/service-logs', body: { kind, stockItemId: Number($('#service-item').value), kilos: Number($('#service-kilos').value), service, decision, reason: decision === 'DISCARD' ? $('#service-reason').value.trim() : '' } };
+  return { path: '/api/service-logs', body: { kind, stockItemId: Number($('#service-item').value), kilos: Number($('#service-kilos').value), service } };
 }
 async function refreshStock() {
   const { items, dishes } = await api('/api/inventory');
@@ -587,7 +583,11 @@ async function submitEntry(event, task) {
     form.reset();
     // Keep context for rapid repeated entries; quantities and notes must be entered again.
     $$('.item-select, .dish-select', form).forEach((field) => { field.value = previous[field.id]; });
-    if (task === 'service') $$('input[name="event-kind"]', form).find((field) => field.value === previous.eventKind).checked = true;
+    if (task === 'service') {
+      const savedKind = previous.eventKind === 'LEFTOVER' ? 'REFILL' : previous.eventKind;
+      const radio = $$('input[name="event-kind"]', form).find((field) => field.value === savedKind);
+      if (radio) radio.checked = true;
+    }
     if (task === 'delivery') { renderDeliveryRows(); $('#supplier-name').value = previous['supplier-name']; }
     if (task === 'request') renderRequestRows();
     saveDraft(form, task);
@@ -1135,7 +1135,7 @@ function renderEod(report) {
   const rows = accountant
     ? reportTable(report.entries, [['Time', 'created_at', value => new Date(value).toLocaleTimeString()], ['Payment', 'reference'], ['Purchase', 'purchase_reference'], ['Supplier', 'supplier_name'], ['Amount', 'amount', requestMoney], ['Method', 'method'], ['Status', 'status'], ['Approved by', 'approved_by_name'], ['Released by', 'released_by_name']])
     : reportTable(report.entries, [['Time', 'created_at', value => new Date(value).toLocaleTimeString()], ['Activity', 'action', value => String(value || '').replaceAll('_', ' ')], ['Items', 'items', items => (items || []).map(item => `${item.name || 'Item'} ${kg(item.kilos)}`).join(', ') || '—'], ['Source', 'source_reference'], ['Service', 'service'], ['Quantity', 'kilos', kg], ['Details', 'condition'], ['Status', 'reversed', value => value ? 'Reversed' : 'Recorded']]);
-  const deliveries = accountant && report.deliveries?.length ? `<h3>Deliveries received</h3><div class="table-card eod-table">${reportTable(report.deliveries, [['Time', 'created_at', value => new Date(value).toLocaleTimeString()], ['Supplier', 'supplier_name'], ['Reference', 'source_reference'], ['Accepted quantity', 'kilos', kg], ['Condition', 'condition']])}</div>` : '';
+  const deliveries = report.role === 'KITCHEN' && report.deliveries?.length ? `<h3>Deliveries received</h3><div class="table-card eod-table">${reportTable(report.deliveries, [['Time', 'created_at', value => new Date(value).toLocaleTimeString()], ['Supplier', 'supplier_name'], ['Reference', 'source_reference'], ['Accepted quantity', 'kilos', kg], ['Condition', 'condition']])}</div>` : '';
   $('#eod-results').innerHTML = `<div class="card"><div class="section-heading"><div><h3>${escapeHTML(report.role)} EOD</h3><p class="muted">${escapeHTML(report.date)} · ${escapeHTML(report.service)} · ${escapeHTML(state.user.name)}</p></div></div>${totals}<div class="table-card eod-table">${rows}</div>${deliveries}</div>`;
   if (!accountant && report.submission) $('#eod-results').insertAdjacentHTML('beforeend', `<div class="card"><h3>Submitted spoilage logs</h3><div class="table-card">${spoilageTable(report.submission.spoilage || [])}</div></div>`);
   if (report.submission?.history) $('#eod-results').insertAdjacentHTML('beforeend', eodHistoryHTML(report.submission.history));

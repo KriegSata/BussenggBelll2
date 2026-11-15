@@ -320,8 +320,9 @@ This process must stay running for scheduled backups to occur.
 ## EOD spoilage links
 
 Waiter and Kitchen stations can generate EOD for a Manila calendar date and service,
-then select their recorded spoilage entries. Record new waste in **Log service →
-Leftover → Discard**, with the dish, kilograms and reason, before generating EOD.
+then select their previously recorded spoilage entries. Manual Leftover controls
+have been removed from Log service. The backend still supports existing discard
+logs and EOD links, but this branch does not generate new leftover logs automatically.
 Only your non-reversed discard logs for that date and service are selectable.
 All services includes every service on that date.
 
@@ -440,6 +441,12 @@ The Valuation tab estimates raw stock on hand and ingredient usage costs for buf
 Startup installs the PostgreSQL pricing schema automatically, preserves existing history and explicit zero prices, and establishes a dated baseline for existing positive prices. Valuation is available from the first startup with this feature. Earlier balances are not verified; missing historical prices appear as unknown and totals omit rows without complete prices. Existing zero prices without history remain unknown until explicitly priced. Today's value reflects stock recorded so far, not a verified physical closing count. Direct SQL stock changes outside the application's movement records can invalidate reconstruction.
 
 `npm run prices:check` remains available and continues to inspect usual prices. Existing pricing/EOD helpers and the authoritative development snapshot are preserved.
+
+## Kitchen delivery receiving
+
+Kitchen, Manager and Owner receive deliveries; Accountant retains payment and invoice tasks but cannot record new deliveries. Kitchen EOD previews and submissions include active original delivery receipts for the selected Manila date, excluding corrections and reversed deliveries. Accountant EOD no longer includes the delivery section. Existing queued Accountant delivery submissions need reconciliation before this permission change is deployed.
+
+Manual leftover controls are removed from the shared service form for all stations. Historical waste records and backend integrations remain supported. Automatic leftover generation is not implemented in this branch; removing the controls does not calculate waste or deduct stock. Existing cooking stock deductions remain unchanged.
 
 ## Kitchen and waiter handoffs
 
