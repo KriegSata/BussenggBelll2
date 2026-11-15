@@ -1404,8 +1404,6 @@ dialog p {
 #person-user-id { background:var(--wash); user-select:text }
 .payment-dashboard { padding:20px; margin-bottom:18px }
 .price-variance-panel { margin:18px 0 }
-.save-price-changes { min-height:40px; padding:9px 16px; white-space:nowrap }
-.save-price-changes:disabled { opacity:.65; cursor:wait }
 .price-variance-table-wrap { overflow-x:auto }
 .price-variance-table { width:100%; min-width:1000px; border-collapse:collapse }
 .price-variance-table th { padding:11px 12px; background:#e5effb; color:#1e3a5f; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; font-size:.82rem }
@@ -1810,10 +1808,34 @@ dialog p {
 #pending-invoices-page { white-space:nowrap; font-size:.82rem }
 #pending-invoices-back { margin-bottom:16px }
 /* The full invoice list opens as a standalone workspace. */
-body:has([data-panel="pendingInvoices"].active)>.topbar,
-body:has([data-panel="pendingInvoices"].active) .tabs,
-body:has([data-panel="pendingInvoices"].active) .workspace-heading { display:none }
-body:has([data-panel="pendingInvoices"].active) .app-shell { width:100%; max-width:none; margin:0; padding:24px; min-height:var(--app-viewport-height) }
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active)>.topbar,
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .tabs,
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .workspace-heading { display:none }
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .app-shell { width:100%; max-width:none; margin:0; padding:24px; min-height:var(--app-viewport-height) }
 [data-panel="pendingInvoices"] #pending-invoices-card { display:flex; flex-direction:column; margin:0; min-height:calc(var(--app-viewport-height) - 120px) }
 [data-panel="pendingInvoices"] .pending-invoices-footer { margin-top:auto; padding-top:14px }
-@media(max-width:600px) { body:has([data-panel="pendingInvoices"].active) .app-shell { padding:12px } }
+@media(max-width:600px) { body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .app-shell { padding:12px } }
+.edit-prices-footer { display:flex; justify-content:flex-end; margin-top:14px }
+#edit-prices-pagination:not([hidden]) { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+#edit-prices-back { margin-bottom:16px }
+[data-panel="editPrices"] #edit-prices-card { display:flex; flex-direction:column; margin:0; min-height:calc(var(--app-viewport-height) - 120px) }
+[data-panel="editPrices"] .edit-prices-footer { margin-top:auto; padding-top:14px }
+#edit-prices-page { font-size:.82rem; white-space:nowrap }
+#edit-price-rows>tr[hidden] { display:none }
+.edit-price-filters { display:grid; grid-template-columns:minmax(180px,2.5fr) minmax(130px,1fr); gap:10px; margin-bottom:16px }
+.edit-price-filters label { margin:0; gap:4px; font-size:.75rem; font-weight:400 }
+.edit-price-filters input,.edit-price-filters select { min-height:38px; padding:8px 10px; border-radius:8px; font-weight:400 }
+#price-variance-table { min-width:540px; font-size:.78rem }
+#price-variance-table th:nth-child(n+2),#price-variance-table td:nth-child(n+2) { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums }
+#price-variance-table th:nth-child(n+2) .table-column-sort { justify-content:flex-end }
+#price-variance-table td:first-child { min-width:180px }
+#price-variance-table .actual-price-input { width:150px; max-width:100%; font-weight:400 }
+#price-variance-table .approval-btn:not([hidden]) { display:block; margin:6px 0 0 auto; min-height:32px; padding:6px 10px; font-size:.75rem }
+.edit-price-item { display:block; margin-top:5px; color:var(--text-muted); font-size:.72rem; overflow-wrap:anywhere }
+@media(max-width:600px) { .edit-price-filters { grid-template-columns:1fr } }
+#edit-prices-card .price-variance-table-wrap { border:1px solid var(--border-strong); border-radius:12px; overflow:auto }
+#edit-prices-card .price-variance-table-wrap .table-surface { border:0; border-radius:0 }
+#edit-prices-empty[hidden] { display:none }
+#price-variance-table #edit-prices-empty td { padding:28px 16px; text-align:center; color:var(--text-muted); font-weight:400 }
+.edit-price-name { display:block; font-weight:600 }
+.edit-price-category { display:block; margin-top:2px; color:var(--text-muted); font-size:.72rem }

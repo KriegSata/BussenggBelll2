@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -452,21 +452,26 @@ function updateSummary(task) {
 async function setTask(task, focus = true) {
   if (state.busy) return;
   if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
-  if (task === 'pendingInvoices' && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
+  if (['pendingInvoices','editPrices'].includes(task) && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
   if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (task === 'kitchenStock' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   if (state.task === 'eod' || task === 'eod') resetEodPreview();
+  const previousTask = state.task;
   state.task = task;
   store.set(`task:${state.user.id}`, task);
   const inOversight = task === 'override' || oversightTasks.includes(task);
   $$('[data-task]').forEach((button) => {
-    const active = button.dataset.task === task || (button.dataset.task === 'payments' && task === 'pendingInvoices') || (button.dataset.task === 'override' && inOversight);
+    const active = button.dataset.task === task || (button.dataset.task === 'payments' && ['pendingInvoices','editPrices'].includes(task)) || (button.dataset.task === 'override' && inOversight);
     if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
   if (task === 'payments' || task === 'pendingInvoices') {
     $(task === 'pendingInvoices' ? '#pending-invoices-page-content' : '#pending-invoices-home').append($('#pending-invoices-card'));
+  }
+  if (task === 'payments' || task === 'editPrices') {
+    $(task === 'editPrices' ? '#edit-prices-page-content' : '#edit-prices-home').append($('#edit-prices-card'));
+    updateEditPricePage();
   }
   $('#task-title').textContent = titles[task];
   $('#people-message').hidden = task !== 'people';
@@ -476,7 +481,7 @@ async function setTask(task, focus = true) {
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => {
-    button.hidden = button.dataset.pageAction !== (task === 'pendingInvoices' ? 'payments' : task);
+    button.hidden = button.dataset.pageAction !== (['pendingInvoices','editPrices'].includes(task) ? 'payments' : task);
   });
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
@@ -489,7 +494,8 @@ async function setTask(task, focus = true) {
     if (task === 'overview') { await loadOverview(); await loadKitchenMovementWidgets(); }
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
-    if (task === 'payments' || task === 'pendingInvoices') await loadPayments();
+    if ((task === 'payments' && previousTask !== 'editPrices') || task === 'pendingInvoices') await loadPayments();
+    if (task === 'editPrices' && (paymentDataUser !== state.user.id || !['payments','editPrices'].includes(previousTask))) await loadPayments();
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') { await loadReports(); await loadKitchenMovementWidgets(); }
@@ -723,6 +729,7 @@ async function loadApprovals() {
 let approvedPaymentPurchases = [];
 let paymentPage = 1;
 let paymentLoad = 0;
+let paymentDataUser = null;
 let pendingInvoicePage = 1;
 let pendingInvoiceFilters = '';
 let selectedPaymentPurchases = new Set();
@@ -882,7 +889,39 @@ function renderPaymentDashboard() {
     $('[data-pay-detail]', row)?.click();
   }));
 }
+let editPricePage = 1;
+function updateEditPricePage() {
+  const rows = [...$('#edit-price-rows').querySelectorAll('tr')];
+  const query = $('#edit-price-search').value.trim().toLowerCase();
+  const supplier = $('#edit-price-supplier').value;
+  const matching = rows.filter(row => (!query || (row.dataset?.search || '').includes(query)) && (!supplier || row.dataset?.supplierId === supplier));
+  const full = state.task === 'editPrices';
+  const pages = Math.max(1,Math.ceil(matching.length/8));
+  editPricePage = Math.max(1,Math.min(pages,editPricePage));
+  const start = full ? (editPricePage-1)*8 : 0;
+  rows.forEach(row => { row.hidden = true; });
+  matching.slice(start,start+(full ? 8 : 5)).forEach(row => { row.hidden = false; });
+  $('#edit-prices-empty').hidden = matching.length > 0;
+  $('#edit-prices-see-all').hidden = full;
+  $('#edit-prices-pagination').hidden = !full;
+  $('#edit-prices-page').textContent = 'Page '+editPricePage+' of '+pages;
+  $('#edit-prices-previous').disabled = editPricePage<=1;
+  $('#edit-prices-next').disabled = editPricePage>=pages;
+}
+$('#edit-prices-see-all').addEventListener('click', () => { editPricePage=1; setTask('editPrices'); });
+$('#edit-prices-back').addEventListener('click', () => setTask('payments'));
+$('#edit-prices-previous').addEventListener('click', () => { if (state.busy) return; editPricePage--; updateEditPricePage(); });
+$('#edit-prices-next').addEventListener('click', () => { if (state.busy) return; editPricePage++; updateEditPricePage(); });
+$('#price-variance-table').addEventListener('click', event => {
+  if (event.target.closest('thead')) queueMicrotask(updateEditPricePage);
+});
+$('#edit-price-search').addEventListener('input', () => { editPricePage=1; updateEditPricePage(); });
+$('#edit-price-supplier').addEventListener('change', () => { editPricePage=1; updateEditPricePage(); });
 function renderEditPriceTable(invoices) {
+  const supplierSelect = $('#edit-price-supplier'), selected = supplierSelect.value;
+  const suppliers = [...new Map(invoices.map(invoice => [String(invoice.supplier_id ?? ''),invoice.supplier_name || 'Unspecified'])).entries()];
+  supplierSelect.innerHTML = '<option value="">All suppliers</option>'+suppliers.filter(([id])=>id).map(([id,name])=>'<option value="'+escapeHTML(id)+'">'+escapeHTML(name)+'</option>').join('');
+  supplierSelect.value = suppliers.some(([id])=>id===selected) ? selected : '';
   return invoices
     .filter(invoice => Number(invoice.effective_total_estimate ?? invoice.total_estimate ?? 0) - Number(invoice.released_total || 0) > 0.005)
     .flatMap(invoice => {
@@ -891,85 +930,25 @@ function renderEditPriceTable(invoices) {
         : [{ name: invoice.invoice_description || 'Invoice total', quantity: 1, unit: 'invoice', unitPrice: Number(invoice.total_estimate || 0) }];
       return items.map(item => {
         const oldPrice = Number(item.unitPrice || 0);
-        const initialPrice = Number(item.draftPrice ?? oldPrice);
+        const initialPrice = Number(item.draftPrice ?? item.actualPaidPrice ?? oldPrice);
         const quantity = Number(item.quantity || 0);
-        const subtotal = initialPrice * quantity;
         const supplier = `${invoice.supplier_name || 'Unspecified'}${invoice.supplier_category ? ` · ${invoice.supplier_category}` : ''}`;
-        const date = invoice.created_at ? String(invoice.created_at).slice(0, 10) : '';
         const name = item.name || invoice.reference || 'invoice';
-        const initialVariance = initialPrice - oldPrice;
-        return `<tr data-invoice-id="${Number(invoice.id)}" data-item-id="${Number(item.id || 0)}"><td>${escapeHTML(date)}</td><td>${escapeHTML(invoice.reference || '')}</td><td>${escapeHTML(supplier)}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(oldPrice)}</td><td><input type="number" class="actual-price-input" min="0" step="0.01" data-saved-price="${initialPrice.toFixed(2)}" aria-label="Actual invoice price for ${escapeHTML(name)}" value="${initialPrice.toFixed(2)}"></td><td>${initialVariance > 0 ? '+' : ''}${requestMoney(initialVariance)} / unit</td><td>${requestMoney(subtotal)}</td><td><div class="price-variance-actions"><button type="button" class="proceed-btn">Proceed to Pay</button><button type="button" class="approval-btn" hidden>Request Approval</button></div></td></tr>`;
+        const category = item.category || state.bootstrap?.items?.find(stock => stock.name === item.name)?.category || 'Uncategorized';
+        const needsApproval = initialPrice < oldPrice*0.95 || initialPrice > oldPrice*1.05;
+        return `<tr data-invoice-id="${Number(invoice.id)}" data-item-id="${Number(item.id || 0)}" data-original-price="${oldPrice}" data-quantity="${quantity}" data-supplier-id="${escapeHTML(invoice.supplier_id ?? '')}" data-search="${escapeHTML((supplier+' '+name+' '+category+' '+invoice.reference).toLowerCase())}"><td><span class="edit-price-name">${escapeHTML(name)}</span><span class="edit-price-category">${escapeHTML(category)}</span><span class="edit-price-item">${escapeHTML(invoice.reference || '')}</span></td><td>${requestMoney(oldPrice)}</td><td><input type="number" class="actual-price-input" min="0" step="0.01" data-saved-price="${initialPrice.toFixed(2)}" aria-label="Current invoice price for ${escapeHTML(name)}" value="${initialPrice.toFixed(2)}"><button type="button" class="approval-btn" ${needsApproval ? '' : 'hidden'}>Request Approval</button></td></tr>`;
+
       });
     }).join('');
 }
-$('#save-price-changes').addEventListener('click', async event => {
-  const saveButton = event.currentTarget;
-  const changedPrices = [];
-  const changedInputs = [];
-
-  $('#edit-price-rows').querySelectorAll('tr').forEach(row => {
-    const input = row.querySelector('.actual-price-input');
-    if (!input) return;
-
-    const invoiceId = Number(row.dataset.invoiceId);
-    const purchaseItemId = Number(row.dataset.itemId);
-    const draftPrice = input.value.trim() === '' ? NaN : Number(input.value);
-    const originalPrice = Number(String(row.cells[4]?.textContent || '').replace(/[^\d.-]/g, ''));
-    const savedPrice = Number(input.dataset.savedPrice ?? originalPrice);
-    if (!Number.isFinite(draftPrice) || !Number.isFinite(originalPrice) || draftPrice === savedPrice) return;
-
-    changedPrices.push({
-      invoice_id: invoiceId,
-      purchase_item_id: purchaseItemId,
-      original_price: originalPrice,
-      draft_price: draftPrice
-    });
-    changedInputs.push(input);
-  });
-
-  if (changedPrices.length === 0) return window.alert('No changes detected.');
-  if (changedPrices.some(change => !Number.isSafeInteger(change.invoice_id) || change.invoice_id <= 0 || !Number.isSafeInteger(change.purchase_item_id) || change.purchase_item_id <= 0 || change.draft_price < 0 || change.draft_price < change.original_price * 0.95 || change.draft_price > change.original_price * 1.05)) {
-    return feedback('Save only valid prices within 5% of the PO price. Out-of-range prices need Owner approval.', true);
-  }
-  saveButton.disabled = true;
-  try {
-    console.log('Payload to send:', changedPrices);
-    await api('/api/purchases/draft-prices', {
-      method: 'PUT',
-      body: JSON.stringify({ priceChanges: changedPrices })
-    });
-    for (const input of changedInputs) {
-      const row = input.closest('tr');
-      const purchase = approvedPaymentPurchases.find(item => item.id === Number(row.dataset.invoiceId));
-      const item = purchase?.items?.find(line => line.id === Number(row.dataset.itemId));
-      const price = Number(input.value);
-      if (item) {
-        item.draftPrice = price;
-        item.actualPaidPrice = price;
-        item.actualPaidReason = 'Correction';
-      }
-      if (purchase) purchase.effective_total_estimate = paymentReviewLines(purchase).reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.draftPrice ?? line.unitPrice ?? 0), 0);
-      row.dataset.savedPrice = String(price);
-      input.dataset.savedPrice = String(price);
-    }
-    renderPaymentDashboard();
-    $('#edit-price-rows').innerHTML = renderEditPriceTable(approvedPaymentPurchases);
-    feedback('Price changes saved successfully.');
-  } catch (error) {
-    feedback(`Price changes were not saved. ${error.message}`, true);
-  } finally {
-    saveButton.disabled = false;
-  }
-});
-
 $('#price-variance-table').addEventListener('click', async event => {
   const button = event.target.closest('.approval-btn');
   if (!button || button.disabled) return;
   const row = button.closest('tr');
   const input = $('.actual-price-input', row);
-  const originalPrice = Number(String(row.cells[4].textContent).replace(/[^\d.-]/g, ''));
+  const originalPrice = Number(row.dataset.originalPrice);
   const requestedPrice = Number(input.value);
-  const quantity = Number(String(row.cells[3].textContent).replace(/[^\d.-]/g, ''));
+  const quantity = Number(row.dataset.quantity);
   const invoiceId = Number(row.dataset.invoiceId);
   if (!Number.isFinite(requestedPrice) || requestedPrice < 0) return feedback('Enter a valid requested price.', true);
   const reason = window.prompt('Reason for this price change?');
@@ -995,12 +974,14 @@ async function loadPayments(page = paymentPage) {
   const query = new URLSearchParams({ page: String(page) });
   const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=PENDING_PAYMENT')]);
   if (state.user.id !== userId || load !== paymentLoad) return;
+  paymentDataUser = userId;
   paymentPage = currentPage;
   $('#payments-page').textContent = `Page ${currentPage} of ${totalPages}`;
   $('#payments-previous').disabled = currentPage <= 1;
   $('#payments-next').disabled = currentPage >= totalPages;
   approvedPaymentPurchases = purchases.filter(purchase => ['APPROVED', 'PENDING_PAYMENT', 'PARTIAL'].includes(purchase.status));
   $('#edit-price-rows').innerHTML = renderEditPriceTable(approvedPaymentPurchases);
+  updateEditPricePage();
   renderPaymentDashboard();
   $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Supplier</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
     const action = payment.status === 'PENDING_APPROVAL' && ['MANAGER', 'OWNER'].includes(state.user.role)
@@ -1041,33 +1022,15 @@ $('#refresh-payments').addEventListener('click', async event => {
 $('.price-variance-table').addEventListener('input', event => {
   const input = event.target.closest('.actual-price-input');
   if (!input) return;
-
-  const cells = input.closest('tr').cells;
-  const actualPrice = input.value.trim() === '' ? NaN : Number(input.value);
-  const quantity = Number(String(cells[3].textContent).replace(/[^\d.-]/g, ''));
-  const oldPrice = Number(String(cells[4].textContent).replace(/[^\d.-]/g, ''));
   const row = input.closest('tr');
-  const proceedButton = row.querySelector('.proceed-btn');
-  const approvalButton = row.querySelector('.approval-btn');
-  if (![actualPrice, quantity, oldPrice].every(Number.isFinite)) {
-    cells[6].textContent = '';
-    cells[7].textContent = '';
-    row.classList.remove('bg-green-100', 'bg-red-100', 'price-within-range', 'price-outside-range');
-    if (proceedButton) proceedButton.hidden = true;
-    if (approvalButton) approvalButton.hidden = true;
-    return;
-  }
-
-  const variance = actualPrice - oldPrice;
-  cells[6].textContent = `${variance > 0 ? '+' : ''}${requestMoney(variance)} / unit`;
-  cells[7].textContent = requestMoney(actualPrice * quantity);
-  const withinApprovalRange = actualPrice >= oldPrice * 0.95 && actualPrice <= oldPrice * 1.05;
-  row.classList.toggle('bg-green-100', withinApprovalRange);
-  row.classList.toggle('bg-red-100', !withinApprovalRange);
-  row.classList.toggle('price-within-range', withinApprovalRange);
-  row.classList.toggle('price-outside-range', !withinApprovalRange);
-  if (proceedButton) proceedButton.hidden = !withinApprovalRange;
-  if (approvalButton) approvalButton.hidden = withinApprovalRange;
+  const actualPrice = input.value.trim() === '' ? NaN : Number(input.value);
+  const oldPrice = Number(row.dataset.originalPrice);
+  const valid = Number.isFinite(actualPrice) && actualPrice >= 0;
+  const withinRange = valid && actualPrice >= oldPrice*0.95 && actualPrice <= oldPrice*1.05;
+  input.setAttribute('aria-invalid', String(!valid));
+  row.classList.toggle('price-within-range', withinRange);
+  row.classList.toggle('price-outside-range', valid && !withinRange);
+  row.querySelector('.approval-btn').hidden = !valid || withinRange;
 });
 $('#payment-search').addEventListener('input', renderPaymentDashboard);
 $('#payment-supplier-filter').addEventListener('change', renderPaymentDashboard);
@@ -1076,7 +1039,7 @@ paymentSortColumns.forEach(([id,field]) => $('#payment-sort-'+id).addEventListen
   paymentSortAscending[field] = !paymentSortAscending[field];
   paymentSortField = field; renderPaymentDashboard();
 }));
-$('#payment-history-button').addEventListener('click', async () => { if (state.task === 'pendingInvoices') await setTask('payments'); $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+$('#payment-history-button').addEventListener('click', async () => { if (['pendingInvoices','editPrices'].includes(state.task)) await setTask('payments'); $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
 $('#pending-invoices-see-all').addEventListener('click', () => { pendingInvoicePage=1; setTask('pendingInvoices'); });
 $('#pending-invoices-back').addEventListener('click', () => setTask('payments'));
 $('#pending-invoices-previous').addEventListener('click', () => { if (state.busy) return; pendingInvoicePage--; renderPaymentDashboard(); });
@@ -2072,7 +2035,7 @@ function useStation(user, initial = false) {
   const lastUndo = store.get(`last-undo:${user.id}`);
   if (lastUndo) feedback('Your last saved entry can be undone or reviewed in Recent activity.', false, lastUndo);
   const last = store.get(`task:${user.id}`);
-  const startingTask = (allowed.includes(last) || (last === 'pendingInvoices' && allowed.includes('payments'))) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
+  const startingTask = (allowed.includes(last) || (['pendingInvoices','editPrices'].includes(last) && allowed.includes('payments'))) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
   $('#eod-date').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   $('#eod-service').value = store.get('eod-service', 'ALL');
   resetEodPreview();

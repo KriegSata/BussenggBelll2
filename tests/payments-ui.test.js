@@ -266,3 +266,64 @@ test('See all paginates eight invoices and preserves selections across pages', a
   assert.deepEqual(rows(),[100]); assert.equal(ui.node('#pending-invoices-page').textContent,'Page 1 of 1');
   assert.equal(ui.node('#pending-invoices-previous').disabled,true);
 });
+
+test('Edit Price paginates eight rows without replacing unsaved price entries', () => {
+  const ui=harness();
+  const rows=Array.from({length:19},(_,i)=>({hidden:false,input:{value:String(100+i)}}));
+  ui.node('#edit-price-rows').tbodyCheckboxes=rows;
+  ui.context.updateEditPricePage(); assert.equal(rows.filter(r=>!r.hidden).length,5);
+  ui.context.state.task='editPrices'; ui.context.updateEditPricePage();
+  assert.equal(rows.filter(r=>!r.hidden).length,8);
+  rows[0].input.value='104.50';
+  ui.node('#edit-prices-next').click();
+  assert.equal(ui.node('#edit-prices-page').textContent,'Page 2 of 3');
+  assert.equal(rows[0].hidden,true); assert.equal(rows[8].hidden,false);
+  ui.node('#edit-prices-next').click(); assert.equal(rows.filter(r=>!r.hidden).length,3);
+  assert.equal(ui.node('#edit-prices-next').disabled,true);
+  ui.node('#edit-prices-previous').click(); ui.node('#edit-prices-previous').click();
+  assert.equal(rows[0].hidden,false); assert.equal(rows[0].input.value,'104.50');
+  for(const id of ['edit-prices-see-all','edit-prices-pagination','edit-prices-back']) assert.ok(indexSource.includes('id="'+id+'"'));
+});
+
+test('Edit Price filters supplier and item text before pagination and retains input nodes', () => {
+  const ui=harness();
+  const rows=Array.from({length:18},(_,i)=>({dataset:{supplierId:i%2?'7':'8',search:'supplier tuna inv-'+i},hidden:false}));
+  ui.node('#edit-price-rows').tbodyCheckboxes=rows;
+  ui.context.state.task='editPrices';
+  ui.node('#edit-price-supplier').value='7'; ui.node('#edit-price-supplier').change();
+  assert.equal(rows.filter(r=>!r.hidden).length,8);
+  assert.ok(rows.filter(r=>!r.hidden).every(r=>r.dataset.supplierId==='7'));
+  assert.equal(ui.node('#edit-prices-page').textContent,'Page 1 of 2');
+  ui.node('#edit-price-search').value='inv-17'; ui.node('#edit-price-search').input();
+  assert.equal(rows.filter(r=>!r.hidden).length,1); assert.equal(rows[17].hidden,false);
+  assert.equal(ui.node('#edit-prices-page').textContent,'Page 1 of 1');
+});
+
+test('compact Edit Price keeps three columns without the removed save button', async () => {
+  const ui=harness(); await ui.context.loadPayments();
+  const html=ui.context.renderEditPriceTable(vm.runInContext('approvedPaymentPurchases',ui.context));
+  assert.equal((html.match(/<td>/g)||[]).length,6);
+  assert.ok(html.includes('data-original-price="100"') && html.includes('Tuna') && html.includes('PR-101'));
+  assert.ok(!indexSource.includes('save-price-changes') && !source.includes("$('#save-price-changes')"));
+});
+
+test('Edit Price shows No item inside the table for empty results and hides it when rows match', () => {
+  const ui=harness(); ui.context.updateEditPricePage();
+  assert.equal(ui.node('#edit-prices-empty').hidden,false);
+  assert.match(indexSource, /<tbody id="edit-prices-empty" hidden><tr><td colspan="3" role="status">No item<\/td><\/tr><\/tbody>/);
+  ui.node('#edit-price-rows').tbodyCheckboxes=[{hidden:false,dataset:{search:'tuna',supplierId:'7'}}];
+  ui.context.updateEditPricePage(); assert.equal(ui.node('#edit-prices-empty').hidden,true);
+  ui.node('#edit-price-search').value='no match'; ui.context.updateEditPricePage();
+  assert.equal(ui.node('#edit-prices-empty').hidden,false);
+});
+
+test('Edit Price identifies each item by its inventory category and keeps the supplier filter', async () => {
+  const ui=harness(); await ui.context.loadPayments();
+  ui.context.state.bootstrap={items:[{name:'Tuna',category:'raw food'}]};
+  const html=ui.context.renderEditPriceTable(vm.runInContext('approvedPaymentPurchases',ui.context));
+  assert.match(html, /class="edit-price-name">Tuna<\/span><span class="edit-price-category">raw food<\/span>/);
+  assert.ok(!html.includes('class="payment-supplier-name"'));
+  assert.match(html, /data-supplier-id="7"/);
+  assert.match(indexSource, /<th>Item &amp; category<\/th><th>Old purchase price/);
+  assert.ok(ui.node('#edit-price-supplier').innerHTML.includes('&lt;Market&gt;'));
+});

@@ -73,17 +73,21 @@
                 <table><thead><tr><th class="payment-select-heading"><label><input type="checkbox" id="payment-select-visible" aria-label="Select all visible payments"></label></th><th><button type="button" class="table-column-sort" id="payment-sort-invoice" data-payment-sort>Invoice # ↕</button></th><th><button type="button" class="table-column-sort" id="payment-sort-supplier" data-payment-sort>Supplier &amp; category ↕</button></th><th><button type="button" class="table-column-sort" data-payment-sort id="payment-sort-due" aria-label="Sort by due date, ascending">Due date ↑</button></th><th><button type="button" class="table-column-sort" data-payment-sort id="payment-sort-amount" aria-label="Sort by amount, descending">Amount ↕</button></th><th><button type="button" class="table-column-sort" id="payment-sort-status" data-payment-sort>Status ↕</button></th></tr></thead><tbody id="payment-ledger-rows"></tbody></table>
           </div><div class="pending-invoices-footer"><p id="payment-table-summary" class="muted"></p><button type="button" id="pending-invoices-see-all" class="secondary">See all</button><nav id="pending-invoices-pagination" aria-label="Invoice pages" hidden><button type="button" id="pending-invoices-previous" class="secondary">Previous</button><span id="pending-invoices-page" role="status" aria-live="polite"></span><button type="button" id="pending-invoices-next" class="secondary">Next</button></nav></div>
         </div>
-        <section class="card price-variance-panel" aria-labelledby="price-variance-title">
-          <div class="section-heading"><div><h3 id="price-variance-title">Edit Price</h3></div><button id="save-price-changes" type="button" class="primary save-price-changes">Save Price Changes</button></div>
+        <div id="edit-prices-home"></div><section id="edit-prices-card" class="card price-variance-panel" aria-labelledby="price-variance-title">
+          <div class="section-heading"><div><h3 id="price-variance-title">Edit Price</h3></div></div>
+          <div class="edit-price-filters"><label>Search<input id="edit-price-search" type="search" placeholder="Supplier, invoice or item"></label><label>Supplier<select id="edit-price-supplier"><option value="">All suppliers</option></select></label></div>
           <div class="price-variance-table-wrap">
             <table id="price-variance-table" class="price-variance-table">
-              <thead><tr><th>Date</th><th>Invoice #</th><th>Supplier &amp; Category</th><th>Quantity</th><th>OLD PO Price</th><th>Actual Invoice Price</th><th>Variance</th><th>Subtotal</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Item &amp; category</th><th>Old purchase price</th><th>Current invoice price</th></tr></thead>
               <tbody id="edit-price-rows"></tbody>
+              <tbody id="edit-prices-empty" hidden><tr><td colspan="3" role="status">No item</td></tr></tbody>
             </table>
           </div>
+          <div class="edit-prices-footer"><button type="button" id="edit-prices-see-all" class="secondary">See all</button><nav id="edit-prices-pagination" aria-label="Price pages" hidden><button type="button" id="edit-prices-previous" class="secondary">Previous</button><span id="edit-prices-page" role="status" aria-live="polite"></span><button type="button" id="edit-prices-next" class="secondary">Next</button></nav></div>
         </section>
         <div id="payment-history-section" class="card table-card"><h3>Payment history</h3><div id="payments"></div><div class="form-actions"><button type="button" id="payments-previous" class="secondary" disabled>Previous</button><span id="payments-page" role="status"></span><button type="button" id="payments-next" class="secondary" disabled>Next</button></div></div>
       </section>
+      <section class="view" data-panel="editPrices"><button type="button" id="edit-prices-back" class="secondary">Back to payments</button><div id="edit-prices-page-content"></div></section>
       <section class="view" data-panel="pendingInvoices"><button type="button" id="pending-invoices-back" class="secondary">Back to payments</button><div id="pending-invoices-page-content"></div></section>
       <section class="view" data-panel="eod">
         <div class="card eod-controls">
