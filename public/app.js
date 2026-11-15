@@ -509,7 +509,7 @@ async function setTask(task, focus = true) {
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
     if (task === 'takeout') await takeout.load();
-    if (task === 'kitchenStock') { await refreshStock(); await kitchenSupplies.load(); }
+    if (task === 'kitchenStock') await kitchenSupplies.load();
   } catch (error) { feedback(`Could not refresh ${titles[task].toLowerCase()}. ${error.message}`, true); }
 }
 function confirmAction(message, label = 'Confirm') {
@@ -2376,6 +2376,6 @@ window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
 const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
-const kitchenSupplies = createKitchenSuppliesUI({ api, state, $, $$, escapeHTML, refreshStock, id });
+const kitchenSupplies = createKitchenSuppliesUI({ api, state, $, $$, escapeHTML, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();

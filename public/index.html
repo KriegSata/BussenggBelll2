@@ -194,15 +194,8 @@
       </section>
       <section class="view" data-panel="kitchenStock">
         <article class="card">
-          <div class="section-heading"><div><h3>Food and ingredient stock</h3><p class="muted">Use Log cooking to record ingredient use. This view does not move or consume food stock.</p></div><button type="button" class="secondary" id="refresh-kitchen-stock">Refresh stock</button></div>
-          <p id="kitchen-food-stock-status" class="muted" role="status" aria-live="polite"></p>
-          <div id="kitchen-food-stock-table" class="table-card"></div>
-        </article>
-        <article class="card">
-          <div class="section-heading"><div><h3>Supplies and non-food</h3><p class="muted">Owner/Manager records restocks. Kitchen records issue, return, use, or waste. Only usable items should be returned.</p></div></div>
+          <div class="section-heading"><div><h3>Supplies and non-food</h3><p class="muted">Review kitchen pull-outs and returns. Only usable items should be returned.</p></div><button type="button" class="primary" id="open-kitchen-supply-cart">Log Supplies Pull-Out</button></div>
           <p id="kitchen-supplies-status" class="muted" role="status" aria-live="polite"></p>
-          <div id="kitchen-supplies-table" class="table-card"></div>
-          <div class="section-heading"><h3>Supplies activity</h3><button type="button" class="primary" id="open-kitchen-supply-cart">Log Supplies Pull-Out</button></div>
           <div id="kitchen-supply-history" class="table-card"></div>
         </article>
         <dialog id="kitchen-supply-cart-dialog" aria-labelledby="kitchen-supply-cart-title">
