@@ -45,12 +45,12 @@ test('admin approval creates a PO and Hermes placeholder, without reserving stoc
   assert.equal((await call(`/api/requests/${request.id}/approve`,{quantity:approvedQuantity},'owner-1','AUTO-APPROVE')).body.purchaseId,purchaseId);
 });
 test('linked partial deliveries reduce on-order quantities and over-receipt rolls back',async()=>{
-  const delivery=await call('/api/deliveries',{purchaseRequestId:purchaseId,supplierName:'Buyer company',items:[{stockItemId:ingredient,kilos:10,acceptedKilos:10,rejectedKilos:0}]},'accountant-1');
+  const delivery=await call('/api/deliveries',{purchaseRequestId:purchaseId,supplierName:'Buyer company',items:[{stockItemId:ingredient,kilos:10,acceptedKilos:10,rejectedKilos:0}]},'kitchen-1');
   assert.equal(delivery.status,201);
   const forecast=await call('/api/reports/forecast?days=30');
   assert.equal(forecast.body.forecast.find(row=>row.stock_item_id===ingredient).on_order,approvedQuantity-10);
   const before=(await db.prepare('SELECT on_hand FROM stock_items WHERE id=?').get(ingredient)).on_hand;
-  assert.equal((await call('/api/deliveries',{purchaseRequestId:purchaseId,supplierName:'Buyer company',items:[{stockItemId:ingredient,kilos:approvedQuantity,acceptedKilos:approvedQuantity,rejectedKilos:0}]},'accountant-1')).status,400);
+  assert.equal((await call('/api/deliveries',{purchaseRequestId:purchaseId,supplierName:'Buyer company',items:[{stockItemId:ingredient,kilos:approvedQuantity,acceptedKilos:approvedQuantity,rejectedKilos:0}]},'kitchen-1')).status,400);
   assert.equal((await db.prepare('SELECT on_hand FROM stock_items WHERE id=?').get(ingredient)).on_hand,before);
 });
 test('cash advance is logged before an invoice; digital invoice and deadline can follow',async()=>{
@@ -101,7 +101,7 @@ test('on-order balance groups repeated purchase item rows before deducting recei
   const purchase=await call('/api/purchases',{items:[{stockItemId:raw,kilos:10,estimatedPrice:100},{stockItemId:raw,kilos:10,estimatedPrice:100}]},'accountant-1');
   assert.equal(purchase.status,201);
   assert.equal((await call(`/api/purchases/${purchase.body.purchase.id}/approve`,{})).status,200);
-  assert.equal((await call('/api/deliveries',{purchaseRequestId:purchase.body.purchase.id,supplierName:'Company',items:[{stockItemId:raw,kilos:10,acceptedKilos:10,rejectedKilos:0}]},'accountant-1')).status,201);
+  assert.equal((await call('/api/deliveries',{purchaseRequestId:purchase.body.purchase.id,supplierName:'Company',items:[{stockItemId:raw,kilos:10,acceptedKilos:10,rejectedKilos:0}]},'kitchen-1')).status,201);
   const forecast=(await call('/api/reports/forecast?days=30')).body.forecast.find(row=>row.stock_item_id===raw);
   assert.equal(forecast.on_order,10);
 });

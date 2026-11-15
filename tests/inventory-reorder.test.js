@@ -49,7 +49,7 @@ test('management renders grips and labeled eye icons instead of movement and vis
   const code = source.slice(source.indexOf('function inventoryQuantity('), source.indexOf('function updateSummary('));
   const nodes = new Map();
   const node = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', disabled: false });
+    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', value: '', disabled: false });
     return nodes.get(selector);
   };
   const context = vm.createContext({

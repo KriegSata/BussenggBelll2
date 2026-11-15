@@ -6,6 +6,35 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 const code = source.slice(source.indexOf('function inventoryQuantity('), source.indexOf('function updateSummary('));
 
+test('a removed row appears once after removal and disappears on the next refresh', async () => {
+  const table = { innerHTML: '' };
+  let items = [
+    { id: 1, name: 'Rice', itemType: 'RAW', removed: 0, visible: 1 },
+    { id: 2, name: 'Humba men', itemType: 'DISH', removed: 1 }
+  ];
+  const context = vm.createContext({
+    state: { user: { id: 'owner-1', role: 'OWNER' } }, oversightRoles: ['OWNER', 'MANAGER'],
+    api: async () => ({ items }), inventoryManagementAvailable: true, managedInventory: [],
+    store: { get: () => null }, key: () => 'pending', $: () => table,
+    escapeHTML: value => String(value ?? ''), inventoryQuantity: value => String(value ?? 0),
+    requestMoney: value => String(value ?? 0), inventorySortHeader: () => '',
+    applyInventorySort() {}, lockInventoryManager() {}
+  });
+  vm.runInContext(source.slice(source.indexOf('async function loadInventoryManager('), source.indexOf('async function saveInventoryChange(')), context);
+  await context.loadInventoryManager();
+  assert.ok(table.innerHTML.includes('Rice'));
+  assert.ok(!table.innerHTML.includes('Humba men'));
+  items = items.map(item => ({ ...item, removed: 1 }));
+  await context.loadInventoryManager(1);
+  assert.ok(table.innerHTML.includes('Rice'));
+  assert.ok(table.innerHTML.includes('Restore'));
+  assert.ok(!table.innerHTML.includes('Humba men'));
+  await context.loadInventoryManager();
+  assert.ok(!table.innerHTML.includes('Rice'));
+  assert.ok(!table.innerHTML.includes('Humba men'));
+  assert.equal(items.length, 2);
+});
+
 function render(items, buckets = []) {
   const table = { innerHTML: '', setAttribute() {} };
   const context = vm.createContext({ state: { bootstrap: { items } }, $: () => table,
@@ -61,7 +90,7 @@ test('hidden stock is included and removed items excluded while retaining order'
 function overviewHarness() {
   const nodes = new Map();
   const node = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', disabled: false, setAttribute() {} });
+    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', value: '', disabled: false, setAttribute() {} });
     return nodes.get(selector);
   };
   let managementError = Object.assign(new Error('API route not found.'), { status: 404 });
