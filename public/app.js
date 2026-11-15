@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -452,6 +452,7 @@ function updateSummary(task) {
 async function setTask(task, focus = true) {
   if (state.busy) return;
   if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
+  if (task === 'pendingInvoices' && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
   if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (task === 'kitchenStock' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
@@ -460,10 +461,13 @@ async function setTask(task, focus = true) {
   store.set(`task:${state.user.id}`, task);
   const inOversight = task === 'override' || oversightTasks.includes(task);
   $$('[data-task]').forEach((button) => {
-    const active = button.dataset.task === task || (button.dataset.task === 'override' && inOversight);
+    const active = button.dataset.task === task || (button.dataset.task === 'payments' && task === 'pendingInvoices') || (button.dataset.task === 'override' && inOversight);
     if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
+  if (task === 'payments' || task === 'pendingInvoices') {
+    $(task === 'pendingInvoices' ? '#pending-invoices-page-content' : '#pending-invoices-home').append($('#pending-invoices-card'));
+  }
   $('#task-title').textContent = titles[task];
   $('#people-message').hidden = task !== 'people';
   $('#refresh-stock').hidden = task !== 'overview';
@@ -472,7 +476,7 @@ async function setTask(task, focus = true) {
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => {
-    button.hidden = button.dataset.pageAction !== task;
+    button.hidden = button.dataset.pageAction !== (task === 'pendingInvoices' ? 'payments' : task);
   });
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
@@ -485,7 +489,7 @@ async function setTask(task, focus = true) {
     if (task === 'overview') { await loadOverview(); await loadKitchenMovementWidgets(); }
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
-    if (task === 'payments') await loadPayments();
+    if (task === 'payments' || task === 'pendingInvoices') await loadPayments();
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') { await loadReports(); await loadKitchenMovementWidgets(); }
@@ -719,6 +723,8 @@ async function loadApprovals() {
 let approvedPaymentPurchases = [];
 let paymentPage = 1;
 let paymentLoad = 0;
+let pendingInvoicePage = 1;
+let pendingInvoiceFilters = '';
 let selectedPaymentPurchases = new Set();
 let visiblePaymentPurchases = [];
 let paymentReviewEdits = new Map();
@@ -800,12 +806,25 @@ function renderPaymentDashboard() {
     const cmp = paymentSortField === 'amount' ? value(a)-value(b) : String(value(a)).localeCompare(String(value(b)), 'en-PH', { numeric:true, sensitivity:'base' });
     return (paymentSortAscending[paymentSortField] ? cmp : -cmp) || a.id-b.id;
   });
-  visiblePaymentPurchases = visible;
-  $('#payment-ledger-rows').innerHTML = visible.length ? visible.map(p => {
+  const allPage = state.task === 'pendingInvoices';
+  const filterKey = JSON.stringify([state.user.id,query,supplierFilter,statusFilter,paymentSortField,paymentSortAscending[paymentSortField]]);
+  if (filterKey !== pendingInvoiceFilters) pendingInvoicePage = 1;
+  pendingInvoiceFilters = filterKey;
+  const pages = Math.max(1,Math.ceil(visible.length/8));
+  pendingInvoicePage = Math.max(1,Math.min(pages,pendingInvoicePage));
+  const offset = allPage ? (pendingInvoicePage-1)*8 : 0;
+  const shown = visible.slice(offset,offset+(allPage ? 8 : 5));
+  visiblePaymentPurchases = shown;
+  $('#pending-invoices-see-all').hidden = allPage;
+  $('#pending-invoices-pagination').hidden = !allPage;
+  $('#pending-invoices-page').textContent = 'Page '+pendingInvoicePage+' of '+pages;
+  $('#pending-invoices-previous').disabled = pendingInvoicePage<=1;
+  $('#pending-invoices-next').disabled = pendingInvoicePage>=pages;
+  $('#payment-ledger-rows').innerHTML = shown.length ? shown.map(p => {
     const due = dateKey(p), status = due && due < today ? 'Overdue' : due && due <= soonEnd ? 'Due soon' : 'Pending';
     return `<tr data-payment-invoice="${p.id}"><td>${canPay ? `<input type="checkbox" aria-label="Select ${escapeHTML(p.reference)}" data-pay-select="${p.id}" ${selectedPaymentPurchases.has(p.id) ? 'checked' : ''}>` : ''}</td><td><button type="button" class="payment-invoice-link" data-pay-detail="${p.id}" aria-haspopup="dialog">${escapeHTML(p.reference)}</button></td><td><span class="payment-supplier-name">${escapeHTML(p.supplier_name || 'Unspecified')}</span>${p.supplier_category ? `<span class="payment-supplier-category">${escapeHTML(p.supplier_category)}</span>` : ''}</td><td>${p.due_date ? due : 'Not set'}</td><td>₱${amountDue(p).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td><span class="payment-ledger-status ${status === 'Overdue' ? 'is-overdue' : status === 'Due soon' ? 'is-due-soon' : 'is-pending'}">${status}</span></td></tr>`;
   }).join('') : `<tr><td colspan="6" class="muted">No pending invoices match these filters.</td></tr>`;
-  $('#payment-table-summary').textContent = `${visible.length} of ${pending.length} pending invoices · Total payable listed: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
+  $('#payment-table-summary').textContent = `${visible.length ? offset+1 : 0}–${offset+shown.length} of ${visible.length} matching invoices · Total payable: ₱${visible.reduce((sum,p)=>sum+amountDue(p),0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
   paymentSortColumns.forEach(([id,field,label]) => {
     const button = $('#payment-sort-'+id), active = paymentSortField === field;
     button.textContent = label+' '+(active ? paymentSortAscending[field] ? '↑' : '↓' : '↕');
@@ -854,7 +873,7 @@ function renderPaymentDashboard() {
     });
     $('#payment-detail-history').addEventListener('click', () => {
       $('#payment-detail-dialog').close();
-      $('#payment-history-section').scrollIntoView({ behavior:'smooth', block:'start' });
+      $('#payment-history-button').click();
     });
     $('#payment-detail-dialog').showModal();
   }));
@@ -1057,7 +1076,11 @@ paymentSortColumns.forEach(([id,field]) => $('#payment-sort-'+id).addEventListen
   paymentSortAscending[field] = !paymentSortAscending[field];
   paymentSortField = field; renderPaymentDashboard();
 }));
-$('#payment-history-button').addEventListener('click', () => { $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+$('#payment-history-button').addEventListener('click', async () => { if (state.task === 'pendingInvoices') await setTask('payments'); $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+$('#pending-invoices-see-all').addEventListener('click', () => { pendingInvoicePage=1; setTask('pendingInvoices'); });
+$('#pending-invoices-back').addEventListener('click', () => setTask('payments'));
+$('#pending-invoices-previous').addEventListener('click', () => { if (state.busy) return; pendingInvoicePage--; renderPaymentDashboard(); });
+$('#pending-invoices-next').addEventListener('click', () => { if (state.busy) return; pendingInvoicePage++; renderPaymentDashboard(); });
 $('#payment-review-selected').addEventListener('click', openPaymentReview);
 $('#payment-table').addEventListener('change', event => {
   if (event.target.matches('#payment-select-visible')) {
@@ -2049,7 +2072,7 @@ function useStation(user, initial = false) {
   const lastUndo = store.get(`last-undo:${user.id}`);
   if (lastUndo) feedback('Your last saved entry can be undone or reviewed in Recent activity.', false, lastUndo);
   const last = store.get(`task:${user.id}`);
-  const startingTask = allowed.includes(last) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
+  const startingTask = (allowed.includes(last) || (last === 'pendingInvoices' && allowed.includes('payments'))) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
   $('#eod-date').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   $('#eod-service').value = store.get('eod-service', 'ALL');
   resetEodPreview();

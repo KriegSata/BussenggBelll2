@@ -247,3 +247,22 @@ test('pending invoices default to earliest due date and heading order survives s
   ui.node('#payment-sort-supplier').click(); assert.equal(vm.runInContext('paymentSortField',ui.context),'supplier');
   ui.node('#payment-sort-status').click(); assert.equal(vm.runInContext('paymentSortField',ui.context),'status');
 });
+
+test('See all paginates eight invoices and preserves selections across pages', async () => {
+  const ui=harness(); await ui.context.loadPayments();
+  vm.runInContext(`approvedPaymentPurchases = Array.from({length:19},(_,i)=>({...approvedPaymentPurchases[0],id:100+i,reference:'INV-'+(100+i),due_date:'2030-01-'+String(i+1).padStart(2,'0')}))`,ui.context);
+  const rows=()=>[...ui.node('#payment-ledger-rows').innerHTML.matchAll(/data-payment-invoice="(\d+)"/g)].map(m=>Number(m[1]));
+  ui.context.renderPaymentDashboard(); assert.equal(rows().length,5);
+  assert.equal(ui.node('#pending-invoices-see-all').hidden,false);
+  ui.context.state.task='pendingInvoices'; ui.context.renderPaymentDashboard();
+  assert.deepEqual(rows(),[100,101,102,103,104,105,106,107]);
+  assert.equal(ui.node('#pending-invoices-page').textContent,'Page 1 of 3');
+  ui.context.selectedPaymentPurchases.add(100);
+  ui.node('#pending-invoices-next').click(); assert.deepEqual(rows(),[108,109,110,111,112,113,114,115]);
+  assert.equal(ui.context.selectedPaymentPurchases.has(100),true);
+  ui.node('#pending-invoices-next').click(); assert.deepEqual(rows(),[116,117,118]);
+  assert.equal(ui.node('#pending-invoices-next').disabled,true);
+  ui.node('#payment-search').value='INV-100'; ui.context.renderPaymentDashboard();
+  assert.deepEqual(rows(),[100]); assert.equal(ui.node('#pending-invoices-page').textContent,'Page 1 of 1');
+  assert.equal(ui.node('#pending-invoices-previous').disabled,true);
+});

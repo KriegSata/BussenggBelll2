@@ -64,16 +64,15 @@
         <div id="approvals-list" class="stack"></div>
       </section>
       <section class="view" data-panel="payments">
-        <div class="card payment-table-card">
+        <div id="pending-invoices-home"></div>
+        <div id="pending-invoices-card" class="card payment-table-card">
           <div class="section-heading payment-ledger-heading"><div><h3>All Pending Invoices</h3></div></div>
           <div class="payment-table-toolbar"><label class="payment-search">Search<input id="payment-search" type="search" placeholder="Invoice or supplier"></label><label>Supplier<select id="payment-supplier-filter"><option value="">All suppliers</option></select></label><label>Status<select id="payment-status-filter"><option value="ALL">All pending</option><option value="OVERDUE">Overdue</option><option value="DUE_SOON">Due soon</option><option value="PENDING">Pending</option></select></label></div>
           <div id="payment-table" class="table-card">
             <div id="payment-selection-bar" class="payment-selection-bar" aria-hidden="false"><strong id="payment-selection-summary" role="status" aria-live="polite"></strong><div class="payment-selection-actions"><button type="button" id="payment-review-selected" class="primary" disabled>Pay now</button><button type="button" id="payment-clear-selection" class="secondary" disabled>Clear</button></div></div>
                 <table><thead><tr><th class="payment-select-heading"><label><input type="checkbox" id="payment-select-visible" aria-label="Select all visible payments"></label></th><th><button type="button" class="table-column-sort" id="payment-sort-invoice" data-payment-sort>Invoice # ↕</button></th><th><button type="button" class="table-column-sort" id="payment-sort-supplier" data-payment-sort>Supplier &amp; category ↕</button></th><th><button type="button" class="table-column-sort" data-payment-sort id="payment-sort-due" aria-label="Sort by due date, ascending">Due date ↑</button></th><th><button type="button" class="table-column-sort" data-payment-sort id="payment-sort-amount" aria-label="Sort by amount, descending">Amount ↕</button></th><th><button type="button" class="table-column-sort" id="payment-sort-status" data-payment-sort>Status ↕</button></th></tr></thead><tbody id="payment-ledger-rows"></tbody></table>
-          </div><p id="payment-table-summary" class="muted"></p>
+          </div><div class="pending-invoices-footer"><p id="payment-table-summary" class="muted"></p><button type="button" id="pending-invoices-see-all" class="secondary">See all</button><nav id="pending-invoices-pagination" aria-label="Invoice pages" hidden><button type="button" id="pending-invoices-previous" class="secondary">Previous</button><span id="pending-invoices-page" role="status" aria-live="polite"></span><button type="button" id="pending-invoices-next" class="secondary">Next</button></nav></div>
         </div>
-        <dialog id="payment-detail-dialog" class="payment-dialog" aria-labelledby="payment-detail-title"><div id="payment-detail-content"></div><div class="form-actions"><button type="button" class="secondary" data-close-payment-dialog>Close</button></div></dialog>
-        <dialog id="payment-review-dialog" class="payment-dialog"><div id="payment-review-content"></div><div class="form-actions payment-confirm-actions"><button type="button" class="secondary" data-close-payment-dialog>Cancel</button></div></dialog>
         <section class="card price-variance-panel" aria-labelledby="price-variance-title">
           <div class="section-heading"><div><h3 id="price-variance-title">Edit Price</h3></div><button id="save-price-changes" type="button" class="primary save-price-changes">Save Price Changes</button></div>
           <div class="price-variance-table-wrap">
@@ -85,6 +84,7 @@
         </section>
         <div id="payment-history-section" class="card table-card"><h3>Payment history</h3><div id="payments"></div><div class="form-actions"><button type="button" id="payments-previous" class="secondary" disabled>Previous</button><span id="payments-page" role="status"></span><button type="button" id="payments-next" class="secondary" disabled>Next</button></div></div>
       </section>
+      <section class="view" data-panel="pendingInvoices"><button type="button" id="pending-invoices-back" class="secondary">Back to payments</button><div id="pending-invoices-page-content"></div></section>
       <section class="view" data-panel="eod">
         <div class="card eod-controls">
           <div class="eod-title"><h3>End of day</h3><span class="eod-info"><button type="button" aria-label="About EOD" aria-describedby="eod-description"><span aria-hidden="true">i</span></button><span id="eod-description" class="eod-tooltip" role="tooltip">A summary of your recorded shift activity.</span></span></div>
@@ -417,6 +417,8 @@
     <div class="section-heading"><h2 id="activity-detail-title">Activity details</h2><button type="button" id="activity-detail-close" class="secondary" aria-label="Close activity details">Close</button></div>
     <div id="activity-detail-content"></div>
   </dialog>
+<dialog id="payment-detail-dialog" class="payment-dialog" aria-labelledby="payment-detail-title"><div id="payment-detail-content"></div><div class="form-actions"><button type="button" class="secondary" data-close-payment-dialog>Close</button></div></dialog>
+<dialog id="payment-review-dialog" class="payment-dialog"><div id="payment-review-content"></div><div class="form-actions payment-confirm-actions"><button type="button" class="secondary" data-close-payment-dialog>Cancel</button></div></dialog>
   <script src="/pending-sync.js"></script>
   <script src="/stock-export.js"></script>
   <script src="/export-options.js"></script>

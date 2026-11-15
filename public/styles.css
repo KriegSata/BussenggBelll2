@@ -1803,3 +1803,17 @@ dialog p {
   .payment-table-card .payment-search { grid-column:1/-1 }
   #payment-table .payment-selection-bar { flex-direction:row; flex-wrap:wrap }
 }
+.pending-invoices-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:14px }
+.pending-invoices-footer #payment-table-summary { margin:0; flex:1 1 240px }
+.pending-invoices-footer>button { margin-left:auto }
+#pending-invoices-pagination:not([hidden]) { display:flex; align-items:center; gap:12px; margin-left:auto }
+#pending-invoices-page { white-space:nowrap; font-size:.82rem }
+#pending-invoices-back { margin-bottom:16px }
+/* The full invoice list opens as a standalone workspace. */
+body:has([data-panel="pendingInvoices"].active)>.topbar,
+body:has([data-panel="pendingInvoices"].active) .tabs,
+body:has([data-panel="pendingInvoices"].active) .workspace-heading { display:none }
+body:has([data-panel="pendingInvoices"].active) .app-shell { width:100%; max-width:none; margin:0; padding:24px; min-height:var(--app-viewport-height) }
+[data-panel="pendingInvoices"] #pending-invoices-card { display:flex; flex-direction:column; margin:0; min-height:calc(var(--app-viewport-height) - 120px) }
+[data-panel="pendingInvoices"] .pending-invoices-footer { margin-top:auto; padding-top:14px }
+@media(max-width:600px) { body:has([data-panel="pendingInvoices"].active) .app-shell { padding:12px } }
