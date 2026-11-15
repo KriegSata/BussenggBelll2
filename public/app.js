@@ -592,12 +592,16 @@ async function submitEntry(event, task) {
     if (task === 'request') renderRequestRows();
     saveDraft(form, task);
     updateSummary(task);
-    feedback(`Saved: ${pending.summary}`, false, undo);
+    const handoffSummary = result.handoff
+      ? `. Kitchen released ${result.handoff.releasedKilos} kg; Waiter received ${result.handoff.receivedKilos} kg; discrepancy ${result.handoff.discrepancyKilos} kg.`
+      : '';
+    const savedMessage = `Saved: ${pending.summary}${handoffSummary}`;
+    feedback(savedMessage, false, undo);
     const focusTarget = $('input[type=number]', form);
     lockForm(task, false);
     focusTarget?.focus();
     if (focusTarget && window.matchMedia('(max-width: 800px)').matches) focusTarget.scrollIntoView({ block: 'center' });
-    try { await refreshStock(); if (task === 'request') await loadRequests(); } catch { feedback(`Saved: ${pending.summary}. Availability could not refresh.`, false, undo); }
+    try { await refreshStock(); if (task === 'request') await loadRequests(); } catch { feedback(`${savedMessage}. Availability could not refresh.`, false, undo); }
   } catch (error) {
     if (!error.uncertain) store.set(key('pending', task), null);
     formError(form, error.message);
@@ -1596,6 +1600,7 @@ function useStation(user, initial = false) {
   setEodReviewMessage();
   $('#eod-inbox-list').innerHTML = '';
   takeout.reset();
+  $('input[name="event-kind"][value="REFILL"]').nextElementSibling.textContent = user.role === 'WAITER' ? 'Received from Kitchen' : user.role === 'KITCHEN' ? 'Kitchen Out' : 'Refill';
   state.activityPeople = [];
   resetPersonForm();
   peopleRecords = [];

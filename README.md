@@ -440,3 +440,9 @@ The Valuation tab estimates raw stock on hand and ingredient usage costs for buf
 Startup installs the PostgreSQL pricing schema automatically, preserves existing history and explicit zero prices, and establishes a dated baseline for existing positive prices. Valuation is available from the first startup with this feature. Earlier balances are not verified; missing historical prices appear as unknown and totals omit rows without complete prices. Existing zero prices without history remain unknown until explicitly priced. Today's value reflects stock recorded so far, not a verified physical closing count. Direct SQL stock changes outside the application's movement records can invalidate reconstruction.
 
 `npm run prices:check` remains available and continues to inspect usual prices. Existing pricing/EOD helpers and the authoritative development snapshot are preserved.
+
+## Kitchen and waiter handoffs
+
+Kitchen records **Kitchen Out** and waiters record **Received from Kitchen** through the existing refill action. Each entry stores cumulative released and received quantities for the same item, service and Manila date; discrepancy is released minus received, rounded to three decimal places. The saved confirmation and receipt show those totals. Nonzero differences are audited, and undo stores recalculated totals without changing the original receipt. Retrying a keyed submission does not duplicate the entry.
+
+These are running daily totals, not individually paired transfers or proof of food loss: one station may not have entered its quantity yet. Owner and Manager keep the neutral **Refill** label and their entries are not included as either side. No discrepancy notification or dedicated reconciliation report is added. Startup creates the reconciliation table; older entries are included when that item/date/service is next recalculated, but no historical reconciliation snapshots are backfilled.
