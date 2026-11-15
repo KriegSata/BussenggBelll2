@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict fUMTbcIGykWcEYIN1icnSkuJotLNW7tsTgI4btSHE7z9GVLq5tiUjFKnYIRz6g7
+\restrict HWHQBSPp84nfFNOQo6RNOiRqACiYO4UVDRvNUSH1effp00f4RzZuh4CVghUiZr2
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -28,6 +28,7 @@ ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service
 ALTER TABLE IF EXISTS ONLY public.reversible_entries DROP CONSTRAINT IF EXISTS reversible_entries_receipt_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.reversals DROP CONSTRAINT IF EXISTS reversals_receipt_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_requested_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_replenishment_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_received_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_approved_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.request_items DROP CONSTRAINT IF EXISTS request_items_stock_item_id_fkey;
@@ -38,14 +39,22 @@ ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS pu
 ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_approved_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.purchase_items DROP CONSTRAINT IF EXISTS purchase_items_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.purchase_items DROP CONSTRAINT IF EXISTS purchase_items_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_invoices DROP CONSTRAINT IF EXISTS purchase_invoices_recorded_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_invoices DROP CONSTRAINT IF EXISTS purchase_invoices_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_invoice_items DROP CONSTRAINT IF EXISTS purchase_invoice_items_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_invoice_items DROP CONSTRAINT IF EXISTS purchase_invoice_items_purchase_request_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.people_accounts DROP CONSTRAINT IF EXISTS people_accounts_created_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_released_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_purchase_request_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_prepared_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_approved_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_stock_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_delivery_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_changed_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.inventory_preferences DROP CONSTRAINT IF EXISTS inventory_preferences_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.inventory_ledger DROP CONSTRAINT IF EXISTS inventory_ledger_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.inventory_ledger DROP CONSTRAINT IF EXISTS inventory_ledger_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.hermes_purchase_orders DROP CONSTRAINT IF EXISTS hermes_purchase_orders_purchase_request_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_service_log_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_eod_report_id_fkey;
@@ -72,9 +81,13 @@ ALTER TABLE IF EXISTS ONLY public.audit_log DROP CONSTRAINT IF EXISTS audit_log_
 ALTER TABLE IF EXISTS ONLY public.alerts DROP CONSTRAINT IF EXISTS alerts_acknowledged_by_fkey;
 DROP TRIGGER IF EXISTS immutable_eod_revisions ON public.eod_report_revisions;
 DROP TRIGGER IF EXISTS immutable_eod_reviews ON public.eod_review_events;
+DROP TRIGGER IF EXISTS append_only_price_history ON public.item_price_history;
 DROP INDEX IF EXISTS public.takeout_items_name_unique;
 DROP INDEX IF EXISTS public.people_accounts_username_unique;
 DROP INDEX IF EXISTS public.people_accounts_user_id_unique;
+DROP INDEX IF EXISTS public.one_pending_replenishment;
+DROP INDEX IF EXISTS public.item_price_history_item_effective;
+DROP INDEX IF EXISTS public.invoice_items_stock;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_pkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_items DROP CONSTRAINT IF EXISTS takeout_items_pkey;
@@ -93,11 +106,16 @@ ALTER TABLE IF EXISTS ONLY public.request_items DROP CONSTRAINT IF EXISTS reques
 ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_reference_key;
 ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_pkey;
 ALTER TABLE IF EXISTS ONLY public.purchase_items DROP CONSTRAINT IF EXISTS purchase_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_invoices DROP CONSTRAINT IF EXISTS purchase_invoices_pkey;
+ALTER TABLE IF EXISTS ONLY public.purchase_invoice_items DROP CONSTRAINT IF EXISTS purchase_invoice_items_pkey;
 ALTER TABLE IF EXISTS ONLY public.people_accounts DROP CONSTRAINT IF EXISTS people_accounts_pkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_reference_key;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_pkey;
+ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_pkey;
 ALTER TABLE IF EXISTS ONLY public.inventory_preferences DROP CONSTRAINT IF EXISTS inventory_preferences_pkey;
 ALTER TABLE IF EXISTS ONLY public.inventory_ledger DROP CONSTRAINT IF EXISTS inventory_ledger_pkey;
+ALTER TABLE IF EXISTS ONLY public.hermes_purchase_orders DROP CONSTRAINT IF EXISTS hermes_purchase_orders_purchase_request_id_key;
+ALTER TABLE IF EXISTS ONLY public.hermes_purchase_orders DROP CONSTRAINT IF EXISTS hermes_purchase_orders_pkey;
 ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_pkey;
 ALTER TABLE IF EXISTS ONLY public.eod_spoilage_entries DROP CONSTRAINT IF EXISTS eod_spoilage_entries_eod_report_id_service_log_id_key;
 ALTER TABLE IF EXISTS ONLY public.eod_review_events DROP CONSTRAINT IF EXISTS eod_review_events_pkey;
@@ -129,7 +147,9 @@ ALTER TABLE IF EXISTS public.purchase_requests ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.purchase_items ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.people_accounts ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.payments ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.item_price_history ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.inventory_ledger ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.hermes_purchase_orders ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eod_spoilage_entries ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eod_review_events ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eod_reports ALTER COLUMN id DROP DEFAULT;
@@ -164,13 +184,19 @@ DROP SEQUENCE IF EXISTS public.purchase_requests_id_seq;
 DROP TABLE IF EXISTS public.purchase_requests;
 DROP SEQUENCE IF EXISTS public.purchase_items_id_seq;
 DROP TABLE IF EXISTS public.purchase_items;
+DROP TABLE IF EXISTS public.purchase_invoices;
+DROP TABLE IF EXISTS public.purchase_invoice_items;
 DROP SEQUENCE IF EXISTS public.people_accounts_id_seq;
 DROP TABLE IF EXISTS public.people_accounts;
 DROP SEQUENCE IF EXISTS public.payments_id_seq;
 DROP TABLE IF EXISTS public.payments;
+DROP SEQUENCE IF EXISTS public.item_price_history_id_seq;
+DROP TABLE IF EXISTS public.item_price_history;
 DROP TABLE IF EXISTS public.inventory_preferences;
 DROP SEQUENCE IF EXISTS public.inventory_ledger_id_seq;
 DROP TABLE IF EXISTS public.inventory_ledger;
+DROP SEQUENCE IF EXISTS public.hermes_purchase_orders_id_seq;
+DROP TABLE IF EXISTS public.hermes_purchase_orders;
 DROP SEQUENCE IF EXISTS public.eod_spoilage_entries_id_seq;
 DROP TABLE IF EXISTS public.eod_spoilage_entries;
 DROP SEQUENCE IF EXISTS public.eod_review_events_id_seq;
@@ -193,6 +219,7 @@ DROP SEQUENCE IF EXISTS public.audit_log_id_seq;
 DROP TABLE IF EXISTS public.audit_log;
 DROP SEQUENCE IF EXISTS public.alerts_id_seq;
 DROP TABLE IF EXISTS public.alerts;
+DROP FUNCTION IF EXISTS public.reject_price_history_change();
 DROP FUNCTION IF EXISTS public.reject_eod_history_change();
 DROP SCHEMA IF EXISTS public;
 --
@@ -217,6 +244,16 @@ CREATE FUNCTION public.reject_eod_history_change() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
       BEGIN RAISE EXCEPTION 'EOD history is immutable'; END $$;
+
+
+--
+-- Name: reject_price_history_change(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reject_price_history_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+  BEGIN RAISE EXCEPTION 'Price history is append-only'; END $$;
 
 
 SET default_tablespace = '';
@@ -645,6 +682,41 @@ ALTER SEQUENCE public.eod_spoilage_entries_id_seq OWNED BY public.eod_spoilage_e
 
 
 --
+-- Name: hermes_purchase_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.hermes_purchase_orders (
+    id integer NOT NULL,
+    purchase_request_id integer NOT NULL,
+    status text DEFAULT 'AWAITING_CONNECTOR'::text NOT NULL,
+    payload jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    sent_at timestamp with time zone,
+    CONSTRAINT hermes_purchase_orders_status_check CHECK ((status = ANY (ARRAY['AWAITING_CONNECTOR'::text, 'SENT'::text, 'FAILED'::text])))
+);
+
+
+--
+-- Name: hermes_purchase_orders_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.hermes_purchase_orders_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: hermes_purchase_orders_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.hermes_purchase_orders_id_seq OWNED BY public.hermes_purchase_orders.id;
+
+
+--
 -- Name: inventory_ledger; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -692,6 +764,45 @@ CREATE TABLE public.inventory_preferences (
 
 
 --
+-- Name: item_price_history; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.item_price_history (
+    id integer NOT NULL,
+    stock_item_id integer NOT NULL,
+    price double precision NOT NULL,
+    effective_date date NOT NULL,
+    source text NOT NULL,
+    delivery_id integer,
+    changed_by text NOT NULL,
+    note text,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT item_price_history_price_check CHECK ((price >= (0)::double precision)),
+    CONSTRAINT item_price_history_source_check CHECK ((source = ANY (ARRAY['PURCHASE'::text, 'MANUAL'::text])))
+);
+
+
+--
+-- Name: item_price_history_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.item_price_history_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: item_price_history_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.item_price_history_id_seq OWNED BY public.item_price_history.id;
+
+
+--
 -- Name: payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -709,6 +820,8 @@ CREATE TABLE public.payments (
     created_at timestamp with time zone NOT NULL,
     approved_at timestamp with time zone,
     released_at timestamp with time zone,
+    payment_purpose text DEFAULT 'LEGACY'::text NOT NULL,
+    due_date date,
     CONSTRAINT payments_amount_check CHECK ((amount >= (0)::double precision)),
     CONSTRAINT payments_method_check CHECK ((method = ANY (ARRAY['CASH'::text, 'BANK'::text, 'GCASH'::text])))
 );
@@ -770,6 +883,43 @@ CREATE SEQUENCE public.people_accounts_id_seq
 --
 
 ALTER SEQUENCE public.people_accounts_id_seq OWNED BY public.people_accounts.id;
+
+
+--
+-- Name: purchase_invoice_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_invoice_items (
+    purchase_request_id integer NOT NULL,
+    stock_item_id integer NOT NULL,
+    unit text NOT NULL,
+    quantity numeric(18,4) NOT NULL,
+    estimated_unit_price numeric(16,4) NOT NULL,
+    actual_unit_price numeric(16,2) NOT NULL,
+    CONSTRAINT purchase_invoice_items_actual_unit_price_check CHECK ((actual_unit_price >= (0)::numeric)),
+    CONSTRAINT purchase_invoice_items_estimated_unit_price_check CHECK ((estimated_unit_price >= (0)::numeric)),
+    CONSTRAINT purchase_invoice_items_quantity_check CHECK ((quantity > (0)::numeric))
+);
+
+
+--
+-- Name: purchase_invoices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_invoices (
+    purchase_request_id integer NOT NULL,
+    reference text NOT NULL,
+    amount numeric(16,2) NOT NULL,
+    due_date date NOT NULL,
+    file text NOT NULL,
+    filename text NOT NULL,
+    recorded_by text NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    invoice_date date,
+    adjustment numeric(16,2) DEFAULT 0 NOT NULL,
+    invoice_time time without time zone,
+    CONSTRAINT purchase_invoices_amount_check CHECK ((amount > (0)::numeric))
+);
 
 
 --
@@ -896,7 +1046,9 @@ CREATE TABLE public.requests (
     created_at timestamp with time zone NOT NULL,
     approved_at timestamp with time zone,
     received_by text,
-    received_at timestamp with time zone
+    received_at timestamp with time zone,
+    replenishment_stock_item_id integer,
+    forecast_basis jsonb
 );
 
 
@@ -1016,6 +1168,8 @@ CREATE TABLE public.stock_items (
     reorder_point double precision DEFAULT 0 NOT NULL,
     usual_price double precision DEFAULT 0 NOT NULL,
     item_type text DEFAULT 'RAW'::text NOT NULL,
+    current_price double precision DEFAULT 0 NOT NULL,
+    price_updated_at timestamp with time zone,
     CONSTRAINT stock_items_item_type_check CHECK ((item_type = ANY (ARRAY['RAW'::text, 'DISH'::text])))
 );
 
@@ -1248,10 +1402,24 @@ ALTER TABLE ONLY public.eod_spoilage_entries ALTER COLUMN id SET DEFAULT nextval
 
 
 --
+-- Name: hermes_purchase_orders id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hermes_purchase_orders ALTER COLUMN id SET DEFAULT nextval('public.hermes_purchase_orders_id_seq'::regclass);
+
+
+--
 -- Name: inventory_ledger id; Type: DEFAULT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.inventory_ledger ALTER COLUMN id SET DEFAULT nextval('public.inventory_ledger_id_seq'::regclass);
+
+
+--
+-- Name: item_price_history id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_price_history ALTER COLUMN id SET DEFAULT nextval('public.item_price_history_id_seq'::regclass);
 
 
 --
@@ -1499,6 +1667,50 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 148	owner-1	REQUEST_DECLINE	request	3	{"reference":"RF-20261015-03F8D8"}	2026-11-11 18:48:43.04+08
 149	owner-1	REQUEST_DECLINE	request	2	{"reference":"RF-20261015-E1D0A8"}	2026-11-11 18:48:43.044+08
 150	owner-1	REQUEST_DECLINE	request	1	{"reference":"RF-20261015-FD2104"}	2026-11-11 18:48:43.048+08
+151	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	26	{"source":"Max-Main-Branch-3","name":"Chicken skin","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":125}	2026-11-15 16:01:40.439381+08
+152	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	27	{"source":"Max-Main-Branch-3","name":"CLQ","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":145}	2026-11-15 16:01:40.446951+08
+153	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	28	{"source":"Max-Main-Branch-3","name":"Pork adobo cut","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":230}	2026-11-15 16:01:40.447911+08
+154	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	29	{"source":"Max-Main-Branch-3","name":"Bangus belly","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":230}	2026-11-15 16:01:40.449277+08
+155	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	30	{"source":"Max-Main-Branch-3","name":"Crabs","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":285}	2026-11-15 16:01:40.450337+08
+156	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	31	{"source":"Max-Main-Branch-3","name":"Crabs (Medium)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":280}	2026-11-15 16:01:40.451221+08
+157	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	32	{"source":"Max-Main-Branch-3","name":"Guso","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":55}	2026-11-15 16:01:40.45221+08
+158	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	33	{"source":"Max-Main-Branch-3","name":"Litob","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-15 16:01:40.453061+08
+159	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	34	{"source":"Max-Main-Branch-3","name":"Scallop whole","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":80}	2026-11-15 16:01:40.4539+08
+160	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	1	{"source":"Max-Main-Branch-3","name":"Shrimp","unit":"kg","created":false,"previousUsualPrice":350,"previousCurrentPrice":350,"price":350}	2026-11-15 16:01:40.455025+08
+161	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	35	{"source":"Max-Main-Branch-3","name":"Tahong (mussels)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":120}	2026-11-15 16:01:40.456105+08
+162	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	36	{"source":"Max-Main-Branch-3","name":"Talaba","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":52.5}	2026-11-15 16:01:40.457601+08
+163	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	37	{"source":"Max-Main-Branch-3","name":"Tuna panga (Medium)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":190}	2026-11-15 16:01:40.458629+08
+164	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	38	{"source":"Max-Main-Branch-3","name":"Tuna panga (Small)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":165}	2026-11-15 16:01:40.459788+08
+165	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	39	{"source":"Max-Main-Branch-3","name":"Butter","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":49.5}	2026-11-15 16:01:40.46077+08
+166	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	40	{"source":"Max-Main-Branch-3","name":"Cheese","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":148}	2026-11-15 16:01:40.462089+08
+167	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	41	{"source":"Max-Main-Branch-3","name":"Gulaman (Green)","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":18}	2026-11-15 16:01:40.463055+08
+168	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	42	{"source":"Max-Main-Branch-3","name":"Gulaman (White)","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":18}	2026-11-15 16:01:40.464201+08
+169	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	43	{"source":"Max-Main-Branch-3","name":"Tanghon","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":94.5}	2026-11-15 16:01:40.464957+08
+170	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	44	{"source":"Max-Main-Branch-3","name":"Brown sugar","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":86.9}	2026-11-15 16:01:40.4659+08
+171	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	45	{"source":"Max-Main-Branch-3","name":"White sugar","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":40.2}	2026-11-15 16:01:40.466895+08
+172	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	46	{"source":"Max-Main-Branch-3","name":"Condensed milk","unit":"can","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":41.3}	2026-11-15 16:01:40.468475+08
+173	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	47	{"source":"Max-Main-Branch-3","name":"Evaporated milk","unit":"can","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":31}	2026-11-15 16:01:40.469333+08
+174	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	48	{"source":"Max-Main-Branch-3","name":"Nestle iced tea","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":19.3}	2026-11-15 16:01:40.470337+08
+175	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	49	{"source":"Max-Main-Branch-3","name":"Whole kernel corn","unit":"can","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":41.2}	2026-11-15 16:01:40.471273+08
+176	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	50	{"source":"Max-Main-Branch-3","name":"Ketchup","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":72.5}	2026-11-15 16:01:40.472484+08
+177	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	51	{"source":"Max-Main-Branch-3","name":"Oyster sauce","unit":"bottle","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":385}	2026-11-15 16:01:40.473731+08
+178	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	52	{"source":"Max-Main-Branch-3","name":"Soy sauce","unit":"gal","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":205}	2026-11-15 16:01:40.474568+08
+179	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	53	{"source":"Max-Main-Branch-3","name":"Vinegar","unit":"gal","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":167}	2026-11-15 16:01:40.475618+08
+180	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	54	{"source":"Max-Main-Branch-3","name":"Chicken cubes","unit":"box","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":72.3}	2026-11-15 16:01:40.47695+08
+181	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	55	{"source":"Max-Main-Branch-3","name":"Ginisang mix","unit":"box","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":67.2}	2026-11-15 16:01:40.477776+08
+182	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	56	{"source":"Max-Main-Branch-3","name":"Magic sarap","unit":"box","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":77.8}	2026-11-15 16:01:40.478534+08
+183	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	57	{"source":"Max-Main-Branch-3","name":"Salt","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":21.5}	2026-11-15 16:01:40.479305+08
+184	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	58	{"source":"Max-Main-Branch-3","name":"Vitsin","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":236}	2026-11-15 16:01:40.480679+08
+185	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	59	{"source":"Max-Main-Branch-3","name":"Sesame oil","unit":"bottle","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":330}	2026-11-15 16:01:40.482018+08
+186	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	60	{"source":"Max-Main-Branch-3","name":"Alcohol","unit":"gal","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":435}	2026-11-15 16:01:40.483104+08
+187	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	61	{"source":"Max-Main-Branch-3","name":"Dish liquid","unit":"bottle","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":99.5}	2026-11-15 16:01:40.484178+08
+188	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	62	{"source":"Max-Main-Branch-3","name":"Downy","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":69.5}	2026-11-15 16:01:40.484972+08
+189	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	63	{"source":"Max-Main-Branch-3","name":"Garbage bag","unit":"roll","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":124}	2026-11-15 16:01:40.485909+08
+190	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	64	{"source":"Max-Main-Branch-3","name":"Gasul","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":50}	2026-11-15 16:01:40.486849+08
+191	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	65	{"source":"Max-Main-Branch-3","name":"Plastic bag (L)","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":246}	2026-11-15 16:01:40.487952+08
+192	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	66	{"source":"Max-Main-Branch-3","name":"Plastic gloves","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":71.1}	2026-11-15 16:01:40.489061+08
+193	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	67	{"source":"Max-Main-Branch-3","name":"Powder","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":40.4}	2026-11-15 16:01:40.489892+08
+194	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	68	{"source":"Max-Main-Branch-3","name":"Uling","unit":"sack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":450}	2026-11-15 16:01:40.490636+08
 \.
 
 
@@ -1596,6 +1808,14 @@ COPY public.eod_spoilage_entries (id, eod_report_id, service_log_id, stock_item_
 
 
 --
+-- Data for Name: hermes_purchase_orders; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.hermes_purchase_orders (id, purchase_request_id, status, payload, created_at, sent_at) FROM stdin;
+\.
+
+
+--
 -- Data for Name: inventory_ledger; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -1640,13 +1860,65 @@ COPY public.inventory_preferences (stock_item_id, visible, removed, sort_order) 
 
 
 --
+-- Data for Name: item_price_history; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.item_price_history (id, stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at) FROM stdin;
+1	26	125	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.43686+08
+2	27	145	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.446731+08
+3	28	230	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.447722+08
+4	29	230	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.449034+08
+5	30	285	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.450149+08
+6	31	280	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.451048+08
+7	32	55	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.452041+08
+8	33	250	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.452921+08
+9	34	80	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.453763+08
+10	1	350	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.454765+08
+11	35	120	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.455937+08
+12	36	52.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.457348+08
+13	37	190	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.458456+08
+14	38	165	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.459601+08
+15	39	49.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.46063+08
+16	40	148	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.461908+08
+17	41	18	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.462908+08
+18	42	18	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.464059+08
+19	43	94.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.46483+08
+20	44	86.9	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.465698+08
+21	45	40.2	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.466744+08
+22	46	41.3	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.468234+08
+23	47	31	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.469201+08
+24	48	19.3	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.470172+08
+25	49	41.2	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.471128+08
+26	50	72.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.472303+08
+27	51	385	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.473547+08
+28	52	205	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.47442+08
+29	53	167	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.47542+08
+30	54	72.3	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.476766+08
+31	55	67.2	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.477644+08
+32	56	77.8	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.4784+08
+33	57	21.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.479172+08
+34	58	236	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.480256+08
+35	59	330	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.481812+08
+36	60	435	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.482891+08
+37	61	99.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.484025+08
+38	62	69.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.484837+08
+39	63	124	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.485751+08
+40	64	50	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.48668+08
+41	65	246	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.48777+08
+42	66	71.1	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.488836+08
+43	67	40.4	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.489759+08
+44	68	450	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.490508+08
+\.
+
+
+--
 -- Data for Name: payments; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.payments (id, reference, purchase_request_id, amount, method, status, prepared_by, approved_by, released_by, proof_photo, created_at, approved_at, released_at) FROM stdin;
-1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08
-2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08
-3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	accountant-1	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N
+COPY public.payments (id, reference, purchase_request_id, amount, method, status, prepared_by, approved_by, released_by, proof_photo, created_at, approved_at, released_at, payment_purpose, due_date) FROM stdin;
+1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08	LEGACY	\N
+2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08	LEGACY	\N
+3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	accountant-1	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N	LEGACY	\N
 \.
 
 
@@ -1656,6 +1928,22 @@ COPY public.payments (id, reference, purchase_request_id, amount, method, status
 
 COPY public.people_accounts (id, full_name, username, role, created_by, created_at, updated_at, password_hash) FROM stdin;
 1	Kael pogi	kael123	MANAGER	owner-1	2026-11-10 15:17:09.59+08	2026-11-10 15:17:15.314+08	scrypt$e15b9335d8ea01429eb3abb681c3f3bd$caf537fc83bfa6d300ee24968c9e3366fcd2b7591057358c8482ed0524cf6375174fe43b9c7c58a3a53a3d2606e942e8ae0d3d1f4eba5c26ae9787b655513ba9
+\.
+
+
+--
+-- Data for Name: purchase_invoice_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.purchase_invoice_items (purchase_request_id, stock_item_id, unit, quantity, estimated_unit_price, actual_unit_price) FROM stdin;
+\.
+
+
+--
+-- Data for Name: purchase_invoices; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.purchase_invoices (purchase_request_id, reference, amount, due_date, file, filename, recorded_by, updated_at, invoice_date, adjustment, invoice_time) FROM stdin;
 \.
 
 
@@ -1697,13 +1985,13 @@ COPY public.request_items (id, request_id, stock_item_id, kilos, unit_price, des
 -- Data for Name: requests; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.requests (id, reference, service, requested_by, approved_by, status, notes, created_at, approved_at, received_by, received_at) FROM stdin;
-4	RF-20261016-C08997	LUNCH	kitchen-1	manager-1	PENDING_FULFILLMENT	\N	2026-10-16 23:45:35.615+08	2026-10-17 00:16:52.803+08	\N	\N
-6	RF-20261019-B36388	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-19 13:48:07.722+08	\N	\N	\N
-5	RF-20261018-ADE929	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-18 09:27:34.99+08	\N	\N	\N
-3	RF-20261015-03F8D8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:15:29.844+08	\N	\N	\N
-2	RF-20261015-E1D0A8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:03:43.724+08	\N	\N	\N
-1	RF-20261015-FD2104	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 02:49:48.33+08	\N	\N	\N
+COPY public.requests (id, reference, service, requested_by, approved_by, status, notes, created_at, approved_at, received_by, received_at, replenishment_stock_item_id, forecast_basis) FROM stdin;
+4	RF-20261016-C08997	LUNCH	kitchen-1	manager-1	PENDING_FULFILLMENT	\N	2026-10-16 23:45:35.615+08	2026-10-17 00:16:52.803+08	\N	\N	\N	\N
+6	RF-20261019-B36388	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-19 13:48:07.722+08	\N	\N	\N	\N	\N
+5	RF-20261018-ADE929	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-18 09:27:34.99+08	\N	\N	\N	\N	\N
+3	RF-20261015-03F8D8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:15:29.844+08	\N	\N	\N	\N	\N
+2	RF-20261015-E1D0A8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:03:43.724+08	\N	\N	\N	\N	\N
+1	RF-20261015-FD2104	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 02:49:48.33+08	\N	\N	\N	\N	\N
 \.
 
 
@@ -1878,32 +2166,75 @@ prepared_menu_v1	installed
 -- Data for Name: stock_items; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, reorder_point, usual_price, item_type) FROM stdin;
-1	Shrimp	raw food	kg	30	0	0	10	350	RAW
-2	Fish	raw food	kg	15	10	0	8	280	RAW
-3	Vegetables	raw food	kg	25	0	0	8	120	RAW
-5	Ice	grocery (food & non-food)	kg	56	0	0	10	25	RAW
-6	Champorado	raw food	kg	0	0	0	0	0	DISH
-7	Chicharon Chicken Skin	raw food	kg	0	0	0	0	0	DISH
-8	Corn Soup	raw food	kg	0	0	0	0	0	DISH
-9	Fried Chicken	raw food	kg	0	0	0	0	0	DISH
-10	Fried Kangkong	raw food	kg	0	0	0	0	0	DISH
-11	Ginataang Kalabasa with Pork	raw food	kg	0	0	0	0	0	DISH
-12	Ginataang Nangka	raw food	kg	0	0	0	0	0	DISH
-13	Grilled Tuna Panga	raw food	kg	0	0	0	0	0	DISH
-14	Gulaman with Papaya	raw food	kg	0	0	0	0	0	DISH
-15	Guso Kinilaw	raw food	kg	0	0	0	0	0	DISH
-16	Kamote Tops Kinilaw	raw food	kg	0	0	0	0	0	DISH
-17	Native Biko	raw food	kg	0	0	0	0	0	DISH
-18	Maja Blanca	raw food	kg	0	0	0	0	0	DISH
-19	Monggo Soup	raw food	kg	0	0	0	0	0	DISH
-20	Mongo Soup (1 Kilo)	raw food	kg	0	0	0	0	0	DISH
-21	Pancit Guisado	raw food	kg	0	0	0	0	0	DISH
-22	Pork Dinuguan	raw food	kg	0	0	0	0	0	DISH
-23	Pork Humba	raw food	kg	0	0	0	0	0	DISH
-24	Sinigang Bangus Belly	raw food	kg	0	0	0	0	0	DISH
-25	Tahong Guisado	raw food	kg	0	0	0	0	0	DISH
-4	Humba men	raw food	kg	18	0	12	5	240	DISH
+COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, reorder_point, usual_price, item_type, current_price, price_updated_at) FROM stdin;
+31	Crabs (Medium)	raw food	kg	0	0	0	0	280	RAW	280	2026-11-15 16:01:40.45092+08
+32	Guso	raw food	kg	0	0	0	0	55	RAW	55	2026-11-15 16:01:40.451906+08
+33	Litob	raw food	kg	0	0	0	0	250	RAW	250	2026-11-15 16:01:40.452788+08
+6	Champorado	raw food	kg	0	0	0	0	0	DISH	0	\N
+7	Chicharon Chicken Skin	raw food	kg	0	0	0	0	0	DISH	0	\N
+8	Corn Soup	raw food	kg	0	0	0	0	0	DISH	0	\N
+9	Fried Chicken	raw food	kg	0	0	0	0	0	DISH	0	\N
+10	Fried Kangkong	raw food	kg	0	0	0	0	0	DISH	0	\N
+11	Ginataang Kalabasa with Pork	raw food	kg	0	0	0	0	0	DISH	0	\N
+12	Ginataang Nangka	raw food	kg	0	0	0	0	0	DISH	0	\N
+13	Grilled Tuna Panga	raw food	kg	0	0	0	0	0	DISH	0	\N
+14	Gulaman with Papaya	raw food	kg	0	0	0	0	0	DISH	0	\N
+15	Guso Kinilaw	raw food	kg	0	0	0	0	0	DISH	0	\N
+16	Kamote Tops Kinilaw	raw food	kg	0	0	0	0	0	DISH	0	\N
+17	Native Biko	raw food	kg	0	0	0	0	0	DISH	0	\N
+18	Maja Blanca	raw food	kg	0	0	0	0	0	DISH	0	\N
+19	Monggo Soup	raw food	kg	0	0	0	0	0	DISH	0	\N
+20	Mongo Soup (1 Kilo)	raw food	kg	0	0	0	0	0	DISH	0	\N
+21	Pancit Guisado	raw food	kg	0	0	0	0	0	DISH	0	\N
+22	Pork Dinuguan	raw food	kg	0	0	0	0	0	DISH	0	\N
+23	Pork Humba	raw food	kg	0	0	0	0	0	DISH	0	\N
+24	Sinigang Bangus Belly	raw food	kg	0	0	0	0	0	DISH	0	\N
+25	Tahong Guisado	raw food	kg	0	0	0	0	0	DISH	0	\N
+2	Fish	raw food	kg	15	10	0	8	280	RAW	280	\N
+3	Vegetables	raw food	kg	25	0	0	8	120	RAW	120	\N
+5	Ice	grocery (food & non-food)	kg	56	0	0	10	25	RAW	25	\N
+4	Humba men	raw food	kg	18	0	12	5	240	DISH	240	\N
+26	Chicken skin	raw food	kg	0	0	0	0	125	RAW	125	2026-11-15 16:01:40.436457+08
+27	CLQ	raw food	kg	0	0	0	0	145	RAW	145	2026-11-15 16:01:40.446546+08
+28	Pork adobo cut	raw food	kg	0	0	0	0	230	RAW	230	2026-11-15 16:01:40.447586+08
+29	Bangus belly	raw food	kg	0	0	0	0	230	RAW	230	2026-11-15 16:01:40.448848+08
+30	Crabs	raw food	kg	0	0	0	0	285	RAW	285	2026-11-15 16:01:40.450005+08
+34	Scallop whole	raw food	kg	0	0	0	0	80	RAW	80	2026-11-15 16:01:40.453638+08
+1	Shrimp	raw food	kg	30	0	0	10	350	RAW	350	2026-11-15 16:01:40.454498+08
+35	Tahong (mussels)	raw food	kg	0	0	0	0	120	RAW	120	2026-11-15 16:01:40.455791+08
+36	Talaba	raw food	kg	0	0	0	0	52.5	RAW	52.5	2026-11-15 16:01:40.457114+08
+37	Tuna panga (Medium)	raw food	kg	0	0	0	0	190	RAW	190	2026-11-15 16:01:40.458294+08
+38	Tuna panga (Small)	raw food	kg	0	0	0	0	165	RAW	165	2026-11-15 16:01:40.459389+08
+39	Butter	raw food	pack	0	0	0	0	49.5	RAW	49.5	2026-11-15 16:01:40.460504+08
+40	Cheese	raw food	pack	0	0	0	0	148	RAW	148	2026-11-15 16:01:40.461716+08
+41	Gulaman (Green)	raw food	pc	0	0	0	0	18	RAW	18	2026-11-15 16:01:40.462762+08
+42	Gulaman (White)	raw food	pc	0	0	0	0	18	RAW	18	2026-11-15 16:01:40.463931+08
+43	Tanghon	raw food	pack	0	0	0	0	94.5	RAW	94.5	2026-11-15 16:01:40.464716+08
+44	Brown sugar	raw food	kg	0	0	0	0	86.9	RAW	86.9	2026-11-15 16:01:40.465499+08
+45	White sugar	raw food	pack	0	0	0	0	40.2	RAW	40.2	2026-11-15 16:01:40.466609+08
+46	Condensed milk	raw food	can	0	0	0	0	41.3	RAW	41.3	2026-11-15 16:01:40.467491+08
+47	Evaporated milk	raw food	can	0	0	0	0	31	RAW	31	2026-11-15 16:01:40.469082+08
+48	Nestle iced tea	raw food	pc	0	0	0	0	19.3	RAW	19.3	2026-11-15 16:01:40.470012+08
+49	Whole kernel corn	raw food	can	0	0	0	0	41.2	RAW	41.2	2026-11-15 16:01:40.470996+08
+50	Ketchup	raw food	kg	0	0	0	0	72.5	RAW	72.5	2026-11-15 16:01:40.472154+08
+51	Oyster sauce	raw food	bottle	0	0	0	0	385	RAW	385	2026-11-15 16:01:40.473368+08
+52	Soy sauce	raw food	gal	0	0	0	0	205	RAW	205	2026-11-15 16:01:40.474304+08
+53	Vinegar	raw food	gal	0	0	0	0	167	RAW	167	2026-11-15 16:01:40.47523+08
+54	Chicken cubes	raw food	box	0	0	0	0	72.3	RAW	72.3	2026-11-15 16:01:40.476575+08
+55	Ginisang mix	raw food	box	0	0	0	0	67.2	RAW	67.2	2026-11-15 16:01:40.477524+08
+56	Magic sarap	raw food	box	0	0	0	0	77.8	RAW	77.8	2026-11-15 16:01:40.47829+08
+57	Salt	raw food	kg	0	0	0	0	21.5	RAW	21.5	2026-11-15 16:01:40.479058+08
+58	Vitsin	raw food	kg	0	0	0	0	236	RAW	236	2026-11-15 16:01:40.480111+08
+59	Sesame oil	raw food	bottle	0	0	0	0	330	RAW	330	2026-11-15 16:01:40.481535+08
+60	Alcohol	grocery (food & non-food)	gal	0	0	0	0	435	RAW	435	2026-11-15 16:01:40.482712+08
+61	Dish liquid	grocery (food & non-food)	bottle	0	0	0	0	99.5	RAW	99.5	2026-11-15 16:01:40.483897+08
+62	Downy	grocery (food & non-food)	pack	0	0	0	0	69.5	RAW	69.5	2026-11-15 16:01:40.48472+08
+63	Garbage bag	grocery (food & non-food)	roll	0	0	0	0	124	RAW	124	2026-11-15 16:01:40.485598+08
+64	Gasul	grocery (food & non-food)	kg	0	0	0	0	50	RAW	50	2026-11-15 16:01:40.486498+08
+65	Plastic bag (L)	grocery (food & non-food)	pack	0	0	0	0	246	RAW	246	2026-11-15 16:01:40.487569+08
+66	Plastic gloves	grocery (food & non-food)	pack	0	0	0	0	71.1	RAW	71.1	2026-11-15 16:01:40.488698+08
+67	Powder	grocery (food & non-food)	pack	0	0	0	0	40.4	RAW	40.4	2026-11-15 16:01:40.489639+08
+68	Uling	grocery (food & non-food)	sack	0	0	0	0	450	RAW	450	2026-11-15 16:01:40.490399+08
 \.
 
 
@@ -1960,7 +2291,7 @@ SELECT pg_catalog.setval('public.alerts_id_seq', 5, true);
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 150, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 194, true);
 
 
 --
@@ -2027,10 +2358,24 @@ SELECT pg_catalog.setval('public.eod_spoilage_entries_id_seq', 1, false);
 
 
 --
+-- Name: hermes_purchase_orders_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.hermes_purchase_orders_id_seq', 1, false);
+
+
+--
 -- Name: inventory_ledger_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
 SELECT pg_catalog.setval('public.inventory_ledger_id_seq', 4, true);
+
+
+--
+-- Name: item_price_history_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.item_price_history_id_seq', 44, true);
 
 
 --
@@ -2086,7 +2431,7 @@ SELECT pg_catalog.setval('public.service_logs_id_seq', 1, true);
 -- Name: stock_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.stock_items_id_seq', 25, true);
+SELECT pg_catalog.setval('public.stock_items_id_seq', 68, true);
 
 
 --
@@ -2271,6 +2616,22 @@ ALTER TABLE ONLY public.eod_spoilage_entries
 
 
 --
+-- Name: hermes_purchase_orders hermes_purchase_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hermes_purchase_orders
+    ADD CONSTRAINT hermes_purchase_orders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: hermes_purchase_orders hermes_purchase_orders_purchase_request_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hermes_purchase_orders
+    ADD CONSTRAINT hermes_purchase_orders_purchase_request_id_key UNIQUE (purchase_request_id);
+
+
+--
 -- Name: inventory_ledger inventory_ledger_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2284,6 +2645,14 @@ ALTER TABLE ONLY public.inventory_ledger
 
 ALTER TABLE ONLY public.inventory_preferences
     ADD CONSTRAINT inventory_preferences_pkey PRIMARY KEY (stock_item_id);
+
+
+--
+-- Name: item_price_history item_price_history_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_price_history
+    ADD CONSTRAINT item_price_history_pkey PRIMARY KEY (id);
 
 
 --
@@ -2308,6 +2677,22 @@ ALTER TABLE ONLY public.payments
 
 ALTER TABLE ONLY public.people_accounts
     ADD CONSTRAINT people_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_invoice_items purchase_invoice_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_items
+    ADD CONSTRAINT purchase_invoice_items_pkey PRIMARY KEY (purchase_request_id, stock_item_id);
+
+
+--
+-- Name: purchase_invoices purchase_invoices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoices
+    ADD CONSTRAINT purchase_invoices_pkey PRIMARY KEY (purchase_request_id);
 
 
 --
@@ -2455,6 +2840,27 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: invoice_items_stock; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX invoice_items_stock ON public.purchase_invoice_items USING btree (stock_item_id);
+
+
+--
+-- Name: item_price_history_item_effective; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX item_price_history_item_effective ON public.item_price_history USING btree (stock_item_id, effective_date DESC, id DESC);
+
+
+--
+-- Name: one_pending_replenishment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX one_pending_replenishment ON public.requests USING btree (replenishment_stock_item_id) WHERE ((status = 'DRAFT'::text) AND (replenishment_stock_item_id IS NOT NULL));
+
+
+--
 -- Name: people_accounts_user_id_unique; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2473,6 +2879,13 @@ CREATE UNIQUE INDEX people_accounts_username_unique ON public.people_accounts US
 --
 
 CREATE UNIQUE INDEX takeout_items_name_unique ON public.takeout_items USING btree (lower(name));
+
+
+--
+-- Name: item_price_history append_only_price_history; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER append_only_price_history BEFORE DELETE OR UPDATE OR TRUNCATE ON public.item_price_history FOR EACH STATEMENT EXECUTE FUNCTION public.reject_price_history_change();
 
 
 --
@@ -2682,6 +3095,14 @@ ALTER TABLE ONLY public.eod_spoilage_entries
 
 
 --
+-- Name: hermes_purchase_orders hermes_purchase_orders_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.hermes_purchase_orders
+    ADD CONSTRAINT hermes_purchase_orders_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_requests(id);
+
+
+--
 -- Name: inventory_ledger inventory_ledger_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2703,6 +3124,30 @@ ALTER TABLE ONLY public.inventory_ledger
 
 ALTER TABLE ONLY public.inventory_preferences
     ADD CONSTRAINT inventory_preferences_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: item_price_history item_price_history_changed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_price_history
+    ADD CONSTRAINT item_price_history_changed_by_fkey FOREIGN KEY (changed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: item_price_history item_price_history_delivery_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_price_history
+    ADD CONSTRAINT item_price_history_delivery_id_fkey FOREIGN KEY (delivery_id) REFERENCES public.deliveries(id);
+
+
+--
+-- Name: item_price_history item_price_history_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.item_price_history
+    ADD CONSTRAINT item_price_history_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
 
 
 --
@@ -2743,6 +3188,38 @@ ALTER TABLE ONLY public.payments
 
 ALTER TABLE ONLY public.people_accounts
     ADD CONSTRAINT people_accounts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_invoice_items purchase_invoice_items_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_items
+    ADD CONSTRAINT purchase_invoice_items_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_invoices(purchase_request_id) ON DELETE CASCADE;
+
+
+--
+-- Name: purchase_invoice_items purchase_invoice_items_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_items
+    ADD CONSTRAINT purchase_invoice_items_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: purchase_invoices purchase_invoices_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoices
+    ADD CONSTRAINT purchase_invoices_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_requests(id);
+
+
+--
+-- Name: purchase_invoices purchase_invoices_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoices
+    ADD CONSTRAINT purchase_invoices_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.users(id);
 
 
 --
@@ -2826,6 +3303,14 @@ ALTER TABLE ONLY public.requests
 
 
 --
+-- Name: requests requests_replenishment_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.requests
+    ADD CONSTRAINT requests_replenishment_stock_item_id_fkey FOREIGN KEY (replenishment_stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
 -- Name: requests requests_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2901,5 +3386,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict fUMTbcIGykWcEYIN1icnSkuJotLNW7tsTgI4btSHE7z9GVLq5tiUjFKnYIRz6g7
+\unrestrict HWHQBSPp84nfFNOQo6RNOiRqACiYO4UVDRvNUSH1effp00f4RzZuh4CVghUiZr2
 
