@@ -11,9 +11,29 @@ const catalog = [
   ['Gasul', 'FUEL', 'kg', 50],
   ['Plastic bag (L)', 'PACKAGING', 'pack', 246],
   ['Plastic gloves', 'PACKAGING', 'pack', 71.10],
+  ['Plastic bag (M)', 'PACKAGING', 'unit', 0],
   ['Powder', 'OTHER', 'pack', 40.40],
+  ['Zonrox', 'CLEANING', 'unit', 0],
   ['Uling', 'FUEL', 'sack', 450]
 ];
+// Temporary grocery defaults from the workbook. Meat, seafood, fresh produce and aromatics
+// stay in the raw-food workflow; these entries use generic units until the owner confirms them.
+const groceryDefaults = [
+  'All-purpose cream (Nestle cream)', 'B.B. twin pack', 'Boiled eggs', 'Eggs',
+  'All-purpose flour', 'Baking powder', 'Banana blossoms (dried)', 'Bread crumbs', 'Chicharon',
+  'Cornstarch', 'Crispy fry', 'Glutinous rice', 'Mongo beans', 'Pancit canton', 'Peanut', 'Pilit',
+  'Kinugay', 'Vanilla', 'Coco mama', 'Coconut', 'Coconut cream', 'Coconut milk',
+  'Cream style corn', 'Pineapple juice / softdrink', 'BBQ powder', 'Coconut vinegar', 'Fish sauce',
+  'Garlic mayo dip', 'Patis', 'Spicy vinegar dip', 'Tausi', 'Tomato paste', 'Tomato sauce',
+  'Bay leaves', 'Black pepper', 'Cheese powder', 'Chicken powder', 'Food coloring',
+  'Garlic powder', 'Paprika', 'Sinigang mix', 'White pepper', 'Cooking oil',
+  'Chicken stock', 'Pork stock', 'Seafood stock', 'Butter', 'Cheese', 'Gulaman (Green)',
+  'Gulaman (White)', 'Tanghon', 'Brown sugar', 'White sugar', 'Condensed milk',
+  'Evaporated milk', 'Nestle iced tea', 'Whole kernel corn', 'Ketchup', 'Oyster sauce',
+  'Soy sauce', 'Vinegar', 'Chicken cubes', 'Ginisang mix', 'Magic sarap', 'Salt', 'Vitsin',
+  'Sesame oil'
+].map(name => [name, 'OTHER', 'unit*', 0]);
+catalog.push(...groceryDefaults);
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const quantityColumns = `id, name, category, unit, usual_price AS "usualPrice", reorder_point AS "reorderPoint",

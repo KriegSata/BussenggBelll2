@@ -6,7 +6,7 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
 
   function render() {
     $('#kitchen-supply-history').innerHTML = movements.length
-      ? `<table><thead><tr><th>Time</th><th>Action</th><th>Items</th><th>Note / Reason</th><th>Staff Name</th></tr></thead><tbody>${movements.map(move => `<tr><td>${esc(new Date(move.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${esc(actionNames[move.action] || move.action)}</td><td>${(move.items || []).map(line => `${esc(line.name)} · ${quantity(line.quantity)} ${esc(line.unit)}`).join('<br>')}</td><td>${esc(move.note || '—')}</td><td>${esc(move.actorName)}</td></tr>`).join('')}</tbody></table>`
+      ? `<table><thead><tr><th>Time</th><th>Action</th><th>Items</th><th>Staff Name</th></tr></thead><tbody>${movements.map(move => `<tr><td>${esc(new Date(move.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${esc(actionNames[move.action] || move.action)}</td><td>${(move.items || []).map(line => `${esc(line.name)} · ${quantity(line.quantity)} ${esc(line.unit)}`).join('<br>')}</td><td>${esc(move.actorName)}</td></tr>`).join('')}</tbody></table>`
       : '<p class="muted">No supply movements recorded yet.</p>';
     populateSupplyOptions(); updateSupplyUnit(); lock();
   }
@@ -28,8 +28,7 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
 
   function lock() {
     const disabled = state.busy || !available || Boolean(attempt);
-    $$('#kitchen-supply-cart-form input, #kitchen-supply-cart-form select, #kitchen-supply-cart-form textarea, #kitchen-supply-cart-form button[type=submit], #kitchen-supply-add-form input, #kitchen-supply-add-form select, #kitchen-supply-add-form button[type=submit]').forEach(control => { control.disabled = disabled; });
-    $('#kitchen-supply-add-form').hidden = !['OWNER', 'MANAGER'].includes(state.user?.role);
+    $$('#kitchen-supply-cart-form input, #kitchen-supply-cart-form select, #kitchen-supply-cart-form textarea, #kitchen-supply-cart-form button[type=submit]').forEach(control => { control.disabled = disabled; });
     $('#retry-kitchen-supply').hidden = !attempt;
     $('#retry-kitchen-supply').disabled = state.busy;
     $('#open-kitchen-supply-cart').disabled = state.busy || !available;
@@ -71,9 +70,9 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
 
   function reset() {
     request++; items = []; movements = []; available = false; attempt = null;
-    $('#kitchen-supply-cart-form').reset(); $('#kitchen-supply-add-form').reset(); $('#kitchen-supply-cart-dialog').close();
+    $('#kitchen-supply-cart-form').reset(); $('#kitchen-supply-cart-dialog').close();
     $('#kitchen-supply-history').innerHTML = '';
-    message('#kitchen-supplies-status', ''); message('#kitchen-supply-movement-status', ''); message('#kitchen-supply-add-status', ''); lock();
+    message('#kitchen-supplies-status', ''); message('#kitchen-supply-movement-status', ''); lock();
   }
 
   $('#open-kitchen-supply-cart').addEventListener('click', () => { $('#kitchen-supply-cart-form').reset(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').showModal(); });
@@ -84,16 +83,13 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
     const body = Object.fromEntries(new FormData(event.currentTarget));
     body.action = body.action === 'pull_out' ? 'pull_out' : 'return';
     body.supply_id = Number(body.supply_id);
+    body.note = '';
     if (!body.supply_id || !Number.isFinite(Number(body.quantity)) || Number(body.quantity) <= 0) {
       message('#kitchen-supply-movement-status', 'Choose a supply and enter a positive quantity.'); return;
     }
     post('/api/kitchen-supplies/movement', body, '#kitchen-supply-movement-status', () => {
       $('#kitchen-supply-cart-form').reset(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').close();
     });
-  });
-  $('#kitchen-supply-add-form').addEventListener('submit', event => {
-    event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); body.action = 'ADD';
-    post('/api/kitchen-supplies/manage', body, '#kitchen-supply-add-status', () => event.currentTarget.reset());
   });
   $('#retry-kitchen-supply').addEventListener('click', () => { if (attempt) post(attempt.path, attempt.body, attempt.statusSelector); });
   return { load, reset };

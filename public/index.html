@@ -207,25 +207,11 @@
             </fieldset>
             <label>Choose a Supply<select name="supply_id" id="kitchen-supply-choice" class="dish-select" required><option value="">Choose a supply</option></select></label>
             <div class="supply-quantity-control"><label for="kitchen-supply-quantity"><span id="kitchen-supply-quantity-label">Quantity</span></label><div class="supply-quantity-input"><input id="kitchen-supply-quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" inputmode="decimal" placeholder="Enter quantity" required><span id="kitchen-supply-unit" class="supply-unit">Unit</span></div></div>
-            <label>Note / Reason<textarea name="note" id="kitchen-supply-cart-note" rows="2" maxlength="500" placeholder="Weekly kitchen restock or returned unused gloves"></textarea></label>
             <p id="kitchen-supply-movement-status" class="muted" role="status" aria-live="polite"></p>
             <button type="button" class="secondary" id="retry-kitchen-supply" hidden>Retry previous change</button>
             <div class="form-actions"><button type="button" class="secondary" id="close-kitchen-supply-cart">Cancel</button><button type="submit" class="primary">Confirm</button></div>
           </form>
         </dialog>
-        <form id="kitchen-supply-add-form" class="card entry-form" hidden>
-          <h3>Add a supply item</h3>
-          <p class="muted">For items not already listed, such as Plastic bag (M) or Zonrox. New items start at zero; record a restock separately after checking the actual count.</p>
-          <label>Item name<input name="name" maxlength="100" required></label>
-          <div class="form-grid">
-            <label>Category<select name="category" required><option value="CLEANING">Cleaning</option><option value="PACKAGING">Packaging</option><option value="FUEL">Fuel</option><option value="OTHER">Other / confirm</option></select></label>
-            <label>Count unit<input name="unit" maxlength="20" required placeholder="bottle, pack, roll, kg"></label>
-            <label>Usual unit price (PHP)<input name="usualPrice" type="number" min="0" max="100000000000000" step="0.01" value="0" required></label>
-            <label>Low-stock point<input name="reorderPoint" type="number" min="0" max="1000000" step="any" value="0" required></label>
-          </div>
-          <p id="kitchen-supply-add-status" class="muted" role="status" aria-live="polite"></p>
-          <div class="form-actions"><button type="submit" class="primary">Add supply</button></div>
-        </form>
       </section>
       <section class="view" data-panel="activity">
         <form id="activity-filter" class="card activity-filter">
