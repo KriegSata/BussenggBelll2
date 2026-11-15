@@ -6,6 +6,7 @@ const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
 async function initialize() {
   await db.exec(schema);
   await db.exec('ALTER TABLE takeout_movements ADD COLUMN IF NOT EXISTS cooked_kilos DOUBLE PRECISION CHECK (cooked_kilos > 0 AND cooked_kilos <= 1000000)');
+  await db.exec('ALTER TABLE kitchen_supply_movements ADD COLUMN IF NOT EXISTS batch_reference TEXT');
   await db.exec(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS paid_amount DOUBLE PRECISION;
     UPDATE payments SET paid_amount = amount WHERE paid_amount IS NULL OR paid_amount = 0;
     ALTER TABLE payments ALTER COLUMN paid_amount SET DEFAULT 0;
@@ -47,6 +48,7 @@ async function initialize() {
   for (const item of [[1,"Shrimp","raw food",30,0,0,10,350],[2,"Fish","raw food",22,0,0,8,280],[3,"Vegetables","raw food",25,0,0,8,120],[5,"Rice","grocery (food & non-food)",40,0,0,10,25]]) await db.prepare("INSERT INTO stock_items (id,name,category,on_hand,reserved,freezer,reorder_point,usual_price) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING").run(...item);
   await priceHistory.seed(db);
   await db.exec("SELECT setval(pg_get_serial_sequence('suppliers','id'), COALESCE((SELECT MAX(id) FROM suppliers), 1), true); SELECT setval(pg_get_serial_sequence('stock_items','id'), COALESCE((SELECT MAX(id) FROM stock_items), 1), true);");
+  await require('../kitchen-supplies').installCatalog(db);
   if (process.env.TONG_DEMO === '1' || (process.env.npm_lifecycle_event === 'dev' && process.env.TONG_DEMO !== '0')) await installPaymentDemo();
   await require('../food-menu').installFoodMenu(db);
 }

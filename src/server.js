@@ -11,6 +11,7 @@ const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inven
 const { listInventory, changeInventory } = require("./inventory-management");
 const { listPeople, changePerson, listActivityPeople } = require('./people');
 const { listTakeout, changeTakeout, recordTakeout } = require('./takeout');
+const { listKitchenSupplies, changeKitchenSupply, changeKitchenSupplyBatch } = require('./kitchen-supplies');
 
 const PORT = Number(process.env.PORT || 3000);
 const root = path.join(__dirname, "..");
@@ -371,6 +372,39 @@ async function route(req, res) {
       if (!user) return;
       const data = await listBootstrap();
       return await json(res, 200, { items: data.items, dishes: data.dishes });
+    }
+    if (req.method === 'GET' && pathname === '/api/kitchen-supplies') {
+      const user = await requireUser(req, res, ['KITCHEN', 'MANAGER', 'OWNER']);
+      if (!user) return;
+      return await json(res, 200, await listKitchenSupplies(db));
+    }
+    if (req.method === 'POST' && pathname === '/api/kitchen-supplies/manage') {
+      const user = await requireUser(req, res, ['KITCHEN', 'MANAGER', 'OWNER']);
+      if (!user) return;
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        const result = await changeKitchenSupply(db, user, req.parsedBody, audit, now);
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, 200, result);
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        return await json(res, error.code === '23505' ? 409 : error.status || 400, {
+          error: error.code === '23505' ? 'That kitchen supply already exists.' : error.message
+        });
+      }
+    }
+    if (req.method === 'POST' && pathname === '/api/kitchen-supplies/batch') {
+      const user = await requireUser(req, res, ['KITCHEN', 'MANAGER', 'OWNER']);
+      if (!user) return;
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        const result = await changeKitchenSupplyBatch(db, user, req.parsedBody, audit, now);
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, 200, result);
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        return await json(res, error.code === '23505' ? 409 : error.status || 400, { error: error.message });
+      }
     }
     if (req.method === 'GET' && pathname === '/api/dishes') {
       const user = await requireUser(req, res);

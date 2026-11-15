@@ -27,6 +27,7 @@
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
       <button data-task="takeout" hidden>For takeout</button>
+      <button data-task="kitchenStock" hidden>Kitchen stock</button>
       <button data-task="override" hidden>Override</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
@@ -53,6 +54,7 @@
               <option value="batch">Log cooking</option>
               <option value="service">Log service</option>
               <option value="takeout">For takeout</option>
+              <option value="kitchenStock">Kitchen stock</option>
             </select>
         </div>
       </section>
@@ -188,6 +190,47 @@
           <label>Note (optional)<textarea name="note" rows="2" maxlength="500"></textarea></label>
           <p id="takeout-status" role="status" aria-live="polite"></p><button type="button" class="secondary" data-takeout-retry hidden>Retry takeout change</button>
           <div class="form-actions"><button type="submit" class="primary" id="takeout-record-save">Save takeout preparation</button></div>
+        </form>
+      </section>
+      <section class="view" data-panel="kitchenStock">
+        <article class="card">
+          <div class="section-heading"><div><h3>Food and ingredient stock</h3><p class="muted">Use Log cooking to record ingredient use. This view does not move or consume food stock.</p></div><button type="button" class="secondary" id="refresh-kitchen-stock">Refresh stock</button></div>
+          <p id="kitchen-food-stock-status" class="muted" role="status" aria-live="polite"></p>
+          <div id="kitchen-food-stock-table" class="table-card"></div>
+        </article>
+        <article class="card">
+          <div class="section-heading"><div><h3>Supplies and non-food</h3><p class="muted">Owner/Manager records restocks. Kitchen records issue, return, use, or waste. Only usable items should be returned.</p></div></div>
+          <p id="kitchen-supplies-status" class="muted" role="status" aria-live="polite"></p>
+          <div id="kitchen-supplies-table" class="table-card"></div>
+          <div class="section-heading"><h3>Supplies activity</h3><button type="button" class="primary" id="open-kitchen-supply-cart">Log Supplies Pull-Out</button></div>
+          <div id="kitchen-supply-history" class="table-card"></div>
+        </article>
+        <dialog id="kitchen-supply-cart-dialog" aria-labelledby="kitchen-supply-cart-title">
+          <form id="kitchen-supply-cart-form" class="entry-form">
+            <h2 id="kitchen-supply-cart-title">Log Supplies Pull-Out</h2>
+            <label>Action<select name="action" id="kitchen-supply-cart-action" required><option value="ISSUE">Pulled Out</option><option value="RETURN">Returned</option><option value="RECEIVE" data-manager-only>Restocked (storeroom)</option></select></label>
+            <label>Search supplies<input id="kitchen-supply-search" type="search" placeholder="Search by supply name" autocomplete="off"></label>
+            <div id="kitchen-supply-search-results" class="table-card" role="listbox" aria-label="Available supplies"></div>
+            <h3>Items in this movement</h3>
+            <div id="kitchen-supply-cart-items" class="table-card"><p class="muted">Search and add supplies to begin.</p></div>
+            <label>Note / Reason<textarea name="note" id="kitchen-supply-cart-note" rows="2" maxlength="500" placeholder="Weekly kitchen restock or returned unused gloves"></textarea></label>
+            <p id="kitchen-supply-movement-status" class="muted" role="status" aria-live="polite"></p>
+            <button type="button" class="secondary" id="retry-kitchen-supply" hidden>Retry previous change</button>
+            <div class="form-actions"><button type="button" class="secondary" id="close-kitchen-supply-cart">Cancel</button><button type="submit" class="primary">Confirm</button></div>
+          </form>
+        </dialog>
+        <form id="kitchen-supply-add-form" class="card entry-form" hidden>
+          <h3>Add a supply item</h3>
+          <p class="muted">For items not already listed, such as Plastic bag (M) or Zonrox. New items start at zero; record a restock separately after checking the actual count.</p>
+          <label>Item name<input name="name" maxlength="100" required></label>
+          <div class="form-grid">
+            <label>Category<select name="category" required><option value="CLEANING">Cleaning</option><option value="PACKAGING">Packaging</option><option value="FUEL">Fuel</option><option value="OTHER">Other / confirm</option></select></label>
+            <label>Count unit<input name="unit" maxlength="20" required placeholder="bottle, pack, roll, kg"></label>
+            <label>Usual unit price (PHP)<input name="usualPrice" type="number" min="0" max="100000000000000" step="0.01" value="0" required></label>
+            <label>Low-stock point<input name="reorderPoint" type="number" min="0" max="1000000" step="any" value="0" required></label>
+          </div>
+          <p id="kitchen-supply-add-status" class="muted" role="status" aria-live="polite"></p>
+          <div class="form-actions"><button type="submit" class="primary">Add supply</button></div>
         </form>
       </section>
       <section class="view" data-panel="activity">
@@ -362,7 +405,8 @@
   <script src="/export-options.js"></script>
   <script src="/export-ui.js"></script>
   <script src="/takeout.js"></script>
+  <script src="/kitchen-supplies.js"></script>
   <script src="/approval-inbox.js"></script>
-  <script src="/app.js?v=payments-urgency-20261111-4"></script>
+  <script src="/app.js?v=kitchen-stock-20261115-1"></script>
 </body>
 </html>

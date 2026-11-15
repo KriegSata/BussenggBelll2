@@ -25,6 +25,32 @@ CREATE TABLE IF NOT EXISTS takeout_items (
 CREATE UNIQUE INDEX IF NOT EXISTS takeout_items_name_unique ON takeout_items (lower(name));
 CREATE TABLE IF NOT EXISTS stock_items (id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE, category TEXT NOT NULL, unit TEXT NOT NULL DEFAULT 'kg', item_type TEXT NOT NULL DEFAULT 'RAW' CHECK (item_type IN ('RAW','DISH')), on_hand DOUBLE PRECISION NOT NULL DEFAULT 0, reserved DOUBLE PRECISION NOT NULL DEFAULT 0, freezer DOUBLE PRECISION NOT NULL DEFAULT 0, reorder_point DOUBLE PRECISION NOT NULL DEFAULT 0, usual_price DOUBLE PRECISION NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS inventory_preferences (stock_item_id INTEGER PRIMARY KEY REFERENCES stock_items(id), visible INTEGER NOT NULL DEFAULT 1, removed INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS kitchen_supply_items (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('CLEANING','PACKAGING','FUEL','OTHER')),
+  unit TEXT NOT NULL,
+  usual_price NUMERIC(16,2) NOT NULL DEFAULT 0 CHECK (usual_price >= 0),
+  reorder_point NUMERIC(16,3) NOT NULL DEFAULT 0 CHECK (reorder_point >= 0 AND reorder_point <= 1000000),
+  storeroom_on_hand NUMERIC(16,3) NOT NULL DEFAULT 0 CHECK (storeroom_on_hand >= 0 AND storeroom_on_hand <= 1000000),
+  kitchen_on_hand NUMERIC(16,3) NOT NULL DEFAULT 0 CHECK (kitchen_on_hand >= 0 AND kitchen_on_hand <= 1000000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS kitchen_supply_items_name_unique ON kitchen_supply_items (lower(name));
+CREATE TABLE IF NOT EXISTS kitchen_supply_movements (
+  id SERIAL PRIMARY KEY,
+  supply_item_id INTEGER NOT NULL REFERENCES kitchen_supply_items(id),
+  action TEXT NOT NULL CHECK (action IN ('RECEIVE','ISSUE','RETURN','USE','WASTE')),
+  quantity NUMERIC(16,3) NOT NULL CHECK (quantity > 0 AND quantity <= 1000000),
+  unit TEXT NOT NULL,
+  storeroom_delta NUMERIC(16,3) NOT NULL,
+  kitchen_delta NUMERIC(16,3) NOT NULL,
+  actor_id TEXT NOT NULL REFERENCES users(id),
+  note TEXT NOT NULL DEFAULT '',
+  batch_reference TEXT,
+  created_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS kitchen_supply_movements_recent ON kitchen_supply_movements (created_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS requests (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, service TEXT NOT NULL, requested_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), status TEXT NOT NULL DEFAULT 'DRAFT', notes TEXT, created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, received_by TEXT REFERENCES users(id), received_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS request_items (id SERIAL PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id), kilos DOUBLE PRECISION NOT NULL CHECK (kilos > 0), unit_price NUMERIC(16,2) CHECK (unit_price >= 0), description TEXT NOT NULL DEFAULT '', unit TEXT);
 CREATE TABLE IF NOT EXISTS purchase_requests (id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE, request_id INTEGER REFERENCES requests(id), supplier_id INTEGER REFERENCES suppliers(id), status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (status IN ('PENDING_APPROVAL','HELD','DECLINED','APPROVED','PENDING_PAYMENT','PARTIAL','PAID')), total_estimate DOUBLE PRECISION NOT NULL DEFAULT 0, prepared_by TEXT NOT NULL REFERENCES users(id), approved_by TEXT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL, approved_at TIMESTAMPTZ, due_date DATE, invoice_description TEXT NOT NULL DEFAULT '');

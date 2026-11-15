@@ -129,6 +129,16 @@ Quantity adjustments require a reason, cannot go below reserved stock, and creat
 inventory ledger and audit entries. Restart the server after updating to create
 the inventory preferences table automatically.
 
+The Kitchen station's **Kitchen stock** page shows current tracked food stock and
+separately tracks supplies such as cleaning products, packaging, and fuel. Food
+ingredient use remains recorded through **Log cooking**. Owner/Manager can add
+supply items and record restocks into the storeroom; Kitchen can issue supplies
+to the kitchen, return usable items, record use, or log waste/damage. Each movement
+records the quantity, staff member, time, and optional note; a note is required
+for restocks and waste. New catalog items start with zero quantity, so record the
+physical count as a restock rather than guessing an opening balance. Plastic bag
+(M) and Zonrox can be added once their units and prices are confirmed.
+
 - One task at a time, large touch targets, decimal quantity entry, and visible
   keyboard focus. Use Tab to move between fields and Enter to submit the form.
 - Quantities start blank. Dish selection and service context stay ready for the
