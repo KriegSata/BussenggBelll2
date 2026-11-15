@@ -47,7 +47,9 @@ async function installCatalog(db) {
 }
 
 async function listKitchenSupplies(db) {
-  const items = await db.prepare(`SELECT ${quantityColumns} FROM kitchen_supply_items ORDER BY category, name`).all();
+  const items = await db.prepare(`SELECT *, usual_price AS "usualPrice", reorder_point AS "reorderPoint",
+      storeroom_on_hand AS "storeroomOnHand", kitchen_on_hand AS "kitchenOnHand"
+    FROM kitchen_supply_items ORDER BY category, name`).all();
   const movements = await db.prepare(`SELECT MIN(m.id) AS id, m.batch_reference AS "batchReference", m.action, m.note, m.created_at AS "createdAt",
       u.name AS "actorName", json_agg(json_build_object('name', i.name, 'quantity', m.quantity, 'unit', m.unit) ORDER BY i.name) AS items
     FROM kitchen_supply_movements m
