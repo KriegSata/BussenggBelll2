@@ -14,7 +14,7 @@ test.before(async () => {
   cleanupDatabase = await require("./helpers/postgres").createTestDatabase();
   ({ server } = require("../src/server"));
   ({ db } = require("../src/db"));
-  await require("../src/db").ready;
+  await require('../src/database/migrate').ready;
   await new Promise((resolve) => server.listen(0, resolve));
   address = server.address();
   baseUrl = `http://127.0.0.1:${address.port}`;
@@ -209,22 +209,27 @@ test("bootstrap provides all station users and inventory", async () => {
   assert.ok(body.items.some((item) => item.name === "Shrimp"));
 });
 
-test("delivery creates immutable acknowledgement receipt and accepted stock", async () => {
+test("Kitchen receives deliveries while Accountant gets read-only delivery rows", async () => {
   const before = (await request("/api/inventory")).body.items.find((item) => item.name === "Rice").onHand;
   const delivery = await request("/api/deliveries", {
     method: "POST",
-    headers: { "x-user-id": "accountant-1" },
+    headers: { "x-user-id": "kitchen-1" },
     body: JSON.stringify({ supplierName: "Pasil Seafood Market", photoPath: "receipt.jpg", items: [{ stockItemId: 5, kilos: 4, acceptedKilos: 4, rejectedKilos: 0 }] })
   });
   assert.equal(delivery.response.status, 201);
   assert.equal(delivery.body.receipt.action, "DELIVERY_RECEIVED");
-  assert.equal(delivery.body.receipt.actor_id, "accountant-1");
+  assert.equal(delivery.body.receipt.actor_id, "kitchen-1");
   const after = (await request("/api/inventory")).body.items.find((item) => item.name === "Rice").onHand;
   assert.equal(after, before + 4);
   const custody = await request(`/api/custody?sourceReference=${encodeURIComponent(delivery.body.delivery.reference)}`);
   assert.equal(custody.body.receipts.length, 1);
-  assert.equal(custody.body.receipts[0].actor_name, "Receiving Accountant");
+  assert.equal(custody.body.receipts[0].actor_name, "Kitchen Lead");
   assert.equal(custody.body.receipts[0].service, null);
+  const view = await request('/api/deliveries', { headers: { 'x-user-id': 'accountant-1' } });
+  assert.equal(view.response.status, 200);
+  assert.ok(view.body.deliveries.some(row => row.reference === delivery.body.delivery.reference && row.item_name === 'Rice' && row.accepted_kilos === 4));
+  assert.equal((await request('/api/deliveries', { headers: { 'x-user-id': 'kitchen-1' } })).response.status, 403);
+  assert.equal((await request('/api/deliveries', { method: 'POST', headers: { 'x-user-id': 'accountant-1' }, body: JSON.stringify({ items: [{ stockItemId: 5, kilos: 1 }] }) })).response.status, 403);
 });
 
 test('activity receipts expose cooking and service periods, including correction notes', async () => {
@@ -315,7 +320,7 @@ test("kiosk opens without authentication headers", async () => {
 
 test("simultaneous keyed deliveries save once and replay the same receipt", async () => {
   const before = (await request('/api/inventory')).body.items.find((item) => item.id === 5).onHand;
-  const options = { method: 'POST', headers: { 'idempotency-key': 'duplicate-delivery', 'x-user-id': 'accountant-1' }, body: JSON.stringify({ supplierName: 'Test supplier', items: [{ stockItemId: 5, kilos: 3 }] }) };
+  const options = { method: 'POST', headers: { 'idempotency-key': 'duplicate-delivery', 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ supplierName: 'Test supplier', items: [{ stockItemId: 5, kilos: 3 }] }) };
   const results = await Promise.all(Array.from({ length: 6 }, () => request('/api/deliveries', options)));
   assert.ok(results.every((result) => result.response.status === 201));
   assert.equal(new Set(results.map((result) => result.body.receipt.id)).size, 1);
@@ -463,7 +468,7 @@ test("inventory turnover report returns per-item ratios", async () => {
 });
 
 test("supplier performance report aggregates deliveries", async () => {
-  await request('/api/deliveries', { method: 'POST', headers: { 'x-user-id': 'accountant-1' }, body: JSON.stringify({ supplierName: 'Report Supplier', items: [{ stockItemId: 5, kilos: 2 }] }) });
+  await request('/api/deliveries', { method: 'POST', headers: { 'x-user-id': 'kitchen-1' }, body: JSON.stringify({ supplierName: 'Report Supplier', items: [{ stockItemId: 5, kilos: 2 }] }) });
   const report = await request('/api/reports/supplier-performance', { headers: { 'x-user-id': 'owner-1' } });
   assert.equal(report.response.status, 200);
   const supplier = report.body.suppliers.find((row) => row.supplier_name === 'Report Supplier');

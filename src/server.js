@@ -2,7 +2,8 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { db, now, ready } = require("./db");
+const { db, now } = require("./db");
+const { ready } = require("./database/migrate");
 const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/backup");
 
 const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inventory");
@@ -18,12 +19,10 @@ const { listCookedBatches, displayCookedBatch } = require('./cooked-batches');
 const { appendRevision, ensureBaseline, historyFor } = require('./eod-history');
 const { eligibleSpoilage, linkedSpoilage } = require('./eod-spoilage');
 const PAYMENT_ALLOWANCE_RATE = 0.05;
+const PAYABLE_PURCHASE_STATUSES = ['APPROVED', 'PENDING_PAYMENT', 'PARTIAL'];
 
 const { reportRange, reportDate, reportTotals } = require('./reporting');
 const { exportStock } = require('./export-stock');
-const replenishment = require('./replenishment');
-const paymentDocuments = require('./payment-documents');
-const itemCosts = require('./item-costs');
 
 const roleNames = {
   OWNER: "Owner / SuperAdmin",
@@ -241,6 +240,31 @@ async function route(req, res) {
         await db.exec("BEGIN");
         res.submission = { key, fingerprint };
       }
+    } else if (['PUT', 'PATCH'].includes(req.method)) {
+      // Read JSON request bodies for update routes too; previously only POST
+      // requests populated req.parsedBody, leaving PUT payloads undefined.
+      req.parsedBody = await parseJson(req);
+    }
+    if (req.method === 'POST' && pathname === '/api/payments/request-price-approval') {
+      const user = await requireUser(req, res, ['ACCOUNTANT']);
+      if (!user) return;
+      const { invoice_id, original_price, requested_price, quantity, reason } = req.parsedBody;
+      const invoiceId = Number(invoice_id), originalPrice = Number(original_price), requestedPrice = Number(requested_price), qty = Number(quantity);
+      if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || !Number.isFinite(originalPrice) || originalPrice < 0 || !Number.isFinite(requestedPrice) || requestedPrice < 0 || requestedPrice > 1000000 || !Number.isFinite(qty) || qty <= 0 || typeof reason !== 'string' || !reason.trim() || reason.length > 500) return await json(res, 400, { error: 'Invoice, prices, quantity, and a reason are required.' });
+      const invoice = await db.prepare("SELECT id, reference, status FROM purchase_requests WHERE id=?").get(invoiceId);
+      if (!invoice || !PAYABLE_PURCHASE_STATUSES.includes(invoice.status)) return await json(res, 409, { error: 'Only payable invoices can request a price change.' });
+      const result = await db.prepare(`INSERT INTO approvals (invoice_id,requested_by,type,original_price,requested_price,status,reason,created_at)
+        VALUES (?,?,'Price Change',?,?,'Pending',?,?) RETURNING *`).run(invoiceId,user.id,originalPrice,requestedPrice,reason.trim(),now());
+      await audit(user,'PRICE_CHANGE_APPROVAL_REQUESTED','purchase_request',invoiceId,{ approvalId: result.lastInsertRowid, reference: invoice.reference, originalPrice, requestedPrice, quantity: qty, reason: reason.trim() });
+      return await json(res,201,{ approval: result });
+    }
+    if (req.method === 'GET' && pathname === '/api/approvals/price-changes') {
+      const user = await requireUser(req,res,['OWNER','MANAGER']);
+      if (!user) return;
+      const approvals = await db.prepare(`SELECT a.*,p.reference AS invoice_reference,s.name AS supplier_name,u.name AS requested_by_name
+        FROM approvals a JOIN purchase_requests p ON p.id=a.invoice_id LEFT JOIN suppliers s ON s.id=p.supplier_id JOIN users u ON u.id=a.requested_by
+        WHERE a.status='Pending' ORDER BY a.created_at DESC,a.id DESC`).all();
+      return await json(res,200,{approvals});
     }
     if (pathname === '/api/takeout' && req.method === 'GET') {
       const user = await requireUser(req, res);
@@ -257,7 +281,6 @@ async function route(req, res) {
       await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
       try {
         const result = pathname.endsWith('/manage') ? await changeTakeout(db, user, req.parsedBody, audit, now) : await recordTakeout(db, user, req.parsedBody, audit, now, createCustodyReceipt);
-        if (pathname === '/api/takeout/record' && req.parsedBody.action === 'PREPARE') await replenishment.propose(db,Number(req.parsedBody.rawStockItemId),user,audit);
         await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
         return await json(res, 200, result);
       } catch (error) {
@@ -318,7 +341,6 @@ async function route(req, res) {
           }
         }
         await db.prepare("INSERT INTO reversals (receipt_id, created_at) VALUES (?, ?)").run(original.id, now());
-        for (const item of items) if(item.stockItemId) await replenishment.propose(db,Number(item.stockItemId),user,audit);
         const receipt = await createCustodyReceipt(user, { sourceType: original.source_type, sourceReference: original.source_reference, action: "REVERSED", correctionOf: original.id, kilos: original.kilos, items, deviceId: req.parsedBody.deviceId, condition: "Entry undone; original receipt retained" });
         await audit(user, "ENTRY_REVERSED", "custody_receipt", original.id);
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
@@ -678,8 +700,6 @@ async function route(req, res) {
       if (!user) return;
       return await json(res, 200, { requests: await db.prepare(`
         SELECT r.*, u.name AS requested_by_name,
-          (SELECT p.reference FROM purchase_requests p WHERE p.request_id=r.id ORDER BY p.id DESC LIMIT 1) AS purchase_reference,
-          (SELECT h.status FROM hermes_purchase_orders h JOIN purchase_requests p ON p.id=h.purchase_request_id WHERE p.request_id=r.id ORDER BY h.id DESC LIMIT 1) AS hermes_status,
           (SELECT COALESCE(SUM(kilos), 0) FROM request_items ri WHERE ri.request_id = r.id) AS kilos,
           (SELECT CASE WHEN COUNT(unit_price) = COUNT(*) THEN SUM(kilos::numeric * unit_price) END FROM request_items ri WHERE ri.request_id = r.id) AS total_cost,
           (SELECT json_agg(json_build_object('stockItemId', ri.stock_item_id, 'name', s.name, 'description', ri.description, 'unit', COALESCE(ri.unit, s.unit), 'quantity', ri.kilos, 'unitPrice', ri.unit_price, 'total', ri.kilos::numeric * ri.unit_price) ORDER BY ri.id)
@@ -719,18 +739,97 @@ async function route(req, res) {
     if (req.method === "GET" && pathname === "/api/purchases") {
       const user = await requireUser(req, res);
       if (!user) return;
-      const approvedOnly = url.searchParams.get('status') === 'APPROVED';
+      const approvedOnly = ['APPROVED', 'PENDING_PAYMENT'].includes(url.searchParams.get('status'));
+      const supplierPaymentDetails = ['ACCOUNTANT', 'MANAGER', 'OWNER'].includes(user.role);
       return await json(res, 200, { purchases: await db.prepare(`
-        SELECT p.*, u.name AS prepared_by_name, a.name AS approved_by_name, s.name AS supplier_name,
+        SELECT p.*, s.id AS supplier_id, s.name AS supplier_name, COALESCE(s.category,s.source_type) AS supplier_category,
+          ${supplierPaymentDetails ? 's.bank_name, s.account_name, s.account_number, s.payment_instructions' : 'NULL AS bank_name, NULL AS account_name, NULL AS account_number, NULL AS payment_instructions'},
+          u.name AS prepared_by_name, a.name AS approved_by_name,
           ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
-          ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total
+          CASE WHEN EXISTS (SELECT 1 FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id)
+            THEN COALESCE((SELECT SUM(effective_pi.kilos * COALESCE(effective_pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = effective_pi.id ORDER BY adjustment.id DESC LIMIT 1), effective_pi.estimated_price)) FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id), p.total_estimate)
+            ELSE COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_request_id = p.id AND adjustment.purchase_item_id IS NULL ORDER BY adjustment.id DESC LIMIT 1), p.total_estimate)
+          END AS effective_total_estimate,
+          COALESCE((SELECT payment_read.is_read FROM payment_invoice_reads payment_read WHERE payment_read.user_id = ? AND payment_read.purchase_request_id = p.id), FALSE) AS is_read,
+          ROUND((COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = p.id), 0))::numeric, 2) AS payment_total,
+          ROUND((COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = p.id AND status = 'RELEASED'), 0))::numeric, 2) AS released_total,
+          COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'draftPrice', pi.draft_price, 'actualPaidPrice', COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price), 'actualPaidReason', (SELECT adjustment.reason_for_change FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
+            FROM purchase_items pi JOIN stock_items si ON si.id = pi.stock_item_id WHERE pi.purchase_request_id = p.id), '[]'::json) AS items
         FROM purchase_requests p
         JOIN users u ON u.id = p.prepared_by
         LEFT JOIN users a ON a.id = p.approved_by
         LEFT JOIN suppliers s ON s.id = p.supplier_id
-        ${approvedOnly ? "WHERE p.status = 'APPROVED'" : ''}
+        ${approvedOnly ? "WHERE p.status IN ('APPROVED', 'PENDING_PAYMENT', 'PARTIAL')" : ''}
         ORDER BY p.id DESC ${approvedOnly ? '' : 'LIMIT 100'}
-      `).all(PAYMENT_ALLOWANCE_RATE) });
+      `).all(PAYMENT_ALLOWANCE_RATE, user.id) });
+    }
+    if (req.method === 'PUT' && pathname === '/api/purchases/draft-prices') {
+      const user = await requireUser(req, res, ['ACCOUNTANT']);
+      if (!user) return;
+      // Accept the current { priceChanges } payload plus the prior array and
+      // { items } shapes so older clients can still save during rollout.
+      const items = Array.isArray(req.parsedBody)
+        ? req.parsedBody
+        : req.parsedBody?.priceChanges ?? req.parsedBody?.items;
+      if (!Array.isArray(items) || items.length < 1 || items.length > 100) return await json(res, 400, { error: 'Submit between 1 and 100 price changes.' });
+      const changes = items.map(item => ({
+        purchaseRequestId: Number(item.invoice_id ?? item.purchaseRequestId),
+        purchaseItemId: Number(item.purchase_item_id ?? item.purchaseItemId),
+        originalPrice: Number(item.original_price ?? item.originalPrice),
+        draftPrice: Number(item.draft_price ?? item.draftPrice)
+      }));
+      if (changes.some(item => !Number.isSafeInteger(item.purchaseRequestId) || item.purchaseRequestId <= 0 || !Number.isSafeInteger(item.purchaseItemId) || item.purchaseItemId <= 0 || !Number.isFinite(item.originalPrice) || item.originalPrice < 0 || !Number.isFinite(item.draftPrice) || item.draftPrice < 0 || item.draftPrice > 1000000)) return await json(res, 400, { error: 'Each change needs valid invoice, item, original price, and draft price values.' });
+      if (new Set(changes.map(item => item.purchaseItemId)).size !== changes.length) return await json(res, 400, { error: 'An invoice item may only appear once in a batch.' });
+
+      await db.exec('BEGIN');
+      try {
+        const savedItems = [];
+        for (const change of changes) {
+          const item = await db.prepare(`SELECT pi.id, pi.estimated_price, pr.status
+            FROM purchase_items pi JOIN purchase_requests pr ON pr.id=pi.purchase_request_id
+            WHERE pi.id=? AND pi.purchase_request_id=? FOR UPDATE`).get(change.purchaseItemId, change.purchaseRequestId);
+          if (!item || !PAYABLE_PURCHASE_STATUSES.includes(item.status)) return await json(res, 404, { error: `Payable invoice item ${change.purchaseItemId} was not found.` });
+          if (Math.abs(Number(item.estimated_price) - change.originalPrice) > 0.005) return await json(res, 409, { error: `The PO price for item ${change.purchaseItemId} changed. Refresh and review again.` });
+          if (change.draftPrice < change.originalPrice * 0.95 || change.draftPrice > change.originalPrice * 1.05) return await json(res, 409, { error: 'Draft prices outside the 5% range require Owner approval.' });
+          const saved = await db.prepare('UPDATE purchase_items SET draft_price=? WHERE id=? RETURNING id,draft_price').get(change.draftPrice, change.purchaseItemId);
+          await audit(user, 'PURCHASE_PRICE_DRAFT_SAVED', 'purchase_item', item.id, { purchaseRequestId: change.purchaseRequestId, originalPrice: change.originalPrice, draftPrice: change.draftPrice });
+          savedItems.push(saved);
+        }
+        await db.exec('COMMIT');
+        return await json(res, 200, { ok: true, count: savedItems.length, items: savedItems });
+      } catch (error) {
+        await db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+    const draftPriceAction = pathname.match(/^\/api\/purchases\/(\d+)\/draft-price$/);
+    if (req.method === 'PUT' && draftPriceAction) {
+      const user = await requireUser(req, res, ['ACCOUNTANT']);
+      if (!user) return;
+      const purchaseId = Number(draftPriceAction[1]);
+      const { purchaseItemId, originalPrice, draftPrice } = req.parsedBody;
+      if (!Number.isSafeInteger(Number(purchaseItemId)) || Number(purchaseItemId) <= 0 || !Number.isFinite(Number(originalPrice)) || !Number.isFinite(Number(draftPrice)) || Number(draftPrice) < 0 || Number(draftPrice) > 1000000) return await json(res, 400, { error: 'A valid item and draft price are required.' });
+      const item = await db.prepare(`SELECT pi.id, pi.estimated_price, pr.status FROM purchase_items pi JOIN purchase_requests pr ON pr.id=pi.purchase_request_id WHERE pi.id=? AND pi.purchase_request_id=?`).get(Number(purchaseItemId), purchaseId);
+      if (!item || !PAYABLE_PURCHASE_STATUSES.includes(item.status)) return await json(res, 404, { error: 'Payable invoice item not found.' });
+      if (Math.abs(Number(item.estimated_price) - Number(originalPrice)) > 0.005) return await json(res, 409, { error: 'The PO price changed. Refresh and review the invoice again.' });
+      if (Number(draftPrice) < Number(originalPrice) * 0.95 || Number(draftPrice) > Number(originalPrice) * 1.05) return await json(res, 409, { error: 'Draft prices outside the 5% range require Owner approval.' });
+      const saved = await db.prepare('UPDATE purchase_items SET draft_price=? WHERE id=? RETURNING id,draft_price').get(Number(draftPrice), Number(purchaseItemId));
+      await audit(user, 'PURCHASE_PRICE_DRAFT_SAVED', 'purchase_item', item.id, { purchaseId, originalPrice: Number(originalPrice), draftPrice: Number(draftPrice) });
+      return await json(res, 200, { item: saved });
+    }
+    const paymentReadAction = pathname.match(/^\/api\/purchases\/(\d+)\/read$/);
+    if (req.method === "POST" && paymentReadAction) {
+      const user = await requireUser(req, res, ["ACCOUNTANT"]);
+      if (!user) return;
+      const purchaseId = Number(paymentReadAction[1]);
+      const purchase = await db.prepare("SELECT id, status FROM purchase_requests WHERE id = ?").get(purchaseId);
+      if (!purchase) return await json(res, 404, { error: "Invoice not found." });
+      if (!PAYABLE_PURCHASE_STATUSES.includes(purchase.status)) return await json(res, 409, { error: "Only payable invoices can be marked read." });
+      const readAt = now();
+      await db.prepare(`INSERT INTO payment_invoice_reads (user_id, purchase_request_id, is_read, read_at)
+        VALUES (?, ?, TRUE, ?) ON CONFLICT (user_id, purchase_request_id)
+        DO UPDATE SET is_read = TRUE, read_at = EXCLUDED.read_at`).run(user.id, purchaseId, readAt);
+      return await json(res, 200, { ok: true, purchaseRequestId: purchaseId, is_read: true, read_at: readAt });
     }
     if (req.method === "GET" && pathname === "/api/payments") {
       const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
@@ -754,18 +853,22 @@ async function route(req, res) {
         if (!['CASH', 'BANK', 'GCASH'].includes(method)) return await json(res, 400, { error: 'A valid payment method is required.' });
         clauses.push('p.method = ?'); params.push(method);
       }
+      const supplier = url.searchParams.get('supplier');
+      if (supplier) { clauses.push("EXISTS (SELECT 1 FROM purchase_requests filter_pr LEFT JOIN suppliers filter_s ON filter_s.id = filter_pr.supplier_id WHERE filter_pr.id = p.purchase_request_id AND filter_s.name ILIKE ?)"); params.push(`%${supplier}%`); }
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
       const total = (await db.prepare(`SELECT COUNT(*) AS count FROM payments p ${where}`).get(...params)).count;
       const limit = url.searchParams.has('page') ? 5 : 100;
       const totalPages = Math.max(1, Math.ceil(total / limit));
       const page = Math.min(requestedPage, totalPages);
       return await json(res, 200, { page, total, totalPages, payments: await db.prepare(`
-        SELECT p.*, pr.reference AS purchase_reference, u.name AS prepared_by_name,
+        SELECT p.*, pr.reference AS purchase_reference, s.name AS supplier_name, u.name AS prepared_by_name,
           a.name AS approved_by_name, r.name AS released_by_name,
           pr.total_estimate, ROUND((pr.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
-          ROUND(((SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id))::numeric, 2) AS payment_total
+          ROUND(((SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id AND status = 'RELEASED'))::numeric, 2) AS payment_total,
+          ROUND((pr.total_estimate - (SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id AND status = 'RELEASED'))::numeric, 2) AS remaining_balance
         FROM payments p
         JOIN purchase_requests pr ON pr.id = p.purchase_request_id
+        LEFT JOIN suppliers s ON s.id = pr.supplier_id
         JOIN users u ON u.id = p.prepared_by
         LEFT JOIN users a ON a.id = p.approved_by
         LEFT JOIN users r ON r.id = p.released_by
@@ -788,34 +891,75 @@ async function route(req, res) {
       if (status === "APPROVED") await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchase.reference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
       return await json(res, 200, { purchase: await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId) });
     }
-    if (req.method === 'GET' && pathname === '/api/payment-obligations') {
-      if (!await requireUser(req,res,['OWNER','MANAGER','ACCOUNTANT'])) return;
-      return await json(res,200,{obligations:await paymentDocuments.obligations(db)});
-    }
-    const invoiceRoute=pathname.match(/^\/api\/purchases\/(\d+)\/invoice$/);
-    if (invoiceRoute && ['GET','POST'].includes(req.method)) {
-      const actor=await requireUser(req,res,req.method==='POST'?['ACCOUNTANT']:['OWNER','MANAGER','ACCOUNTANT']);
-      if (!actor) return;
-      const purchaseId=Number(invoiceRoute[1]);
-      if (!await db.prepare("SELECT id FROM purchase_requests WHERE id=? AND status='APPROVED'").get(purchaseId)) return await json(res,404,{error:'Approved purchase not found.'});
-      if (req.method==='GET') {
-        const invoice=await db.prepare('SELECT * FROM purchase_invoices WHERE purchase_request_id=?').get(purchaseId);
-        if (invoice && url.searchParams.get('metadata')!=='1') {
-          try { invoice.file=paymentDocuments.attachment(invoice); }
-          catch(error) { return await json(res,error.status||400,{error:error.message}); }
-        }
-        return await json(res,200,{invoice:invoice||null,items:await paymentDocuments.invoiceItems(db,purchaseId)});
-      }
-      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+    if (req.method === "POST" && pathname === "/api/payments/batch") {
+      const user = await requireUser(req, res, ["ACCOUNTANT"]);
+      if (!user) return;
+      const { purchaseRequestIds: ids, method, priceAdjustments } = req.parsedBody;
+      const batchAmountInput = req.parsedBody.paid_amount;
+      const validPrice = value => /^(?:\d+)(?:\.\d{1,2})?$/.test(String(value)) && Number.isFinite(Number(value)) && Number(value) <= 1000000;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => !Number.isSafeInteger(Number(id)) || Number(id) <= 0) || new Set(ids.map(Number)).size !== ids.length || !["CASH", "BANK", "GCASH"].includes(method) || !Array.isArray(priceAdjustments) || priceAdjustments.length < ids.length || priceAdjustments.length > 500 || priceAdjustments.some(line => !line || !ids.map(Number).includes(Number(line.invoice_id)) || (line.purchase_item_id !== null && (!Number.isSafeInteger(Number(line.purchase_item_id)) || Number(line.purchase_item_id) <= 0)) || !validPrice(line.original_price) || !validPrice(line.actual_paid_price) || (line.reason_for_change != null && !["Market Fluctuation", "Supplier Discount", "Correction"].includes(line.reason_for_change)))) return await json(res, 400, { error: "Each selected invoice needs valid item prices and any required price-change reason." });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
-        await paymentDocuments.saveInvoice(db,purchaseId,actor,req.parsedBody,audit);
-        await createCustodyReceipt(actor,{sourceType:'PURCHASE_INVOICE',sourceReference:String(purchaseId),action:'INVOICE_RECORDED',kilos:0,
-          condition:'Invoice and deadline recorded',items:[{invoiceReference:req.parsedBody.invoiceReference,amount:req.parsedBody.invoiceAmount,dueDate:req.parsedBody.dueDate}]});
-        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
-        return await json(res,200,{ok:true});
-      } catch(error) {
-        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
-        return await json(res,error.status||400,{error:error.message});
+        const invoices = await db.prepare(`SELECT pr.*, s.name AS supplier_name,
+          COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id=pr.id),0) AS payment_total,
+          COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id=pr.id AND status='RELEASED'),0) AS released_total
+          FROM purchase_requests pr LEFT JOIN suppliers s ON s.id=pr.supplier_id
+          WHERE pr.id IN (${ids.map(()=>'?').join(',')}) FOR UPDATE OF pr`).all(...ids.map(Number));
+        if (invoices.length !== ids.length || !invoices[0].supplier_id || invoices.some(invoice => invoice.supplier_id !== invoices[0].supplier_id)) throw new Error("A batch must contain invoices from one supplier only.");
+        invoices.sort((a, b) => ids.map(Number).indexOf(a.id) - ids.map(Number).indexOf(b.id));
+        const validPaidAmount = /^(?:\d+)(?:\.\d{1,2})?$/.test(String(batchAmountInput)) && Number.isFinite(Number(batchAmountInput)) && Number(batchAmountInput) > 0;
+        if (!validPaidAmount) throw new Error('Enter a valid positive payment amount.');
+        let amountToAllocate = Math.round(Number(batchAmountInput) * 100) / 100;
+        const payments = [];
+        for (const invoice of invoices) {
+          if (!PAYABLE_PURCHASE_STATUSES.includes(invoice.status)) throw new Error(`Invoice ${invoice.reference} is not ready for payment.`);
+          const purchaseItems = await db.prepare('SELECT id, kilos AS quantity, estimated_price AS original_price FROM purchase_items WHERE purchase_request_id = ? ORDER BY id').all(invoice.id);
+          const totalKilos = purchaseItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+          const invoiceLines = priceAdjustments.filter(line => Number(line.invoice_id) === invoice.id);
+          if (purchaseItems.length) {
+            if (invoiceLines.length !== purchaseItems.length || invoiceLines.some(line => line.purchase_item_id == null) || new Set(invoiceLines.map(line => Number(line.purchase_item_id))).size !== purchaseItems.length) throw new Error(`Invoice ${invoice.reference} must include exactly one price for every purchase item.`);
+          } else if (invoiceLines.length !== 1 || invoiceLines[0].purchase_item_id != null) throw new Error(`Invoice ${invoice.reference} needs one invoice-total price line.`);
+          let actualInvoiceTotal = 0;
+          const changedLines = [];
+          for (const item of purchaseItems.length ? purchaseItems : [{ id: null, quantity: 1, original_price: invoice.total_estimate }]) {
+            const line = invoiceLines.find(entry => purchaseItems.length ? Number(entry.purchase_item_id) === item.id : entry.purchase_item_id == null);
+            if (!line || Math.abs(Number(line.original_price) - Number(item.original_price)) > 0.005) throw new Error(`The original PO price for ${invoice.reference} changed. Reload the invoice and review it again.`);
+            const actualPrice = Number(line.actual_paid_price);
+            const originalPrice = Number(item.original_price);
+            if (Math.abs(actualPrice - originalPrice) > 0.005 && !["Market Fluctuation", "Supplier Discount", "Correction"].includes(line.reason_for_change)) throw new Error(`A reason is required for the price change on ${invoice.reference}.`);
+            if (Math.abs(actualPrice - originalPrice) <= 0.005 && line.reason_for_change != null) throw new Error(`Remove the price-change reason for unchanged items on ${invoice.reference}.`);
+            actualInvoiceTotal += Number(item.quantity) * actualPrice;
+            if (Math.abs(actualPrice - originalPrice) > 0.005) changedLines.push({ purchaseItemId: item.id, quantity: Number(item.quantity), originalPrice: Number(originalPrice.toFixed(2)), actualPrice: Number(actualPrice.toFixed(2)), reason: line.reason_for_change });
+          }
+          actualInvoiceTotal = Math.round(actualInvoiceTotal * 100) / 100;
+          const remainingBefore = Math.max(0, Math.round((actualInvoiceTotal - Number(invoice.released_total)) * 100) / 100);
+          const amount = Math.min(remainingBefore, amountToAllocate);
+          amountToAllocate = Math.round((amountToAllocate - amount) * 100) / 100;
+          const limit = Number((invoice.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
+          if (!amount) continue;
+          if (Number(invoice.payment_total) + amount > limit + 0.005) throw new Error(`Invoice ${invoice.reference} exceeds its authorization limit.`);
+          const reference = nextReference("PAY");
+          const result = await db.prepare(`INSERT INTO payments (reference,purchase_request_id,amount,paid_amount,method,status,prepared_by,approved_by,released_by,created_at,approved_at,released_at)
+            VALUES (?,?,?,?,?, 'RELEASED',?,?,?,?,?,?)`).run(reference,invoice.id,amount,amount,method,user.id,user.id,user.id,now(),now(),now());
+          const remaining = Math.max(0, Math.round((actualInvoiceTotal - Number(invoice.released_total) - amount) * 100) / 100);
+          await db.prepare("UPDATE purchase_requests SET status = ? WHERE id = ?").run(remaining > 0 ? 'PARTIAL' : 'PAID', invoice.id);
+          for (const line of changedLines) {
+            await db.prepare(`INSERT INTO payment_price_adjustments (payment_id,purchase_request_id,purchase_item_id,original_price,actual_paid_price,reason_for_change,actor_id,created_at)
+              VALUES (?,?,?,?,?,?,?,?)`).run(result.lastInsertRowid,invoice.id,line.purchaseItemId,line.originalPrice,line.actualPrice,line.reason,user.id,now());
+            await audit(user,"PAYMENT_PRICE_RECONCILED","payment",result.lastInsertRowid,{reference,purchaseReference:invoice.reference,purchaseItemId:line.purchaseItemId,quantity:line.quantity,originalPrice:line.originalPrice,actualPaidPrice:line.actualPrice,message:`Paid ₱${line.actualPrice.toFixed(2)} (Price adjusted from ₱${line.originalPrice.toFixed(2)})`,reasonForChange:line.reason});
+          }
+          await audit(user,"PAYMENT_PREPARED","payment",result.lastInsertRowid,{reference,amount,method,batch:true,totalKilos});
+          await audit(user,"PAYMENT_RELEASED","payment",result.lastInsertRowid,{reference,amount,method,batch:true,totalKilos,supplierId:invoice.supplier_id,supplierName:invoice.supplier_name,purchaseRequestId:invoice.id,purchaseReference:invoice.reference});
+          await createCustodyReceipt(user,{sourceType:"PAYMENT",sourceReference:reference,action:"PAYMENT_RELEASED",kilos:totalKilos,condition:method});
+          payments.push({ ...await db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid), remaining_balance: remaining });
+        }
+        if (amountToAllocate > 0.005) throw new Error('Payment amount exceeds the selected invoices’ remaining balances.');
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { payments });
+      } catch (error) {
+        if (res.submission) { await db.exec("ROLLBACK TO operation; RELEASE operation"); res.submission = null; }
+        else await db.exec("ROLLBACK");
+        return await json(res, 409, { error: error.message });
       }
     }
     if (req.method === "POST" && pathname === "/api/payments") {
@@ -824,30 +968,18 @@ async function route(req, res) {
       const body = req.parsedBody;
       const purchase = await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(Number(body.purchaseRequestId));
       const amount = Number(body.amount);
-      if (!purchase || !Number.isFinite(amount) || amount < 0 || !["CASH", "BANK", "GCASH"].includes(body.method)) return await json(res, 400, { error: "Valid purchase, amount, and payment method are required." });
-      if (purchase.status !== "APPROVED") return await json(res, 409, { error: "The purchase must be approved before a payment can be recorded." });
-      const purpose=body.paymentPurpose||'LEGACY';
-      if (!['LEGACY','ADVANCE','INVOICE'].includes(purpose)) return await json(res,400,{error:'Choose advance or invoice payment.'});
-      let deadline=null;
-      if (purpose!=='LEGACY') {
-        if (amount<=0) return await json(res,400,{error:'Enter a positive payment amount.'});
-        try { deadline=paymentDocuments.date(body.dueDate); } catch(error) { return await json(res,400,{error:error.message}); }
-        if (purpose==='ADVANCE' && body.method!=='CASH') return await json(res,400,{error:'Cash advances must use the Cash payment method.'});
-        if (purpose==='INVOICE' && !await db.prepare('SELECT purchase_request_id FROM purchase_invoices WHERE purchase_request_id=?').get(purchase.id)) return await json(res,400,{error:'Record the digital invoice for this purchase before its invoice payment.'});
-      }
-      const paidTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ? AND status!='DECLINED'").get(purchase.id)).total;
-      const authorizationLimit = Number((purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
-      if (paidTotal + amount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
+      if (!purchase || !Number.isFinite(amount) || amount <= 0 || !["CASH", "BANK", "GCASH"].includes(body.method)) return await json(res, 400, { error: "Valid purchase, positive amount, and payment method are required." });
+      if (!PAYABLE_PURCHASE_STATUSES.includes(purchase.status)) return await json(res, 409, { error: "The purchase must be approved before a payment can be recorded." });
+      const paidTotal = (await db.prepare("SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) AS total FROM payments WHERE purchase_request_id = ? AND status = 'RELEASED'").get(purchase.id)).total;
+      const roundedAmount = Math.round(amount * 100) / 100;
+      const authorizationLimit = Math.round(purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE) * 100) / 100;
+      if (paidTotal + roundedAmount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
       const reference = nextReference("PAY");
       const result = await db.prepare(`
         INSERT INTO payments (reference, purchase_request_id, amount, method, status, prepared_by, proof_photo, created_at)
         VALUES (?, ?, ?, ?, 'APPROVED', ?, ?, ?)
-      `).run(reference, purchase.id, amount, body.method, user.id, body.proofPhoto || null, now());
-      await db.prepare('UPDATE payments SET payment_purpose=?,due_date=? WHERE id=?').run(purpose,deadline,result.lastInsertRowid);
-      await audit(user, "PAYMENT_PREPARED", "payment", result.lastInsertRowid, { reference, amount, method: body.method,purpose,dueDate:deadline });
-      if(purpose!=='LEGACY') await createCustodyReceipt(user,{sourceType:'PAYMENT',sourceReference:reference,
-        action:purpose==='ADVANCE'?'CASH_ADVANCE_PREPARED':'INVOICE_PAYMENT_PREPARED',kilos:0,
-        condition:purpose==='ADVANCE'?'Cash advance · invoice may follow':'Invoice payment',items:[{amount,method:body.method,dueDate:deadline,purchaseReference:purchase.reference}]});
+      `).run(reference, purchase.id, roundedAmount, body.method, user.id, body.proofPhoto || null, now());
+      await audit(user, "PAYMENT_PREPARED", "payment", result.lastInsertRowid, { reference, amount: roundedAmount, method: body.method });
       return await json(res, 201, { payment: await db.prepare("SELECT * FROM payments WHERE id = ?").get(result.lastInsertRowid) });
     }
     const paymentAction = pathname.match(/^\/api\/payments\/(\d+)\/(approve|decline|release)$/);
@@ -871,7 +1003,10 @@ async function route(req, res) {
       } else {
         if (user.role !== "ACCOUNTANT") return await json(res, 403, { error: "Only the Accountant can release an approved payment." });
         if (payment.status !== "APPROVED") return await json(res, 409, { error: "Payment must be approved before release." });
-        await db.prepare("UPDATE payments SET status = 'RELEASED', released_by = ?, released_at = ? WHERE id = ?").run(user.id, now(), paymentId);
+        await db.prepare("UPDATE payments SET status = 'RELEASED', paid_amount = amount, released_by = ?, released_at = ? WHERE id = ?").run(user.id, now(), paymentId);
+        const invoice = await db.prepare(`SELECT pr.total_estimate, COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'),0) AS paid_total FROM purchase_requests pr WHERE pr.id = ?`).get(payment.purchase_request_id);
+        const remaining = Math.max(0, Math.round((Number(invoice.total_estimate) - Number(invoice.paid_total)) * 100) / 100);
+        await db.prepare("UPDATE purchase_requests SET status = ? WHERE id = ?").run(remaining > 0 ? 'PARTIAL' : 'PAID', payment.purchase_request_id);
         await audit(user, "PAYMENT_RELEASED", "payment", paymentId, { reference: payment.reference });
         await createCustodyReceipt(user, { sourceType: "PAYMENT", sourceReference: payment.reference, action: "PAYMENT_RELEASED", kilos: 0, condition: payment.method });
       }
@@ -909,20 +1044,6 @@ async function route(req, res) {
       const action = requestApproval[2];
       const request = await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId);
       if (!request) return await json(res, 404, { error: "Request not found." });
-      if (request.replenishment_stock_item_id && action === 'approve') {
-        if (request.status !== 'DRAFT') return await json(res,409,{error:'This replenishment request has already been reviewed.'});
-        await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
-        try {
-          const purchaseId=await replenishment.approve(db,request,user,req.parsedBody||{},audit);
-          const purchase=await db.prepare('SELECT reference FROM purchase_requests WHERE id=?').get(purchaseId);
-          await createCustodyReceipt(user,{sourceType:'PURCHASE_REQUEST',sourceReference:purchase.reference,action:'PURCHASE_APPROVED',kilos:0,condition:'Approved · awaiting Hermes connection'});
-          await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
-          return await json(res,200,{request:await db.prepare('SELECT * FROM requests WHERE id=?').get(requestId),purchaseId});
-        } catch(error) {
-          await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
-          return await json(res,error.status||400,{error:error.message});
-        }
-      }
       if (action === "received") {
         if (request.status !== "PENDING_FULFILLMENT") return await json(res, 409, { error: "Only fulfilled requests can be marked received." });
         await db.prepare("UPDATE requests SET status = 'RECEIVED', received_by = ?, received_at = ? WHERE id = ?").run(user.id, now(), requestId);
@@ -956,30 +1077,41 @@ async function route(req, res) {
       const nextStatus = action === "approve" ? "APPROVED" : action === "decline" ? "DECLINED" : action === "return" ? "RETURNED" : "CANCELLED";
       await db.prepare("UPDATE requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(nextStatus, action === "approve" ? user.id : null, action === "approve" ? now() : null, requestId);
       await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
-      if(request.replenishment_stock_item_id) await db.prepare("UPDATE alerts SET status='RESOLVED' WHERE source_reference=? AND status='OPEN'").run(request.reference);
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
     }
+    if (req.method === "GET" && pathname === "/api/deliveries") {
+      const user = await requireUser(req, res, ["ACCOUNTANT"]);
+      if (!user) return;
+      const deliveries = await db.prepare(`
+        SELECT d.reference, d.supplier_name, d.status, d.created_at,
+          receiver.name AS received_by_name, item.name AS item_name,
+          di.ordered_kilos, di.accepted_kilos, di.rejected_kilos, di.condition
+        FROM deliveries d
+        JOIN users receiver ON receiver.id = d.received_by AND receiver.role = 'KITCHEN'
+        JOIN delivery_items di ON di.delivery_id = d.id
+        JOIN stock_items item ON item.id = di.stock_item_id
+        WHERE d.status IN ('RECEIVED', 'REVERSED')
+        ORDER BY d.created_at DESC, d.id DESC, item.name
+      `).all();
+      return await json(res, 200, { deliveries });
+    }
     if (req.method === "POST" && pathname === "/api/deliveries") {
-      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one food item is required." });
-      const linkedPurchaseId=body.purchaseRequestId ? Number(body.purchaseRequestId) : null;
-      if (linkedPurchaseId && !await db.prepare("SELECT id FROM purchase_requests WHERE id=? AND status='APPROVED'").get(linkedPurchaseId)) return await json(res,400,{error:'Choose an approved purchase order.'});
       const entries = body.items.map((entry) => ({
         stockItemId: Number(entry.stockItemId),
         category: entry.category,
         name: typeof entry.name === "string" ? entry.name.trim().replace(/\s+/g, " ") : "",
         kilos: Number(entry.kilos),
         acceptedKilos: Number(entry.acceptedKilos ?? entry.kilos),
-        rejectedKilos: Number(entry.rejectedKilos ?? 0),
-        // Optional price paid per unit on this delivery. Null or omitted leaves the item's price alone.
-        unitPrice: entry.unitPrice === undefined || entry.unitPrice === null || entry.unitPrice === "" ? null : Number(entry.unitPrice)
-
+        rejectedKilos: Number(entry.rejectedKilos ?? 0)
       }));
       if (!entries.every((item) => (Number.isInteger(item.stockItemId) && item.stockItemId > 0 || item.name.length > 0 && item.name.length <= 100) && [item.kilos, item.acceptedKilos, item.rejectedKilos].every(Number.isFinite) && item.kilos > 0 && item.acceptedKilos >= 0 && item.rejectedKilos >= 0 && item.acceptedKilos + item.rejectedKilos <= item.kilos)) return await json(res, 400, { error: "A valid food and positive ordered kilos are required; accepted and rejected totals cannot exceed ordered kilos." });
       if (entries.some(item => item.category !== undefined && !buckets.includes(item.category))) return await json(res, 400, { error: "A valid inventory bucket is required." });
-      if (entries.some(item => item.unitPrice !== null && (!/^\d+(\.\d{1,2})?$/.test(String(item.unitPrice)) || !Number.isSafeInteger(Math.round(item.unitPrice * 100)) || item.unitPrice >= 1e14))) return await json(res, 400, { error: "Each unit price must be a valid nonnegative amount with up to 2 decimal places." });
+      const supplierName = typeof body.supplierName === 'string' ? body.supplierName.trim().replace(/\s+/g, ' ') : '';
+      if (!supplierName || supplierName.length > 160) return await json(res, 400, { error: 'Enter a valid supplier name to create the payment invoice.' });
       const reference = nextReference("DR");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
@@ -987,14 +1119,14 @@ async function route(req, res) {
         const items = [];
         for (const entry of entries) {
           let stock = entry.stockItemId > 0
-            ? await db.prepare("SELECT id, name, category, item_type FROM stock_items WHERE id = ?").get(entry.stockItemId)
-            : await db.prepare("SELECT id, name, category, item_type FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
+            ? await db.prepare("SELECT id, name, category, item_type, usual_price FROM stock_items WHERE id = ?").get(entry.stockItemId)
+            : await db.prepare("SELECT id, name, category, item_type, usual_price FROM stock_items WHERE lower(name) = lower(?)").get(entry.name);
           if (stock?.item_type === 'DISH') throw new Error('A valid raw material is required; prepared dishes cannot be received as raw stock.');
           if (stock && await db.prepare("SELECT 1 FROM inventory_preferences WHERE stock_item_id = ? AND removed = 1").get(stock.id)) throw new Error("A valid active item is required. Restore the removed item in Manage inventory first.");
           if (!stock && entry.stockItemId > 0) throw new Error("A valid stock item is required. Refresh the food list.");
           if (!stock) {
             const added = await db.prepare("INSERT INTO stock_items (name, category) VALUES (?, ?) ").run(entry.name, tracksStock(entry.name) ? (entry.category || RAW_FOOD) : GROCERY);
-            stock = { id: Number(added.lastInsertRowid), name: entry.name };
+            stock = { id: Number(added.lastInsertRowid), name: entry.name, usual_price: 0 };
             await audit(user, "FOOD_ADDED", "stock_item", stock.id, { name: stock.name });
           }
           if (entry.category !== undefined || !tracksStock(stock.name)) {
@@ -1003,21 +1135,32 @@ async function route(req, res) {
           }
           if (seen.has(stock.id)) throw new Error("A valid delivery must list each food once. Combine duplicate rows.");
           seen.add(stock.id);
-          items.push({ ...entry, stockItemId: stock.id, name: stock.name });
+          const unitPrice = Number(stock.usual_price || 0);
+          if (!Number.isFinite(unitPrice) || unitPrice <= 0) throw new Error(`Set a positive usual unit price for ${stock.name} before saving this delivery as a payable invoice.`);
+          items.push({ ...entry, stockItemId: stock.id, name: stock.name, unitPrice });
+        }
+        let supplier = await db.prepare("SELECT id FROM suppliers WHERE active=1 AND lower(btrim(name))=lower(?) ORDER BY id LIMIT 1").get(supplierName);
+        if (!supplier) {
+          const createdSupplier = await db.prepare("INSERT INTO suppliers (name,source_type,active) VALUES (?,'SUPPLIER',1) RETURNING id").get(supplierName);
+          supplier = createdSupplier;
+        }
+        const totalEstimate = Math.round(items.reduce((sum, item) => sum + item.acceptedKilos * item.unitPrice, 0) * 100) / 100;
+        if (totalEstimate <= 0) throw new Error('The delivered items need a positive invoice total.');
+        const invoiceReference = nextReference('INV');
+        const invoice = await db.prepare(`INSERT INTO purchase_requests
+          (reference,supplier_id,status,total_estimate,prepared_by,created_at,due_date,invoice_description)
+          VALUES (?,?,'PENDING_PAYMENT',?,?,?,CURRENT_DATE + 14,?) RETURNING id`).get(
+          invoiceReference, supplier.id, totalEstimate, user.id, now(), `Delivery ${reference}`
+        );
+        const addPurchaseItem = db.prepare(`INSERT INTO purchase_items (purchase_request_id,stock_item_id,kilos,estimated_price)
+          VALUES (?,?,?,?)`);
+        for (const item of items) {
+          if (item.acceptedKilos > 0) await addPurchaseItem.run(invoice.id, item.stockItemId, item.acceptedKilos, item.unitPrice);
         }
         const delivery = await db.prepare(`
-          INSERT INTO deliveries (reference, supplier_name, status, eta, receipt_photo, notes, received_by, created_at)
-          VALUES (?, ?, 'RECEIVED', ?, ?, ?, ?, ?)
-        `).run(reference, body.supplierName || "Unspecified supplier", body.eta || null, body.photoPath || null, body.notes || null, user.id, now());
-        if (linkedPurchaseId) {
-          for (const item of items) {
-            const ordered=await db.prepare('SELECT SUM(kilos) AS quantity FROM purchase_items WHERE purchase_request_id=? AND stock_item_id=?').get(linkedPurchaseId,item.stockItemId);
-            const received=await db.prepare(`SELECT COALESCE(SUM(di.accepted_kilos),0) AS quantity FROM delivery_items di JOIN deliveries d ON d.id=di.delivery_id
-              WHERE d.purchase_request_id=? AND di.stock_item_id=? AND NOT EXISTS(SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id=c.id WHERE c.source_type='DELIVERY' AND c.source_reference=d.reference)`).get(linkedPurchaseId,item.stockItemId);
-            if (!ordered?.quantity || Number(received.quantity)+item.acceptedKilos>Number(ordered.quantity)+1e-8) throw Object.assign(new Error('Accepted quantity exceeds the remaining quantity on the selected purchase order.'),{status:400});
-          }
-          await db.prepare('UPDATE deliveries SET purchase_request_id=? WHERE id=?').run(linkedPurchaseId,delivery.lastInsertRowid);
-        }
+          INSERT INTO deliveries (reference, purchase_request_id, supplier_name, status, eta, receipt_photo, notes, received_by, created_at)
+          VALUES (?, ?, ?, 'RECEIVED', ?, ?, ?, ?, ?)
+        `).run(reference, invoice.id, supplierName, body.eta || null, body.photoPath || null, body.notes || null, user.id, now());
         const addItem = await db.prepare(`
           INSERT INTO delivery_items (delivery_id, stock_item_id, ordered_kilos, accepted_kilos, rejected_kilos, condition)
           VALUES (?, ?, ?, ?, ?, ?)
@@ -1031,15 +1174,6 @@ async function route(req, res) {
               INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at)
               VALUES (?, 'RECEIPT_ACCEPTED', ?, ?, ?, ?)
             `).run(item.stockItemId, item.acceptedKilos, reference, user.id, now());
-            // A price reflects only the kilos actually accepted, and is recorded only when
-            // the caller sent one. Both writes share the delivery's transaction above.
-            if (item.unitPrice !== null) {
-              await db.prepare("UPDATE stock_items SET current_price = ?, price_updated_at = ? WHERE id = ?").run(item.unitPrice, now(), item.stockItemId);
-              await db.prepare(`INSERT INTO item_price_history
-                (stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at)
-                VALUES (?, ?, (SELECT (created_at AT TIME ZONE 'Asia/Manila')::date FROM deliveries WHERE id = ?), 'PURCHASE', ?, ?, ?, ?)`)
-                .run(item.stockItemId, item.unitPrice, delivery.lastInsertRowid, delivery.lastInsertRowid, user.id, `Delivery ${reference}`, now());
-            }
           }
         }
         const receipt = await createCustodyReceipt(user, {
@@ -1054,13 +1188,11 @@ async function route(req, res) {
         });
         if (items.some((item) => item.rejectedKilos > 0)) await createAlert("PARTIAL / REJECTED", `Delivery ${reference} has rejected or missing kilos.`, "MANAGER", reference, user);
         await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
-        await audit(user, "DELIVERY_RECEIVED", "delivery", delivery.lastInsertRowid, { reference });
-        for (const item of items) await replenishment.propose(db,item.stockItemId,user,audit);
+        await audit(user, "DELIVERY_RECEIVED", "delivery", delivery.lastInsertRowid, { reference, purchaseRequestId: invoice.id, invoiceReference, supplierId: supplier.id, totalEstimate, totalKilos: items.reduce((sum, item) => sum + item.acceptedKilos, 0) });
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
-        return await json(res, 201, { delivery: await db.prepare("SELECT * FROM deliveries WHERE id = ?").get(delivery.lastInsertRowid), receipt });
+        return await json(res, 201, { delivery: await db.prepare("SELECT * FROM deliveries WHERE id = ?").get(delivery.lastInsertRowid), invoice: await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(invoice.id), receipt });
       } catch (error) {
         await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
-        if(error.status) return await json(res,error.status,{error:error.message});
         throw error;
       }
     }
@@ -1120,7 +1252,6 @@ async function route(req, res) {
           condition: "COOKING_STARTED"
         });
         await audit(user, "BATCH_CREATED", "batch", result.lastInsertRowid, { reference });
-        await replenishment.propose(db,stockItemId,user,audit);
         await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
         return await json(res, 201, { batch: await db.prepare("SELECT * FROM batches WHERE id = ?").get(result.lastInsertRowid), receipt });
@@ -1257,12 +1388,6 @@ async function route(req, res) {
       `).all();
       return await json(res, 200, { suppliers });
     }
-    const itemCostRoute=pathname.match(/^\/api\/reports\/item-costs\/(\d+)$/);
-    if(req.method==='GET'&&itemCostRoute) {
-      if(!await requireUser(req,res,['OWNER','MANAGER','ACCOUNTANT']))return;
-      try { return await json(res,200,await itemCosts.detail(db,Number(itemCostRoute[1]),url.searchParams.get('period')||'monthly')); }
-      catch(error) { if(error.status)return await json(res,error.status,{error:error.message});throw error; }
-    }
     if (req.method === "GET" && pathname === "/api/reports/cost-tracking") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
       if (!user) return;
@@ -1293,7 +1418,7 @@ async function route(req, res) {
         ORDER BY ABS(COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'), 0) - pr.total_estimate) DESC
       `).all();
      const summary = { totalEstimated: purchases.reduce((s, r) => s + (r.estimated || 0), 0), totalPaid: payments.reduce((s, r) => s + r.total, 0) };
-      return await json(res, 200, { period, days, purchases, payments, variance, summary,items:await itemCosts.summary(db,range) });
+      return await json(res, 200, { period, days, purchases, payments, variance, summary });
     }
     if (req.method === "GET" && pathname === "/api/reports/fulfillment-times") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER", "ACCOUNTANT"]);
@@ -1327,7 +1452,35 @@ async function route(req, res) {
       const range = url.searchParams.has('period') ? reportRange(url) : null;
       const days = range ? range.days : Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
       if (!Number.isInteger(days)) throw new Error('A valid whole number of forecast days is required.');
-      const forecast = await replenishment.forecast(db,days,range);
+      const forecast = await db.prepare(`
+        WITH weekly_usage AS (
+          SELECT stock_item_id,
+            FLOOR(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - created_at)) / 604800)::integer AS weeks_ago,
+            SUM(kilos) AS kilos
+          FROM service_logs
+          WHERE kind IN ('REFILL', 'DISPLAY')
+            AND ${reportDate('created_at', range || days)}
+            AND NOT EXISTS (
+              SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id
+              WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || service_logs.id
+            )
+          GROUP BY stock_item_id, weeks_ago
+        ), usage AS (
+          SELECT stock_item_id, SUM(kilos) AS total_kilos,
+            COUNT(DISTINCT weeks_ago) AS observed_weeks,
+            SUM(kilos) * 7.0 / ? AS avg_weekly_kilos
+          FROM weekly_usage GROUP BY stock_item_id
+        )
+        SELECT s.id AS stock_item_id, s.name, s.category,
+          ROUND((COALESCE(u.total_kilos, 0))::numeric, 1) AS consumed_kilos,
+          COALESCE(u.observed_weeks, 0) AS observed_weeks,
+          ROUND((COALESCE(u.avg_weekly_kilos, 0))::numeric, 1) AS avg_weekly_kilos,
+          ROUND((COALESCE(u.avg_weekly_kilos, 0) * 2)::numeric, 1) AS forecast_next_2_weeks,
+          ROUND((GREATEST(0, COALESCE(u.avg_weekly_kilos, 0) * 2 - (s.on_hand - s.reserved) - s.freezer))::numeric, 1) AS suggested_reorder_kilos
+        FROM stock_items s LEFT JOIN usage u ON u.stock_item_id = s.id
+        WHERE ${trackedSql("s.")} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = s.id AND removed = 1)
+        ORDER BY forecast_next_2_weeks DESC, s.name
+      `).all(days);
       return await json(res, 200, { periodDays: days, forecast });
     }
     if (req.method === "GET" && pathname === "/api/reports/service-cost") {
@@ -1347,11 +1500,6 @@ async function route(req, res) {
         GROUP BY b.service ORDER BY estimated_food_cost DESC
       `).all();
       return await json(res, 200, { periodDays: days, services });
-    }
-    if (req.method === "GET" && pathname === "/api/reports/inventory-valuation") {
-      if (!await requireUser(req, res, ["MANAGER", "OWNER"])) return;
-      try { return await json(res, 200, await require('./inventory-valuation').report(db, url.searchParams.get('date'), url.searchParams.get('from'), url.searchParams.get('to'))); }
-      catch (error) { if (error.status) return await json(res, error.status, { error: error.message }); throw error; }
     }
     if (req.method === "GET" && pathname === "/api/backups") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER"]);

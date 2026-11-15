@@ -1,4 +1,4 @@
-# Tong Seafood Buffet Operations
+﻿# Tong Seafood Buffet Operations
 
 A fast, installable PWA for the Owner, Manager, Accountant, Kitchen, and
 Waiter stations. The server uses PostgreSQL through the `pg` npm package.
@@ -18,6 +18,10 @@ Open <http://localhost:3000>. No login is required. The workspace starts at the
 Kitchen station and remembers the selected station, task, and service on this
 device. The application stores its data in PostgreSQL. `DATABASE_URL` is required; use
 `PGSSL=disable` for a local non-TLS PostgreSQL instance.
+
+Set `TONG_DEMO=1` in the local environment to seed a repeatable payment-dashboard demo
+with pending invoices, supplier payment details, and completed payment history. The
+seed is safe to run more than once. Set `TONG_DEMO=0` to disable it.
 
 ## Shared development snapshot
 
@@ -99,7 +103,7 @@ and complete stock requests. Kitchen, Waiter, and Accountant stations do not hav
 the Request stock task. Either Manager or Admin can complete an existing request,
 including requests previously created by Kitchen.
 
-**Overide → Request stock** uses a catalog table to add item rows. Edit each
+**Overide â†’ Request stock** uses a catalog table to add item rows. Edit each
 description and unit price, and type a positive whole-number quantity in the
 displayed stock unit. Line totals and the summary update as you type. Submit
 Request saves all rows as a draft in the existing request workflow, ready for
@@ -320,8 +324,8 @@ This process must stay running for scheduled backups to occur.
 ## EOD spoilage links
 
 Waiter and Kitchen stations can generate EOD for a Manila calendar date and service,
-then select their recorded spoilage entries. Record new waste in **Log service →
-Leftover → Discard**, with the dish, kilograms and reason, before generating EOD.
+then select their recorded spoilage entries. Record new waste in **Log service â†’
+Leftover â†’ Discard**, with the dish, kilograms and reason, before generating EOD.
 Only your non-reversed discard logs for that date and service are selectable.
 All services includes every service on that date.
 
@@ -374,7 +378,7 @@ through the dedicated Approvals tab. Never commit the token to the repository.
 - `GET /api/dashboard`, `/api/inventory`, `/api/alerts`, `/api/custody`
 - `POST /api/requests`, `/api/requests/:id/approve`, `/api/requests/:id/reserve`
 - `POST /api/purchases`, `/api/purchases/:id/approve`
-- `POST /api/deliveries` — records accepted kilos and creates a custody receipt
+- `POST /api/deliveries` â€” records accepted kilos and creates a custody receipt
 - `POST /api/custody`, `/api/custody/:id/correct`, `/api/custody/:id/undo`
 - `POST /api/payments`, `/api/payments/:id/approve`, `/api/payments/:id/release`
 - `POST /api/batches`, `/api/service-logs`, and `/api/bookings`

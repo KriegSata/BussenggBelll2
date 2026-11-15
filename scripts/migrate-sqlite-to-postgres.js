@@ -16,7 +16,7 @@ async function main() {
   if (!fs.existsSync(sourcePath)) throw new Error(`SQLite source database not found: ${sourcePath}`);
   const sqlite = new DatabaseSync(sourcePath, { readOnly: true });
   process.env.TONG_SKIP_SEED = "1";
-  const { ready, pool } = require("../src/db");
+  const { pool } = require('../src/db'); const { ready } = require('../src/database/migrate');
   let client;
   try {
     await ready;

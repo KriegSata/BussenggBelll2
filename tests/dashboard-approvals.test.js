@@ -4,7 +4,7 @@ const { createTestDatabase } = require('./helpers/postgres');
 
 test('overview count includes all pending approvals and drops as they are approved', async () => {
   const cleanup = await createTestDatabase();
-  const { db, ready } = require('../src/db');
+  const { db } = require('../src/db'); const { ready } = require('../src/database/migrate');
   try {
     await ready;
     const { dashboard } = require('../src/server');
