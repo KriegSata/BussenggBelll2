@@ -2654,6 +2654,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 let installPrompt;
 window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); installPrompt = event; $('#install-button').classList.remove('hidden'); });
 $('#install-button').addEventListener('click', async () => { if (installPrompt) { await installPrompt.prompt(); installPrompt = null; $('#install-button').classList.add('hidden'); } });
+const reportTables = createReportTables({ $, escapeHTML });
+const reportCharts = createReportCharts({ $, $$, escapeHTML, kg });
+const itemCostChart = createItemCostChart({ api, state, $, $$, escapeHTML });
 const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 const kitchenSupplies = createKitchenSuppliesUI({ api, state, $, $$, escapeHTML, id });
