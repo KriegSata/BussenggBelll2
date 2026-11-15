@@ -714,9 +714,27 @@ legend {
 .activity-filter h3 {
   margin-top:0
 }
+.activity-filter .form-grid {
+  gap:8px 12px
+}
+.activity-filter label {
+  gap:4px;
+  margin-bottom:0
+}
+.activity-filter input,.activity-filter select {
+  padding:8px 10px;
+  min-height:40px;
+  font-weight:400
+}
 .activity-filter .form-actions {
   justify-content:flex-end;
-  margin-top:16px
+  margin-top:10px;
+  padding-top:10px;
+  gap:8px
+}
+.activity-filter .form-actions button {
+  min-height:40px;
+  padding:8px 12px
 }
 table {
   width:100%;
