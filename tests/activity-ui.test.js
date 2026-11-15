@@ -6,6 +6,16 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 const code = source.slice(source.indexOf('function populateActivityFilters('), source.indexOf('async function loadOverview('));
 
+test('activity detail dialog and its controls exist in the shipped page', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  const dialog = html.match(/<dialog\b[^>]*id="activity-detail-dialog"[^>]*>([\s\S]*?)<\/dialog>/);
+  assert.ok(dialog, 'Recent activity requires its receipt detail dialog');
+  for (const id of ['activity-detail-title', 'activity-detail-content', 'activity-detail-close']) {
+    assert.ok(dialog[1].includes(`id="${id}"`), `Missing ${id}`);
+  }
+  assert.match(dialog[0], /aria-labelledby="activity-detail-title"/);
+});
+
 function harness() {
   const nodes = new Map();
   const node = selector => {
