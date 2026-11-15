@@ -91,13 +91,36 @@ async function syncPendingEntries() {
     updateSyncStatus();
   }
 }
+let feedbackTimer;
+let feedbackSwipe = null;
+function dismissFeedback() {
+  clearTimeout(feedbackTimer);
+  feedbackSwipe = null;
+  $('#feedback').hidden = true;
+}
+$('#feedback-close').addEventListener('click', dismissFeedback);
+$('#feedback').addEventListener('pointerdown', event => {
+  if (event.pointerType !== 'touch' || $('#feedback').hidden || event.target.closest('button')) return;
+  feedbackSwipe = { id:event.pointerId, x:event.clientX, y:event.clientY };
+  $('#feedback').setPointerCapture?.(event.pointerId);
+});
+$('#feedback').addEventListener('pointerup', event => {
+  if (!feedbackSwipe || feedbackSwipe.id !== event.pointerId) return;
+  const dx = Math.abs(event.clientX-feedbackSwipe.x), dy = Math.abs(event.clientY-feedbackSwipe.y);
+  feedbackSwipe = null;
+  if (dx >= 60 && dx > dy*1.5) dismissFeedback();
+});
+$('#feedback').addEventListener('pointercancel', () => { feedbackSwipe = null; });
 function feedback(message, error = false, undo = null) {
+  clearTimeout(feedbackTimer);
+  feedbackSwipe = null;
   $('#feedback').hidden = false;
   $('#feedback').classList.toggle('error', error);
   $('#feedback-message').textContent = message;
   state.undo = undo;
   $('#undo-button').hidden = !undo;
   if (undo) store.set(`last-undo:${state.user.id}`, undo);
+  feedbackTimer = setTimeout(dismissFeedback, 4000);
 }
 function formError(form, message) {
   const error = $('.form-error', form);
