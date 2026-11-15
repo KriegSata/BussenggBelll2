@@ -1,8 +1,6 @@
 function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
-  const categoryNames = { CLEANING: 'Cleaning', PACKAGING: 'Packaging', FUEL: 'Fuel', OTHER: 'Other / confirm' };
   const actionNames = { RECEIVE: 'Restocked', ISSUE: 'Pulled Out', RETURN: 'Returned', USE: 'Used', WASTE: 'Waste / damaged' };
   let items = [], movements = [], available = false, attempt = null, request = 0;
-  const cart = new Map();
   const quantity = value => Number(value || 0).toLocaleString('en-PH', { maximumFractionDigits: 3 });
   const message = (selector, value) => { $(selector).textContent = value; };
 
@@ -10,32 +8,28 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
     $('#kitchen-supply-history').innerHTML = movements.length
       ? `<table><thead><tr><th>Time</th><th>Action</th><th>Items</th><th>Note / Reason</th><th>Staff Name</th></tr></thead><tbody>${movements.map(move => `<tr><td>${esc(new Date(move.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${esc(actionNames[move.action] || move.action)}</td><td>${(move.items || []).map(line => `${esc(line.name)} · ${quantity(line.quantity)} ${esc(line.unit)}`).join('<br>')}</td><td>${esc(move.note || '—')}</td><td>${esc(move.actorName)}</td></tr>`).join('')}</tbody></table>`
       : '<p class="muted">No supply movements recorded yet.</p>';
-    renderSearch(); renderCart(); lock();
+    populateSupplyOptions(); updateSupplyUnit(); lock();
   }
 
-  function renderSearch() {
-    const query = $('#kitchen-supply-search').value.trim().toLocaleLowerCase();
-    const matches = items.filter(item => !query || item.name.toLocaleLowerCase().includes(query) || item.category.toLocaleLowerCase().includes(query)).slice(0, 30);
-    $('#kitchen-supply-search-results').innerHTML = matches.length
-      ? `<table><thead><tr><th>Supply</th><th>Category</th><th>Count unit</th><th></th></tr></thead><tbody>${matches.map(item => `<tr><td><strong>${esc(item.name)}</strong></td><td>${esc(categoryNames[item.category] || item.category)}</td><td>${esc(item.unit)}</td><td><button type="button" class="secondary" data-add-supply="${item.id}" ${cart.has(item.id) ? 'disabled' : ''}>Add</button></td></tr>`).join('')}</tbody></table>`
-      : '<p class="muted">No matching supplies found. Only items in the supplies catalog appear here.</p>';
+  function populateSupplyOptions() {
+    const select = $('#kitchen-supply-choice');
+    const selected = select.value;
+    select.innerHTML = '<option value="">Choose a supply</option>' + items
+      .map(item => `<option value="${item.id}">${esc(item.name)}</option>`).join('');
+    if (items.some(item => String(item.id) === selected)) select.value = selected;
   }
 
-  function renderCart() {
-    const rows = [...cart.entries()].map(([itemId, amount]) => {
-      const item = items.find(row => row.id === itemId);
-      return item ? `<tr><td><strong>${esc(item.name)}</strong></td><td><label class="visually-hidden" for="supply-quantity-${item.id}">Quantity for ${esc(item.name)}</label><input id="supply-quantity-${item.id}" type="number" min="0.001" max="1000000" step="0.001" inputmode="decimal" value="${esc(amount)}" data-supply-quantity="${item.id}" required></td><td>${esc(item.unit)}</td><td><button type="button" class="secondary" data-remove-supply="${item.id}">Remove</button></td></tr>` : '';
-    });
-    $('#kitchen-supply-cart-items').innerHTML = rows.length
-      ? `<table><thead><tr><th>Item</th><th>Quantity</th><th>Unit</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`
-      : '<p class="muted">Search and add supplies to begin.</p>';
+  function updateSupplyUnit() {
+    const item = items.find(row => String(row.id) === $('#kitchen-supply-choice').value);
+    const unit = item?.unit || '';
+    $('#kitchen-supply-quantity-label').textContent = unit ? `Quantity (${unit})` : 'Quantity';
+    $('#kitchen-supply-unit').textContent = unit || 'Unit';
   }
 
   function lock() {
     const disabled = state.busy || !available || Boolean(attempt);
     $$('#kitchen-supply-cart-form input, #kitchen-supply-cart-form select, #kitchen-supply-cart-form textarea, #kitchen-supply-cart-form button[type=submit], #kitchen-supply-add-form input, #kitchen-supply-add-form select, #kitchen-supply-add-form button[type=submit]').forEach(control => { control.disabled = disabled; });
     $('#kitchen-supply-add-form').hidden = !['OWNER', 'MANAGER'].includes(state.user?.role);
-    $('#kitchen-supply-cart-action option[data-manager-only]').hidden = !['OWNER', 'MANAGER'].includes(state.user?.role);
     $('#retry-kitchen-supply').hidden = !attempt;
     $('#retry-kitchen-supply').disabled = state.busy;
     $('#open-kitchen-supply-cart').disabled = state.busy || !available;
@@ -76,36 +70,25 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
   }
 
   function reset() {
-    request++; items = []; movements = []; available = false; attempt = null; cart.clear();
+    request++; items = []; movements = []; available = false; attempt = null;
     $('#kitchen-supply-cart-form').reset(); $('#kitchen-supply-add-form').reset(); $('#kitchen-supply-cart-dialog').close();
     $('#kitchen-supply-history').innerHTML = '';
     message('#kitchen-supplies-status', ''); message('#kitchen-supply-movement-status', ''); message('#kitchen-supply-add-status', ''); lock();
   }
 
-  $('#open-kitchen-supply-cart').addEventListener('click', () => { cart.clear(); $('#kitchen-supply-cart-form').reset(); renderSearch(); renderCart(); $('#kitchen-supply-cart-dialog').showModal(); });
+  $('#open-kitchen-supply-cart').addEventListener('click', () => { $('#kitchen-supply-cart-form').reset(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').showModal(); });
   $('#close-kitchen-supply-cart').addEventListener('click', () => $('#kitchen-supply-cart-dialog').close());
-  $('#kitchen-supply-search').addEventListener('input', renderSearch);
-  $('#kitchen-supply-cart-action').addEventListener('change', renderCart);
-  $('#kitchen-supply-search-results').addEventListener('click', event => {
-    const button = event.target.closest('[data-add-supply]'); if (!button) return;
-    const item = items.find(row => row.id === Number(button.dataset.addSupply));
-    if (item && !cart.has(item.id)) cart.set(item.id, ''); renderSearch(); renderCart();
-  });
-  $('#kitchen-supply-cart-items').addEventListener('input', event => {
-    const input = event.target.closest('[data-supply-quantity]'); if (input) cart.set(Number(input.dataset.supplyQuantity), input.value);
-  });
-  $('#kitchen-supply-cart-items').addEventListener('click', event => {
-    const button = event.target.closest('[data-remove-supply]'); if (button) { cart.delete(Number(button.dataset.removeSupply)); renderSearch(); renderCart(); }
-  });
+  $('#kitchen-supply-choice').addEventListener('change', updateSupplyUnit);
   $('#kitchen-supply-cart-form').addEventListener('submit', event => {
     event.preventDefault();
-    const body = { action: $('#kitchen-supply-cart-action').value, note: $('#kitchen-supply-cart-note').value,
-      items: [...cart.entries()].map(([itemId, amount]) => ({ itemId, quantity: amount })) };
-    if (!body.items.length || body.items.some(line => !line.quantity || !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0)) {
-      message('#kitchen-supply-movement-status', 'Add at least one supply and enter a positive quantity for each item.'); return;
+    const body = Object.fromEntries(new FormData(event.currentTarget));
+    body.action = body.action === 'pull_out' ? 'pull_out' : 'return';
+    body.supply_id = Number(body.supply_id);
+    if (!body.supply_id || !Number.isFinite(Number(body.quantity)) || Number(body.quantity) <= 0) {
+      message('#kitchen-supply-movement-status', 'Choose a supply and enter a positive quantity.'); return;
     }
-    post('/api/kitchen-supplies/batch', body, '#kitchen-supply-movement-status', () => {
-      cart.clear(); $('#kitchen-supply-cart-form').reset(); $('#kitchen-supply-cart-dialog').close();
+    post('/api/kitchen-supplies/movement', body, '#kitchen-supply-movement-status', () => {
+      $('#kitchen-supply-cart-form').reset(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').close();
     });
   });
   $('#kitchen-supply-add-form').addEventListener('submit', event => {

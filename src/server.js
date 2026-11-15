@@ -406,6 +406,22 @@ async function route(req, res) {
         return await json(res, error.code === '23505' ? 409 : error.status || 400, { error: error.message });
       }
     }
+    if (req.method === 'POST' && pathname === '/api/kitchen-supplies/movement') {
+      const user = await requireUser(req, res, ['KITCHEN', 'MANAGER', 'OWNER']);
+      if (!user) return;
+      const action = req.parsedBody.action === 'pull_out' ? 'ISSUE' : req.parsedBody.action === 'return' ? 'RETURN' : null;
+      if (!action || req.parsedBody.supply_id === undefined) return await json(res, 400, { error: 'Choose Pull Out or Put Back and select a supply.' });
+      const body = { ...req.parsedBody, action, itemId: req.parsedBody.supply_id };
+      await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
+      try {
+        const result = await changeKitchenSupply(db, user, body, audit, now);
+        await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
+        return await json(res, 200, result);
+      } catch (error) {
+        await db.exec(res.submission ? 'ROLLBACK TO operation; RELEASE operation' : 'ROLLBACK');
+        return await json(res, error.code === '23505' ? 409 : error.status || 400, { error: error.message });
+      }
+    }
     if (req.method === 'GET' && pathname === '/api/dishes') {
       const user = await requireUser(req, res);
       if (!user) return;
