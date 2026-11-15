@@ -383,6 +383,32 @@ async function route(req, res) {
       if (!user) return;
       return await json(res, 200, await listKitchenSupplies(db));
     }
+    if (req.method === 'GET' && pathname === '/api/kitchen-movements') {
+      const user = await requireUser(req, res, ['OWNER', 'MANAGER']);
+      if (!user) return;
+      try {
+        const clauses = ["m.action IN ('ISSUE','RETURN')"];
+        const values = [];
+        const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+        const itemId = url.searchParams.get('itemId'), action = url.searchParams.get('action');
+        if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) { values.push(from); clauses.push(`m.created_at >= ?::date`); }
+        if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) { values.push(to); clauses.push(`m.created_at < (?::date + INTERVAL '1 day')`); }
+        if (itemId && /^\d+$/.test(itemId)) { values.push(Number(itemId)); clauses.push('m.supply_item_id = ?'); }
+        if (['ISSUE','RETURN'].includes(action)) { values.push(action); clauses.push('m.action = ?'); }
+        const movements = await db.prepare(`SELECT m.id, m.action, m.quantity, m.unit, m.note, m.created_at AS "createdAt",
+            i.id AS "itemId", i.name AS "itemName", COALESCE(NULLIF(p.full_name, ''), u.name) AS "staffName"
+          FROM kitchen_supply_movements m
+          JOIN kitchen_supply_items i ON i.id = m.supply_item_id
+          JOIN users u ON u.id = m.actor_id
+          LEFT JOIN people_accounts p ON p.user_id = u.id
+          WHERE ${clauses.join(' AND ')}
+          ORDER BY m.created_at DESC, m.id DESC`).all(...values);
+        return await json(res, 200, { movements });
+      } catch (error) {
+        console.error('Kitchen movement history query failed:', error.message);
+        return await json(res, 500, { error: error.message });
+      }
+    }
     if (req.method === 'POST' && pathname === '/api/kitchen-supplies/manage') {
       const user = await requireUser(req, res, ['KITCHEN', 'MANAGER', 'OWNER']);
       if (!user) return;
@@ -1483,21 +1509,23 @@ async function route(req, res) {
       const requests = await db.prepare(`
         SELECT r.reference, r.service, r.status,
           r.created_at, r.approved_at, r.received_at,
-          u1.name AS requested_by_name, u2.name AS approved_by_name,
+          COALESCE(NULLIF(p1.full_name, ''), u1.name) AS requested_by_name, COALESCE(NULLIF(p2.full_name, ''), u2.name) AS approved_by_name,
           ROUND(((EXTRACT(EPOCH FROM (r.approved_at - r.created_at)) / 60))::numeric, 1) AS approval_minutes,
           ROUND(((EXTRACT(EPOCH FROM (r.received_at - r.approved_at)) / 60))::numeric, 1) AS fulfillment_minutes,
           ROUND(((EXTRACT(EPOCH FROM (r.received_at - r.created_at)) / 60))::numeric, 1) AS total_minutes
         FROM requests r
         JOIN users u1 ON u1.id = r.requested_by
+        LEFT JOIN people_accounts p1 ON p1.user_id = u1.id
         LEFT JOIN users u2 ON u2.id = r.approved_by
-        WHERE r.status IN ('APPROVED', 'PENDING_FULFILLMENT', 'RECEIVED') AND ${reportDate('r.created_at', range)}
+        LEFT JOIN people_accounts p2 ON p2.user_id = u2.id
+        WHERE ${reportDate('r.created_at', range)}
         ORDER BY r.created_at DESC
       `).all();
       const avgTimes = await db.prepare(`
-        SELECT AVG((EXTRACT(EPOCH FROM (approved_at - created_at)) / 60)) AS avg_approval_minutes,
-          AVG((EXTRACT(EPOCH FROM (received_at - approved_at)) / 60)) AS avg_fulfillment_minutes,
-          AVG((EXTRACT(EPOCH FROM (received_at - created_at)) / 60)) AS avg_total_minutes
-        FROM requests WHERE status = 'RECEIVED' AND ${reportDate('created_at', range)}
+        SELECT AVG(EXTRACT(EPOCH FROM (approved_at - created_at)) / 60) FILTER (WHERE approved_at IS NOT NULL) AS avg_approval_minutes,
+          AVG(EXTRACT(EPOCH FROM (received_at - approved_at)) / 60) FILTER (WHERE approved_at IS NOT NULL AND received_at IS NOT NULL) AS avg_fulfillment_minutes,
+          AVG(EXTRACT(EPOCH FROM (received_at - created_at)) / 60) FILTER (WHERE received_at IS NOT NULL) AS avg_total_minutes
+        FROM requests WHERE ${reportDate('created_at', range)}
       `).get();
       return await json(res, 200, { requests, averages: avgTimes });
     }

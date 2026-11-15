@@ -253,6 +253,10 @@
           <p id="stock-overview-date" class="muted"></p>
           <div id="stock-overview-table"></div>
         </article>
+        <article id="overview-kitchen-movements" class="card table-card">
+          <div class="section-heading"><div><h3>Kitchen Movements</h3><p id="overview-kitchen-movements-summary" class="muted">Loading movements…</p></div><button type="button" class="secondary" data-open-kitchen-movements>View all</button></div>
+          <div id="overview-kitchen-movements-table"></div>
+        </article>
         <article id="takeout-availability" class="card table-card takeout-availability">
           <div class="section-heading"><h3>Available for takeout</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div>
           <div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button></div>
@@ -359,6 +363,11 @@
       </aside>
     </div>
   </main>
+  <dialog id="kitchen-movements-dialog" aria-labelledby="kitchen-movements-dialog-title">
+    <div class="approval-dialog-heading"><h2 id="kitchen-movements-dialog-title">Kitchen movement history</h2><button type="button" class="secondary" data-close-kitchen-movements>Close</button></div>
+    <div class="form-grid"><label>From<input type="date" id="kitchen-movements-from"></label><label>To<input type="date" id="kitchen-movements-to"></label><label>Item<select id="kitchen-movements-item"><option value="">All items</option></select></label><label>Action<select id="kitchen-movements-action"><option value="">All actions</option><option value="ISSUE">Pull Out</option><option value="RETURN">Pull Back</option></select></label></div>
+    <p id="kitchen-movements-dialog-status" class="muted" role="status" aria-live="polite"></p><div id="kitchen-movements-dialog-table" class="table-card"></div>
+  </dialog>
   <dialog id="approval-detail-dialog" aria-labelledby="approval-detail-title">
     <div class="approval-dialog-heading"><h2 id="approval-detail-title">Approval details</h2><button type="button" id="approval-detail-close" class="secondary" aria-label="Close approval details">Close</button></div>
     <div id="approval-detail-content"></div>

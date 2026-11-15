@@ -51,11 +51,12 @@ async function listKitchenSupplies(db) {
       storeroom_on_hand AS "storeroomOnHand", kitchen_on_hand AS "kitchenOnHand"
     FROM kitchen_supply_items ORDER BY category, name`).all();
   const movements = await db.prepare(`SELECT MIN(m.id) AS id, m.batch_reference AS "batchReference", m.action, m.note, m.created_at AS "createdAt",
-      u.name AS "actorName", json_agg(json_build_object('name', i.name, 'quantity', m.quantity, 'unit', m.unit) ORDER BY i.name) AS items
+      COALESCE(NULLIF(p.full_name, ''), u.name) AS "actorName", json_agg(json_build_object('name', i.name, 'quantity', m.quantity, 'unit', m.unit) ORDER BY i.name) AS items
     FROM kitchen_supply_movements m
     JOIN kitchen_supply_items i ON i.id = m.supply_item_id
     JOIN users u ON u.id = m.actor_id
-    GROUP BY COALESCE(m.batch_reference, 'movement-' || m.id), m.batch_reference, m.action, m.note, m.created_at, u.name
+    LEFT JOIN people_accounts p ON p.user_id = u.id
+    GROUP BY COALESCE(m.batch_reference, 'movement-' || m.id), m.batch_reference, m.action, m.note, m.created_at, u.name, p.full_name
     ORDER BY MAX(m.id) DESC LIMIT 100`).all();
   for (const movement of movements) if (typeof movement.items === 'string') movement.items = JSON.parse(movement.items);
   return { items, movements };

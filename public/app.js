@@ -1569,7 +1569,39 @@ async function loadOverview() {
   badge.hidden = !oversightRoles.includes(state.user.role);
   await refreshStock();
   renderStockOverview();
+  if (oversightRoles.includes(state.user.role)) await loadKitchenMovementWidgets();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
+}
+let kitchenMovementsCache = [];
+function kitchenMovementsTable(rows) {
+  return rows.length ? `<table><thead><tr><th>Date &amp; time</th><th>Item</th><th>Action</th><th>Quantity</th><th>Staff</th></tr></thead><tbody>${rows.map(row => `<tr><td>${escapeHTML(new Date(row.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(row.itemName)}</td><td>${row.action === 'ISSUE' ? 'Pull Out' : 'Pull Back'}</td><td>${escapeHTML(row.quantity)} ${escapeHTML(row.unit)}</td><td>${escapeHTML(row.staffName)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No kitchen pull-outs or returns recorded yet.</p>';
+}
+async function loadKitchenMovementWidgets() {
+  const summary = $('#overview-kitchen-movements-summary');
+  try {
+    const { movements = [] } = await api('/api/kitchen-movements');
+    kitchenMovementsCache = movements;
+    const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit' }).format(new Date());
+    const thisMonth = movements.filter(row => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit' }).format(new Date(row.createdAt)) === month);
+    summary.textContent = `${thisMonth.length} transfers this month`;
+    $('#overview-kitchen-movements-table').innerHTML = kitchenMovementsTable(movements.slice(0, 5));
+    const select = $('#kitchen-movements-item');
+    const old = select.value;
+    select.innerHTML = '<option value="">All items</option>' + [...new Map(movements.map(row => [row.itemId, row.itemName])).entries()].map(([id, name]) => `<option value="${id}">${escapeHTML(name)}</option>`).join('');
+    if (old) select.value = old;
+    renderKitchenMovementsDialog();
+  } catch (error) {
+    summary.textContent = `Failed to load movements: ${error.message}`;
+    $('#overview-kitchen-movements-table').innerHTML = '<p class="muted">Kitchen movement history could not be loaded. Try View all or refresh the dashboard.</p>';
+  }
+}
+function renderKitchenMovementsDialog() {
+  const from = $('#kitchen-movements-from').value, to = $('#kitchen-movements-to').value;
+  const itemId = $('#kitchen-movements-item').value, action = $('#kitchen-movements-action').value;
+  const filtered = kitchenMovementsCache.filter(row => (!itemId || String(row.itemId) === itemId) && (!action || row.action === action) &&
+    (!from || row.createdAt.slice(0, 10) >= from) && (!to || row.createdAt.slice(0, 10) <= to));
+  $('#kitchen-movements-dialog-table').innerHTML = kitchenMovementsTable(filtered);
+  $('#kitchen-movements-dialog-status').textContent = `${filtered.length} transfers shown.`;
 }
 function batchCode(batchId) {
   return `B-${Number(batchId).toString(36).toUpperCase().padStart(4, '0')}`;
@@ -2211,6 +2243,9 @@ $('#person-delete').addEventListener('click', async () => {
 });
 $('#retry-start').addEventListener('click', start);
 $('#refresh-kitchen-deliveries').addEventListener('click', () => { if (!state.busy && state.user.role === 'ACCOUNTANT') loadKitchenDeliveries(); });
+$$('[data-open-kitchen-movements]').forEach(button => button.addEventListener('click', () => { renderKitchenMovementsDialog(); $('#kitchen-movements-dialog').showModal(); }));
+$$('[data-close-kitchen-movements]').forEach(button => button.addEventListener('click', () => $('#kitchen-movements-dialog').close()));
+['kitchen-movements-from', 'kitchen-movements-to', 'kitchen-movements-item', 'kitchen-movements-action'].forEach(id => $(`#${id}`).addEventListener('change', renderKitchenMovementsDialog));
 $('#refresh-kitchen-supply-history').addEventListener('click', () => { if (!state.busy && ['OWNER', 'MANAGER'].includes(state.user.role)) loadOwnerKitchenSupplyHistory(); });
 $('#add-request-item').addEventListener('click', () => {
   if (state.busy || store.get(key('pending', 'request'))) return;
