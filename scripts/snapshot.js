@@ -5,6 +5,9 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const run = promisify(execFile);
 const root = path.resolve(__dirname, '..');
+// Snapshot preparation runs before the server starts, so load the same local
+// connection settings the server uses before validating DATABASE_URL.
+require('dotenv').config({ path: path.join(root, '.env') });
 
 function configuration(base = root, env = process.env) {
   const configFile = path.join(base, '.snapshot-local.json');

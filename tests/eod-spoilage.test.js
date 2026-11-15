@@ -8,7 +8,7 @@ test.before(async () => {
   cleanup = await createTestDatabase();
   ({ server } = require('../src/server'));
   ({ db } = require('../src/db'));
-  await require('../src/db').ready;
+  await require('../src/database/migrate').ready;
   today = (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS date").get()).date;
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -144,7 +144,7 @@ test('startup adds spoilage links to a pre-phase-3 database without rewriting le
   const before = await db.prepare('SELECT * FROM eod_reports ORDER BY id').all();
   // This database belongs only to this test file; simulate the schema before the additive migration.
   await db.exec('DROP TABLE eod_spoilage_entries');
-  const runStartup = () => execFileSync(process.execPath, ['-e', "const {ready,db}=require('./src/db'); ready.then(()=>db.close()).catch(e=>{console.error(e);process.exit(1)});"], {
+  const runStartup = () => execFileSync(process.execPath, ['-e', "const {db}=require('./src/db'); const {ready}=require('./src/database/migrate'); ready.then(()=>db.close()).catch(e=>{console.error(e);process.exit(1)});"], {
     cwd: require('node:path').join(__dirname, '..'), env: process.env, encoding: 'utf8', timeout: 15000
   });
   runStartup();

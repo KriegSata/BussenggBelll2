@@ -15,13 +15,15 @@
     "test": "node --test",
     "backup": "node scripts/backup.js create manual",
     "backup:list": "node scripts/backup.js list",
-    "backup:schedule": "node scripts/backup-scheduler.js"
+    "backup:schedule": "node scripts/backup-scheduler.js",
+    "migrate": "node scripts/migrate.js"
   },
   "engines": {
     "node": ">=22.5"
   },
   "dependencies": {
-    "echarts": "6.1.0",
+    "dotenv": "^18.0.10",
+    "echarts": "^6.1.0",
     "pg": "^8.16.3"
   }
 }

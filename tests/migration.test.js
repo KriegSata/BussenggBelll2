@@ -14,8 +14,8 @@ test('SQLite import preserves edited data, text IDs, references and sequences; r
   const sqlite = new DatabaseSync(path.join(dir, 'tong.db'));
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   try {
-    const source = fs.readFileSync(path.join(__dirname, '../src/db.js'), 'utf8');
-    const schema = source.match(/const schema = `([\s\S]*?)`;/)[1]
+    const source = fs.readFileSync(path.join(__dirname, '../src/database/schema.sql'), 'utf8');
+    const schema = source.replaceAll('DEFAULT now()', 'DEFAULT CURRENT_TIMESTAMP')
       .replaceAll('SERIAL PRIMARY KEY', 'INTEGER PRIMARY KEY AUTOINCREMENT')
       .replaceAll('TIMESTAMPTZ', 'TEXT').replaceAll('DOUBLE PRECISION', 'REAL').replaceAll('ADD COLUMN IF NOT EXISTS', 'ADD COLUMN').replaceAll('id::text', 'CAST(id AS TEXT)');
     sqlite.exec(schema.replaceAll("'{}'::jsonb", "'{}'"));

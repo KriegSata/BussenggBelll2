@@ -14,7 +14,7 @@ test.before(async () => {
   cleanupDatabase = await require("./helpers/postgres").createTestDatabase();
   ({ server } = require("../src/server"));
   ({ db } = require("../src/db"));
-  await require("../src/db").ready;
+  await require('../src/database/migrate').ready;
   await new Promise((resolve) => server.listen(0, resolve));
   address = server.address();
   baseUrl = `http://127.0.0.1:${address.port}`;
@@ -209,7 +209,7 @@ test("bootstrap provides all station users and inventory", async () => {
   assert.ok(body.items.some((item) => item.name === "Shrimp"));
 });
 
-test("delivery creates immutable acknowledgement receipt and accepted stock", async () => {
+test("Kitchen receives deliveries while Accountant gets read-only delivery rows", async () => {
   const before = (await request("/api/inventory")).body.items.find((item) => item.name === "Rice").onHand;
   const delivery = await request("/api/deliveries", {
     method: "POST",
@@ -225,6 +225,11 @@ test("delivery creates immutable acknowledgement receipt and accepted stock", as
   assert.equal(custody.body.receipts.length, 1);
   assert.equal(custody.body.receipts[0].actor_name, "Kitchen Lead");
   assert.equal(custody.body.receipts[0].service, null);
+  const view = await request('/api/deliveries', { headers: { 'x-user-id': 'accountant-1' } });
+  assert.equal(view.response.status, 200);
+  assert.ok(view.body.deliveries.some(row => row.reference === delivery.body.delivery.reference && row.item_name === 'Rice' && row.accepted_kilos === 4));
+  assert.equal((await request('/api/deliveries', { headers: { 'x-user-id': 'kitchen-1' } })).response.status, 403);
+  assert.equal((await request('/api/deliveries', { method: 'POST', headers: { 'x-user-id': 'accountant-1' }, body: JSON.stringify({ items: [{ stockItemId: 5, kilos: 1 }] }) })).response.status, 403);
 });
 
 test('activity receipts expose cooking and service periods, including correction notes', async () => {
@@ -305,6 +310,41 @@ test("purchase approval and payment release preserve maker-checker custody", asy
   assert.equal(released.body.payment.status, "RELEASED");
   const custody = await request(`/api/custody?sourceReference=${encodeURIComponent(payment.body.payment.reference)}`);
   assert.ok(custody.body.receipts.some((receipt) => receipt.action === "PAYMENT_RELEASED"));
+});
+
+test('batch payment stores partial amount, preserves invoice balance, and keeps invoice payable', async () => {
+  const purchase = await request('/api/purchases', {
+    method: 'POST', headers: { 'x-user-id': 'accountant-1' },
+    body: JSON.stringify({ supplierId: 1, items: [{ stockItemId: 1, kilos: 3, estimatedPrice: 300 }] })
+  });
+  assert.equal(purchase.response.status, 201);
+  const invoiceId = purchase.body.purchase.id;
+  const approved = await request(`/api/purchases/${invoiceId}/approve`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } });
+  assert.equal(approved.response.status, 200);
+  const line = await db.prepare('SELECT id, estimated_price FROM purchase_items WHERE purchase_request_id = ?').get(invoiceId);
+  const paid = await request('/api/payments/batch', {
+    method: 'POST', headers: { 'x-user-id': 'accountant-1' },
+    body: JSON.stringify({ purchaseRequestIds: [invoiceId], method: 'BANK', paid_amount: 700,
+      priceAdjustments: [{ invoice_id: invoiceId, purchase_item_id: line.id, original_price: line.estimated_price, actual_paid_price: line.estimated_price, reason_for_change: null }] })
+  });
+  assert.equal(paid.response.status, 201);
+  assert.equal(paid.body.payments[0].paid_amount, 0);
+  assert.equal(paid.body.payments[0].status, 'PENDING_APPROVAL');
+  const paymentId = paid.body.payments[0].id;
+  assert.equal((await request(`/api/payments/${paymentId}/release`, { method: 'POST', headers: { 'x-user-id': 'accountant-1' } })).response.status, 409);
+  assert.equal((await request(`/api/payments/${paymentId}/approve`, { method: 'POST', headers: { 'x-user-id': 'accountant-1' } })).response.status, 403);
+  assert.equal((await request(`/api/payments/${paymentId}/approve`, { method: 'POST', headers: { 'x-user-id': 'manager-1' } })).response.status, 200);
+  const released = await request(`/api/payments/${paymentId}/release`, { method: 'POST', headers: { 'x-user-id': 'accountant-1' } });
+  assert.equal(released.response.status, 200);
+  assert.equal(released.body.payment.paid_amount, 700);
+  assert.equal(paid.body.payments[0].remaining_balance, 200);
+  const purchases = await request('/api/purchases?status=PENDING_PAYMENT');
+  const stillPending = purchases.body.purchases.find(row => row.id === invoiceId);
+  assert.equal(stillPending.status, 'PARTIAL');
+  const history = await request('/api/payments');
+  const entry = history.body.payments.find(row => row.purchase_request_id === invoiceId);
+  assert.equal(entry.payment_total, 700);
+  assert.equal(entry.remaining_balance, 200);
 });
 
 test("kiosk opens without authentication headers", async () => {

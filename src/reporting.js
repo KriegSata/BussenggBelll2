@@ -30,7 +30,7 @@ async function reportTotals(db, range) {
       AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id=c.id WHERE c.source_type='SERVICE_LOG' AND c.source_reference='SERVICE-' || si.id))
       + (SELECT COALESCE(SUM(t.cooked_kilos),0) FROM takeout_movements t WHERE t.action='SERVE' AND ${reportDate('t.created_at', range)}) AS kilos_out,
     (SELECT COUNT(*) FROM takeout_movements t WHERE t.action='SERVE' AND t.cooked_kilos IS NULL AND ${reportDate('t.created_at', range)}) AS unweighed_takeouts,
-    (SELECT COALESCE(SUM(total_estimate),0) FROM purchase_requests WHERE status='APPROVED' AND ${reportDate('approved_at', range)}) AS estimated,
+    (SELECT COALESCE(SUM(total_estimate),0) FROM purchase_requests WHERE status IN ('APPROVED','PENDING_PAYMENT','PARTIAL','PAID') AND ${reportDate('approved_at', range)}) AS estimated,
     (SELECT COALESCE(SUM(amount),0) FROM payments WHERE status='RELEASED' AND ${reportDate('released_at', range)}) AS paid`).get();
 }
 module.exports = { reportRange, reportDate, reportTotals };

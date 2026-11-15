@@ -19,6 +19,10 @@ Kitchen station and remembers the selected station, task, and service on this
 device. The application stores its data in PostgreSQL. `DATABASE_URL` is required; use
 `PGSSL=disable` for a local non-TLS PostgreSQL instance.
 
+Set `TONG_DEMO=1` in the local environment to seed a repeatable payment-dashboard demo
+with pending invoices, supplier payment details, and completed payment history. The
+seed is safe to run more than once. Set `TONG_DEMO=0` to disable it.
+
 ## Shared development snapshot
 
 `main` is the authoritative development dataset. The designated source is Kael's current PC, operated by GitHub user `@KriegSata`. There is one tracked snapshot: `snapshots/latest.sql`. Read [AGENTS.md](AGENTS.md) before changing this workflow.
@@ -124,6 +128,16 @@ Restore to bring it back. Ice and water cannot be added as tracked stock.
 Quantity adjustments require a reason, cannot go below reserved stock, and create
 inventory ledger and audit entries. Restart the server after updating to create
 the inventory preferences table automatically.
+
+The Kitchen station's **Kitchen stock** page shows current tracked food stock and
+separately tracks supplies such as cleaning products, packaging, and fuel. Food
+ingredient use remains recorded through **Log cooking**. Owner/Manager can add
+supply items and record restocks into the storeroom; Kitchen can issue supplies
+to the kitchen, return usable items, record use, or log waste/damage. Each movement
+records the quantity, staff member, time, and optional note; a note is required
+for restocks and waste. New catalog items start with zero quantity, so record the
+physical count as a restock rather than guessing an opening balance. Plastic bag
+(M) and Zonrox can be added once their units and prices are confirmed.
 
 - One task at a time, large touch targets, decimal quantity entry, and visible
   keyboard focus. Use Tab to move between fields and Enter to submit the form.
@@ -453,3 +467,9 @@ Manual leftover controls are removed from the shared service form for all statio
 Kitchen records **Kitchen Out** and waiters record **Received from Kitchen** through the existing refill action. Each entry stores cumulative released and received quantities for the same item, service and Manila date; discrepancy is released minus received, rounded to three decimal places. The saved confirmation and receipt show those totals. Nonzero differences are audited, and undo stores recalculated totals without changing the original receipt. Retrying a keyed submission does not duplicate the entry.
 
 These are running daily totals, not individually paired transfers or proof of food loss: one station may not have entered its quantity yet. Owner and Manager keep the neutral **Refill** label and their entries are not included as either side. No discrepancy notification or dedicated reconciliation report is added. Startup creates the reconciliation table; older entries are included when that item/date/service is next recalculated, but no historical reconciliation snapshots are backfilled.
+
+## Accountant payments and kitchen supplies
+
+The payment dashboard prioritizes due invoices, supports supplier batches and partial payments, and saves item prices before checkout. Prices outside the 5% range require an Owner review tied to the exact invoice item. Batch checkout submits payments for a separate Manager/Owner approval; Accountant releases approved payments. Pending amounts reserve the invoice balance to prevent duplicate payment.
+
+Receiving a priced delivery with a supplier creates a payable invoice due in 14 days. Deliveries linked to an existing purchase order retain that order and its remaining-quantity checks. Unpriced deliveries can still be recorded without an automatically valued invoice. Existing valuation, price history, item-cost reports, replenishment, and activity inbox controls remain available. The original main top bar is retained.

@@ -60,7 +60,7 @@ async function obligations(db) {
     (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.purchase_request_id=pr.id AND p.status='RELEASED') AS released,
     (SELECT string_agg(si.name || ' (' || pi.kilos || ' ' || si.unit || ')', ', ') FROM purchase_items pi JOIN stock_items si ON si.id=pi.stock_item_id WHERE pi.purchase_request_id=pr.id) AS items
     FROM purchase_requests pr LEFT JOIN suppliers s ON s.id=pr.supplier_id LEFT JOIN purchase_invoices i ON i.purchase_request_id=pr.id
-    LEFT JOIN hermes_purchase_orders h ON h.purchase_request_id=pr.id WHERE pr.status='APPROVED'
+    LEFT JOIN hermes_purchase_orders h ON h.purchase_request_id=pr.id WHERE pr.status IN ('APPROVED','PENDING_PAYMENT','PARTIAL','PAID')
     ORDER BY COALESCE(i.due_date,(SELECT MIN(p.due_date) FROM payments p WHERE p.purchase_request_id=pr.id AND p.status!='DECLINED')) ASC NULLS LAST,pr.id DESC`).all();
 }
 function attachment(invoice) {

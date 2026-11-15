@@ -12,7 +12,7 @@ test('PostgreSQL restart restores a validated snapshot and preserves a safety ba
   const run = (script) => execFileSync(process.execPath, ['-e', `
     (async () => {
       const assert = require('node:assert/strict');
-      const { db, ready } = require('./src/db');
+      const { db } = require('./src/db'); const { ready } = require('./src/database/migrate');
       const backup = require('./scripts/backup');
       try { await ready; ${script} } finally { await db.close(); }
     })().catch(error => { console.error(error); process.exitCode = 1; });

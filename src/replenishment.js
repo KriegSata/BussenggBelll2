@@ -39,7 +39,7 @@ async function forecast(db, days = 30, range = null) {
       AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id=c.id WHERE c.source_type='DELIVERY' AND c.source_reference=d.reference)
     ),0))) AS quantity
     FROM (SELECT purchase_request_id,stock_item_id,SUM(kilos) AS kilos FROM purchase_items GROUP BY purchase_request_id,stock_item_id) pi
-    JOIN purchase_requests p ON p.id=pi.purchase_request_id WHERE p.status='APPROVED'
+    JOIN purchase_requests p ON p.id=pi.purchase_request_id WHERE p.status IN ('APPROVED','PENDING_PAYMENT','PARTIAL','PAID')
     GROUP BY pi.stock_item_id
   ) SELECT s.id AS stock_item_id,s.name,s.category,s.unit,s.usual_price,s.reorder_point,
     s.on_hand-s.reserved AS available,COALESCE(o.quantity,0) AS on_order,

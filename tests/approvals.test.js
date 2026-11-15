@@ -20,6 +20,7 @@ function harness(role, confirm = true) {
     return nodes.get(selector);
   };
   const data = {
+    '/api/approvals/price-changes': { approvals: [] },
     '/api/requests': { requests: [
       { id: 1, reference: 'REQ-1', status: 'DRAFT', requested_by_name: 'Kitchen', service: 'LUNCH', kilos: 2 },
       { id: 2, reference: 'REQ-2', status: 'APPROVED', requested_by_name: 'Kitchen', service: 'LUNCH', kilos: 1 },
@@ -72,6 +73,20 @@ function harness(role, confirm = true) {
   return { context, node, buttons, calls };
 }
 
+test('price change cards restrict review actions to Owner', async () => {
+  for (const role of ['MANAGER', 'OWNER']) {
+    const ui = harness(role);
+    const api = ui.context.api;
+    ui.context.api = async path => path === '/api/approvals/price-changes'
+      ? { approvals: [{ id: 100, invoice_reference: 'PRICE-100', requested_by: 'accountant-1', original_price: 10, requested_price: 12 }] }
+      : api(path);
+    await ui.context.loadApprovals();
+    const markup = ui.node('#approvals-list').innerHTML;
+    assert.ok(markup.includes('Price Change Request'));
+    assert.equal(markup.includes('Owner review required'), role === 'MANAGER');
+  }
+});
+
 for (const role of ['MANAGER', 'OWNER']) {
   test(`${role} sees actionable approvals and cannot approve their own purchase`, async () => {
     const ui = harness(role);
@@ -110,9 +125,9 @@ test('approval fetch failure clears stale actions and offers retry', async () =>
   const ui = harness('OWNER');
   await ui.context.loadApprovals();
   ui.context.api = async () => { throw new Error('Offline'); };
-  await assert.rejects(ui.context.loadApprovals(), /Offline/);
-  assert.equal(ui.node('#approvals-list').innerHTML, '');
-  assert.match(ui.node('#approvals-status').textContent, /Refresh approvals/);
+  await assert.doesNotReject(ui.context.loadApprovals());
+  assert.match(ui.node('#approvals-list').innerHTML, /No pending approvals/);
+  assert.match(ui.node('#approvals-status').textContent, /refresh to retry/i);
 });
 
 test('select all includes only pending entries eligible for review and bulk decline uses decline endpoints', async () => {

@@ -15,7 +15,7 @@ async function install(db) {
 }
 const validLines = `FROM purchase_invoice_items l JOIN purchase_invoices i ON i.purchase_request_id=l.purchase_request_id
   JOIN purchase_requests p ON p.id=i.purchase_request_id JOIN stock_items s ON s.id=l.stock_item_id
-  WHERE p.status='APPROVED' AND l.unit=s.unit`;
+  WHERE p.status IN ('APPROVED','PENDING_PAYMENT','PARTIAL','PAID') AND l.unit=s.unit`;
 async function summary(db,range) {
   return db.prepare(`WITH costs AS (
     SELECT l.stock_item_id,SUM(ROUND(l.quantity*l.estimated_unit_price,2)) AS estimated,SUM(ROUND(l.quantity*l.actual_unit_price,2)) AS actual,SUM(l.quantity) AS quantity
