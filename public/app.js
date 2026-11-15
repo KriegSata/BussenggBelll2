@@ -1559,6 +1559,7 @@ async function reviewEod(reportId, action) {
   finally { state.busy = false; $('#station-select').disabled = false; $$('#eod-inbox button').forEach(button => { button.disabled = false; }); }
 }
 async function loadOverview() {
+  if (oversightRoles.includes(state.user.role)) void loadKitchenMovementWidgets();
   await takeout.load();
   if (state.user.role === 'ONLINE_MARKETING') return;
   const data = await api('/api/dashboard');
@@ -1569,7 +1570,6 @@ async function loadOverview() {
   badge.hidden = !oversightRoles.includes(state.user.role);
   await refreshStock();
   renderStockOverview();
-  if (oversightRoles.includes(state.user.role)) await loadKitchenMovementWidgets();
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
 }
 let kitchenMovementsCache = [];
@@ -1577,22 +1577,28 @@ function kitchenMovementsTable(rows) {
   return rows.length ? `<table><thead><tr><th>Date &amp; time</th><th>Item</th><th>Action</th><th>Quantity</th><th>Staff</th></tr></thead><tbody>${rows.map(row => `<tr><td>${escapeHTML(new Date(row.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(row.itemName)}</td><td>${row.action === 'ISSUE' ? 'Pull Out' : 'Pull Back'}</td><td>${escapeHTML(row.quantity)} ${escapeHTML(row.unit)}</td><td>${escapeHTML(row.staffName)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No kitchen pull-outs or returns recorded yet.</p>';
 }
 async function loadKitchenMovementWidgets() {
-  const summary = $('#overview-kitchen-movements-summary');
+  const summaries = [$('#overview-kitchen-movements-summary'), $('#kitchen-movements-summary')].filter(Boolean);
   try {
     const { movements = [] } = await api('/api/kitchen-movements');
     kitchenMovementsCache = movements;
     const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit' }).format(new Date());
     const thisMonth = movements.filter(row => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit' }).format(new Date(row.createdAt)) === month);
-    summary.textContent = `${thisMonth.length} transfers this month`;
-    $('#overview-kitchen-movements-table').innerHTML = kitchenMovementsTable(movements.slice(0, 5));
+    summaries.forEach(summary => { summary.textContent = `${thisMonth.length} transfers this month`; summary.classList.remove('kitchen-movements-error'); });
+    const overviewTable = $('#overview-kitchen-movements-table');
+    if (overviewTable) overviewTable.innerHTML = kitchenMovementsTable(movements.slice(0, 5));
+    const reportTableElement = $('#kitchen-movements-table');
+    if (reportTableElement) reportTableElement.innerHTML = kitchenMovementsTable(movements.slice(0, 5));
     const select = $('#kitchen-movements-item');
     const old = select.value;
     select.innerHTML = '<option value="">All items</option>' + [...new Map(movements.map(row => [row.itemId, row.itemName])).entries()].map(([id, name]) => `<option value="${id}">${escapeHTML(name)}</option>`).join('');
     if (old) select.value = old;
     renderKitchenMovementsDialog();
   } catch (error) {
-    summary.textContent = `Failed to load movements: ${error.message}`;
-    $('#overview-kitchen-movements-table').innerHTML = '<p class="muted">Kitchen movement history could not be loaded. Try View all or refresh the dashboard.</p>';
+    console.error('Failed to load kitchen movements:', error);
+    const errorText = 'Failed to load movements. Check console for details.';
+    summaries.forEach(summary => { summary.textContent = errorText; summary.classList.add('kitchen-movements-error'); });
+    if ($('#overview-kitchen-movements-table')) $('#overview-kitchen-movements-table').innerHTML = `<p class="kitchen-movements-error">${errorText}</p>`;
+    if ($('#kitchen-movements-table')) $('#kitchen-movements-table').innerHTML = `<p class="kitchen-movements-error">${errorText}</p>`;
   }
 }
 function renderKitchenMovementsDialog() {
@@ -1708,6 +1714,7 @@ function reportComparison(current, previous, label, lowerIsBetter = false, forma
 async function loadReports(background = false) {
   const load = ++reportLoad;
   const userId = state.user.id;
+  await loadKitchenMovementWidgets();
   if (!reportUpdatedAt) $('#reports-results').hidden = true;
   $('#print-reports').disabled = true;
   $$('[data-report-export]').forEach(button => { button.disabled = true; });
@@ -2244,6 +2251,7 @@ $('#person-delete').addEventListener('click', async () => {
 $('#retry-start').addEventListener('click', start);
 $('#refresh-kitchen-deliveries').addEventListener('click', () => { if (!state.busy && state.user.role === 'ACCOUNTANT') loadKitchenDeliveries(); });
 $$('[data-open-kitchen-movements]').forEach(button => button.addEventListener('click', () => { renderKitchenMovementsDialog(); $('#kitchen-movements-dialog').showModal(); }));
+$('#view-all-kitchen-movements').addEventListener('click', () => { renderKitchenMovementsDialog(); $('#kitchen-movements-dialog').showModal(); });
 $$('[data-close-kitchen-movements]').forEach(button => button.addEventListener('click', () => $('#kitchen-movements-dialog').close()));
 ['kitchen-movements-from', 'kitchen-movements-to', 'kitchen-movements-item', 'kitchen-movements-action'].forEach(id => $(`#${id}`).addEventListener('change', renderKitchenMovementsDialog));
 $('#refresh-kitchen-supply-history').addEventListener('click', () => { if (!state.busy && ['OWNER', 'MANAGER'].includes(state.user.role)) loadOwnerKitchenSupplyHistory(); });
@@ -2425,6 +2433,12 @@ window.addEventListener('storage', updateSyncStatus);
 window.addEventListener('online', checkConnection);
 window.addEventListener('offline', checkConnection);
 window.setInterval(checkConnection, 30000);
+window.setInterval(() => {
+  if (state.task === 'overview' && state.user && oversightRoles.includes(state.user.role)) loadKitchenMovementWidgets();
+}, 30000);
+window.addEventListener('focus', () => {
+  if (state.task === 'overview' && state.user && oversightRoles.includes(state.user.role)) loadKitchenMovementWidgets();
+});
 window.setInterval(refreshDishStatusDate, 1000);
 window.addEventListener('focus', refreshDishStatusDate);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDishStatusDate(); });
