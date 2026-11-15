@@ -40,6 +40,8 @@ test('a lost response retains the entry and retries the same key without a secon
   };
   await new PendingSync(local).sync(send, async () => {});
   assert.equal(new PendingSync(local).entries().length, 1);
+  assert.equal(new PendingSync(local).entries()[0].error, 'Connection lost after commit');
+  assert.ok(!new PendingSync(local).entries()[0].blocked);
   let receipt;
   await new PendingSync(local).sync(send, async (_entry, result) => { receipt = result.receipt; });
   assert.equal(committed.size, 1);
@@ -123,4 +125,22 @@ test('successful health checks trigger automatic sync, while offline health chec
   connected = false;
   await context.checkConnection();
   assert.equal(uploads, 1);
+});
+
+
+test('upload status counts only current account entries and explains failures without exposing entry contents', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+  const code = source.slice(source.indexOf('function updateSyncStatus()'), source.indexOf('async function syncPendingEntries()'));
+  const nodes = new Map();
+  const node = id => { if (!nodes.has(id)) nodes.set(id, {textContent:'',hidden:false,children:[],replaceChildren(){this.children=[];},append(child){this.children.push(child);}}); return nodes.get(id); };
+  const local=storage();save(local,'batch',{userId:'current',error:'Insufficient stock',blocked:true,body:{private:'do not display'}});save(local,'delivery',{userId:'other'});
+  const queue=new PendingSync(local);
+  const context={pendingSync:queue,state:{user:{id:'current'},busy:false},$:node,titles:{batch:'Log cooking'},document:{createElement:()=>({textContent:''})}};
+  vm.runInNewContext(code+';updateSyncStatus();',context);
+  assert.equal(node('#pending-upload-count').textContent,'1 pending upload');
+  assert.equal(node('#sync-status').hidden,false);
+  assert.match(node('#sync-errors').children[0].textContent,/Log cooking: Insufficient stock/);
+  assert.doesNotMatch(node('#sync-errors').children[0].textContent,/do not display/);
+  context.state.user.id='empty';vm.runInNewContext('updateSyncStatus()',context);
+  assert.equal(node('#pending-upload-count').textContent,'0 pending uploads');assert.equal(node('#sync-status').hidden,true);assert.equal(node('#sync-errors').children.length,0);
 });

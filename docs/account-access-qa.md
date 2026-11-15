@@ -29,3 +29,14 @@ Run on Android Chrome and iPhone Safari using a development HTTPS endpoint reach
 6. Try mismatched passwords and the temporary password again; both must be rejected. Use the password manager's generated password, save it, and verify subsequent autofill.
 7. With TalkBack/VoiceOver, verify field labels, password-error announcements, dialog titles, button names, and logical focus order. Close each dialog and verify focus returns to its opener. Also test a hardware keyboard with Tab, Shift+Tab and Escape.
 8. Repeat at larger system text sizes and with reduced motion enabled. Record any clipping, hidden controls, or unexpected scrolling.
+
+
+## Reset feedback and pending uploads
+
+Owner reset now immediately marks the account “Password change required” in Add People after a confirmed response. An unconfirmed reset displays a warning instead. The temporary password remains confined to the one-time dialog.
+
+The workspace shows a persistent account-scoped pending-upload count, including zero. Saved entries update the count immediately; duplicate aliases count once. Upload failures list their reason and next step. Connection failures retain automatic retry; validation failures preserve the entry and stop dependent uploads until corrected.
+
+Latest Chromium login layout checks passed at 1366×768, 390×844, 320×568, 390×360 and 320×320. Reduced viewport heights approximate keyboard space; they do not verify real keyboards.
+
+Additional physical checks (pending): verify the count after saving offline, closing/reopening, reconnecting, and signing into a different account. Trigger a validation failure and confirm its reason is readable and announced. After an Owner reset, dismiss the dialog and confirm the required-change status is immediately visible without reloading.

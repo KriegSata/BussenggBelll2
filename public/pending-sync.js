@@ -27,11 +27,9 @@ class PendingSync {
         if (entry.blocked) break;
         let result;
         try { result = await send(entry); } catch (error) {
-          if (!error.uncertain) {
-            for (const key of entry.storageKeys) {
-              const value = JSON.parse(this.storage.getItem(key));
-              if (value?.key === entry.key) this.storage.setItem(key, JSON.stringify({ ...value, blocked: true, error: error.message }));
-            }
+          for (const key of entry.storageKeys) {
+            const value = JSON.parse(this.storage.getItem(key));
+            if (value?.key === entry.key) this.storage.setItem(key, JSON.stringify({ ...value, ...(error.uncertain ? {} : { blocked: true }), error: error.message }));
           }
           break;
         }

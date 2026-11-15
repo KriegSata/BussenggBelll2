@@ -13,6 +13,7 @@ const store = {
     try { if (key.startsWith('pending:') && value === null) localStorage.removeItem(`tong:${key}`); else localStorage.setItem(`tong:${key}`, JSON.stringify(value)); }
     catch { if (key.startsWith('pending:') && value) throw new Error('Device storage is unavailable or full. This entry could not be cached; keep the form open and retry after enabling storage.'); }
     if (key.startsWith('pending:') && value === null) this.memory.delete(key); else this.memory.set(key, value);
+    if (key.startsWith('pending:') && typeof updateSyncStatus === 'function') updateSyncStatus();
   }
 };
 const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -68,10 +69,17 @@ async function api(path, options = {}) {
 function updateSyncStatus() {
   try {
     const entries = pendingSync.entries(state.user?.id || null);
+    $('#pending-upload-count').textContent = `${entries.length} pending upload${entries.length === 1 ? '' : 's'}`;
     $('#sync-status').hidden = !entries.length;
+    $('#sync-errors').replaceChildren();
+    for (const entry of entries.filter(entry => entry.error)) {
+      const item = document.createElement('li');
+      item.textContent = `${titles[entry.task] || 'Saved entry'}: ${entry.error} ${entry.blocked ? 'Correct the entry in its station, then retry. Later entries wait until this is resolved.' : 'Saved on this device. Upload will retry when connected.'}`;
+      $('#sync-errors').append(item);
+    }
     $('#sync-message').textContent = entries.length ? `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'} saved on this device, waiting to upload.${entries[0].blocked ? ' Needs review: ' + entries[0].error + ' Correct the entry in its original station, or retry after resolving the issue.' : ' Upload resumes automatically when connected.'}` : '';
     $('#retry-sync').disabled = pendingSync.running || state.busy;
-  } catch { $('#sync-status').hidden = false; $('#sync-message').textContent = 'Device storage could not be read. Keep this app open until storage is available.'; }
+  } catch { $('#pending-upload-count').textContent = 'Upload count unavailable'; $('#sync-status').hidden = false; $('#sync-message').textContent = 'Device storage could not be read. Keep this app open until storage is available.'; }
 }
 async function syncPendingEntries() {
   if (state.busy || pendingSync.running || !state.user) return;
@@ -1884,7 +1892,7 @@ async function loadPeople() {
     $('#people-count').textContent = people.length;
     const role = $('#person-role input:checked')?.value;
     $('#person-role').innerHTML = roles.map(value => `<label class="people-role-card"><input type="radio" name="role" value="${escapeHTML(value)}" required ${value === role ? 'checked' : ''} aria-describedby="person-role-${value.toLowerCase()}-description"><span><strong>${personRoleNames[value]}</strong><small id="person-role-${value.toLowerCase()}-description">${personRoleDescriptions[value]}</small></span></label>`).join('');
-    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}${person.mustChangePassword ? '<small class="muted">Password change required</small>' : ''}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>${state.user.role === 'OWNER' && person.role !== 'OWNER' ? `<button type="button" class="secondary" data-person-reset="${person.id}" aria-label="Reset password for ${escapeHTML(person.fullName)}">Reset password</button>` : ''}` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
+    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}<small class="muted" data-password-status="${person.id}"${person.mustChangePassword ? '' : ' hidden'}>Password change required</small></td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>${state.user.role === 'OWNER' && person.role !== 'OWNER' ? `<button type="button" class="secondary" data-person-reset="${person.id}" aria-label="Reset password for ${escapeHTML(person.fullName)}">Reset password</button>` : ''}` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
     peopleAvailable = true;
     $('#people-message').textContent = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} added` : 'No one added yet';
   } catch (error) {
@@ -2172,7 +2180,7 @@ const procurement = createProcurementUI({api,state,$,$$,escapeHTML,feedback,post
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 createTopbarClock();
-const accountSecurity = createAccountSecurity({ api, state, setBusy: value => { state.busy = value; lockPeople(value); }, onPasswordChanged: () => start({ reportErrors: true }), onSignInRequired: () => loginUI.notify('Sign in again to continue.') });
+const accountSecurity = createAccountSecurity({ api, state, onPasswordReset: person => { const status = $(`[data-password-status="${person.id}"]`); if (status) status.hidden = false; $('#people-message').textContent = `${person.fullName}: Password change required`; $('#people-message').hidden = false; }, setBusy: value => { state.busy = value; lockPeople(value); }, onPasswordChanged: () => start({ reportErrors: true }), onSignInRequired: () => loginUI.notify('Sign in again to continue.') });
 const topbarMenu = createTopbarMenu({ isBusy: () => state.busy || pendingSync.running });
 const loginUI = createLoginUI({ onSignedIn: () => start({ reportErrors: true }) });
 start();

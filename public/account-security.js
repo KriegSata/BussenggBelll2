@@ -1,4 +1,4 @@
-function createAccountSecurity({ document = globalThis.document, api, state, setBusy, onPasswordChanged, onSignInRequired }) {
+function createAccountSecurity({ document = globalThis.document, api, state, setBusy, onPasswordChanged, onSignInRequired, onPasswordReset = () => {} }) {
   const node = id => document.getElementById(id);
   const changeForm = node('change-password-form'), changeError = node('change-password-error');
   const resetDialog = node('password-reset-dialog');
@@ -57,6 +57,8 @@ function createAccountSecurity({ document = globalThis.document, api, state, set
     resetting=true;setBusy(true);
     try {
       const result=await api('/api/people/reset-password',{method:'POST',body:JSON.stringify({id:person.id})});
+      person.mustChangePassword = true;
+      onPasswordReset(person);
       node('password-reset-person').textContent=`${person.fullName} (${person.username})`;
       node('password-reset-secret').value=result.temporaryPassword;
       resetDialog.showModal();node('password-reset-secret').focus();node('password-reset-secret').select();

@@ -1683,3 +1683,7 @@ html:has(body.signed-out), body.signed-out { height: 100%; overflow: hidden; ove
 .signed-out:is(.login-keyboard-open,.login-short-viewport) #change-password-form button { min-height: 40px; padding-block: 7px; }
 #change-password-title { font-size: 26px; }
 #change-password-title:focus { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
+
+.pending-upload-count { position: sticky; top: 8px; z-index: 5; width: fit-content; max-width: 100%; margin: 0 0 12px auto; padding: 8px 14px; border: 1px solid #adc4ec; border-radius: 20px; background: #eef4ff; color: #0a2152; font-size: .875rem; font-weight: 600; }
+#sync-errors { color: #0a2152; overflow-wrap: anywhere; }
+#sync-errors li + li { margin-top: 8px; }
