@@ -256,7 +256,7 @@ function normalizeStockItems(items = []) {
     return { ...item, category: raw ? 'raw food' : 'grocery (food & non-food)' };
   });
 }
-const expandedOverviewBuckets = new Set();
+const expandedOverviewBuckets = new Set(['raw food', 'grocery (food & non-food)']);
 function overviewStockItems() {
   const items = normalizeStockItems(state.bootstrap?.items).filter(item => Number(item.removed || 0) !== 1 && item.itemType !== 'DISH');
   const needsReorder = item => Number(item.onHand || 0) - Number(item.reserved || 0) <= Number(item.reorderPoint || 0);
@@ -981,7 +981,7 @@ async function loadPayments(page = paymentPage) {
   $('#payments-page').textContent = `Page ${currentPage} of ${totalPages}`;
   $('#payments-previous').disabled = currentPage <= 1;
   $('#payments-next').disabled = currentPage >= totalPages;
-  approvedPaymentPurchases = purchases.filter(purchase => ['APPROVED', 'PENDING_PAYMENT'].includes(purchase.status));
+  approvedPaymentPurchases = purchases.filter(purchase => ['APPROVED', 'PENDING_PAYMENT', 'PARTIAL'].includes(purchase.status));
   $('#edit-price-rows').innerHTML = renderEditPriceTable(approvedPaymentPurchases);
   renderPaymentDashboard();
   $('#payments').innerHTML = payments.length ? `<table><thead><tr><th>Payment</th><th>Date</th><th>Purchase</th><th>Supplier</th><th>Amount</th><th>Method</th><th>Status</th><th>Action</th></tr></thead><tbody>${payments.map((payment) => {
@@ -990,7 +990,7 @@ async function loadPayments(page = paymentPage) {
       : payment.status === 'APPROVED' && state.user.role === 'ACCOUNTANT'
         ? `<button class="secondary" data-payment="${payment.id}" data-action="release">Release money</button>`
         : '';
-    const remaining = Math.max(0, Number(payment.authorization_limit || 0) - Number(payment.payment_total || 0));
+    const remaining = Math.max(0, Number(payment.remaining_balance ?? (Number(payment.total_estimate || 0) - Number(payment.payment_total || 0))));
     return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${escapeHTML(payment.supplier_name || '')}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
   }).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>';
   $$('[data-payment]').forEach((button) => button.addEventListener('click', async () => {
@@ -1190,7 +1190,9 @@ $('#payment-review-content').addEventListener('click', async event => {
   state.busy = true;
   $$('[data-payment-confirm-supplier]', $('#payment-review-content')).forEach(control => { control.disabled = true; });
   try {
-    await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method: button.dataset.paymentMethod, priceAdjustments });
+    const paidAmount = Number($('[data-custom-pay-input]', button.closest('[data-review-supplier]'))?.value);
+    if (!Number.isFinite(paidAmount) || paidAmount <= 0) { feedback('Enter a valid positive payment amount.', true); return; }
+    await postAction('/api/payments/batch', id(), { purchaseRequestIds: rows.map(p => p.id), method: button.dataset.paymentMethod, paid_amount: Number(paidAmount.toFixed(2)), priceAdjustments });
     rows.forEach(p => {
       selectedPaymentPurchases.delete(p.id);
       paymentReviewLines(p).forEach(item => paymentReviewEdits.delete(paymentReviewEditKey(p.id, item.id)));

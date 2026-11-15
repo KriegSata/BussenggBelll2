@@ -6,6 +6,15 @@ const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
 async function initialize() {
   await db.exec(schema);
   await db.exec('ALTER TABLE takeout_movements ADD COLUMN IF NOT EXISTS cooked_kilos DOUBLE PRECISION CHECK (cooked_kilos > 0 AND cooked_kilos <= 1000000)');
+  await db.exec(`ALTER TABLE payments ADD COLUMN IF NOT EXISTS paid_amount DOUBLE PRECISION;
+    UPDATE payments SET paid_amount = amount WHERE paid_amount IS NULL OR paid_amount = 0;
+    ALTER TABLE payments ALTER COLUMN paid_amount SET DEFAULT 0;
+    ALTER TABLE payments ALTER COLUMN paid_amount SET NOT NULL;
+    DO $$ DECLARE constraint_name text; BEGIN
+      FOR constraint_name IN SELECT conname FROM pg_constraint WHERE conrelid = 'purchase_requests'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%status%'
+      LOOP EXECUTE format('ALTER TABLE purchase_requests DROP CONSTRAINT %I', constraint_name); END LOOP;
+      ALTER TABLE purchase_requests ADD CONSTRAINT purchase_requests_status_check CHECK (status IN ('PENDING_APPROVAL','HELD','DECLINED','APPROVED','PENDING_PAYMENT','PARTIAL','PAID')) NOT VALID;
+    END $$;`);
   await db.exec(`ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
     ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('OWNER','MANAGER','ACCOUNTANT','KITCHEN','WAITER','ONLINE_MARKETING'));
     ALTER TABLE people_accounts DROP CONSTRAINT IF EXISTS people_accounts_role_check;
