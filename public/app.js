@@ -256,6 +256,7 @@ function renderStockOverview() {
 }
 let managedInventory = [];
 const inventorySort = { key: 'order', direction: 1 };
+let inventoryPage = 0;
 function sortedInventory() {
   const value = item => {
     if (inventorySort.key === 'bucket') return item.itemType === 'DISH' ? 'Prepared dish' : item.category;
@@ -275,7 +276,7 @@ function inventorySortHeader() {
 }
 function applyInventorySort() {
   const body = $('#inventory-management-list tbody');
-  if (!body) return;
+  if (!body) { applyInventoryPage(); return; }
   const rows = new Map($$('[data-inventory-row]', body).map(row => [Number(row.dataset.inventoryRow), row]));
   sortedInventory().forEach(item => { if (rows.has(item.id)) body.append(rows.get(item.id)); });
   $$('[data-inventory-sort]').forEach(button => {
@@ -283,6 +284,19 @@ function applyInventorySort() {
     button.closest('th').setAttribute('aria-sort', active ? (inventorySort.direction === 1 ? 'ascending' : 'descending') : 'none');
     $('span', button).textContent = active ? (inventorySort.direction === 1 ? '↑' : '↓') : '↕';
   });
+  applyInventoryPage();
+}
+function applyInventoryPage() {
+  const query = $('#inventory-name-filter').value.trim().toLocaleLowerCase();
+  const items = sortedInventory().filter(item => item.name.toLocaleLowerCase().includes(query));
+  const pages = Math.max(1, Math.ceil(items.length / 8));
+  inventoryPage = Math.max(0, Math.min(inventoryPage, pages - 1));
+  const visible = new Set(items.slice(inventoryPage * 8, (inventoryPage + 1) * 8).map(item => Number(item.id)));
+  $$('[data-inventory-row]', $('#inventory-management-list')).forEach(row => { row.hidden = !visible.has(Number(row.dataset.inventoryRow)); });
+  const shown = [...new Set([0, pages - 1, inventoryPage - 1, inventoryPage, inventoryPage + 1])].filter(page => page >= 0 && page < pages).sort((a, b) => a - b);
+  const button = (page, label, disabled = false) => `<button type="button" data-inventory-page="${page}" ${disabled ? 'disabled' : ''} ${page === inventoryPage ? 'aria-current="page"' : ''}>${label}</button>`;
+  $('#inventory-pagination').innerHTML = `<span class="report-table-range" role="status" aria-live="polite">${items.length ? `${inventoryPage * 8 + 1}–${Math.min((inventoryPage + 1) * 8, items.length)} of ${items.length} items` : 'No matching items.'}</span>`
+    + (pages > 1 ? `<nav class="report-table-pages" aria-label="Inventory pages">${button(inventoryPage - 1, 'Previous', inventoryPage === 0)}${shown.map((page, index) => (index && page > shown[index - 1] + 1 ? '<span aria-hidden="true">…</span>' : '') + button(page, page + 1)).join('')}${button(inventoryPage + 1, 'Next', inventoryPage === pages - 1)}</nav>` : '');
 }
 let inventoryManagementAvailable = false;
 function updateInventoryFields() {
@@ -2133,7 +2147,19 @@ $('#inventory-management-list').addEventListener('keydown', async event => {
 $('#inventory-reset-sort').addEventListener('click', () => {
   inventorySort.key = 'order';
   inventorySort.direction = 1;
+  inventoryPage = 0;
   applyInventorySort();
+});
+$('#inventory-name-filter').addEventListener('input', () => {
+  inventoryPage = 0;
+  applyInventoryPage();
+});
+$('#inventory-pagination').addEventListener('click', event => {
+  const button = event.target.closest('[data-inventory-page]');
+  if (!button || button.disabled) return;
+  inventoryPage = Number(button.dataset.inventoryPage);
+  applyInventoryPage();
+  $('#inventory-pagination [aria-current="page"]')?.focus();
 });
 $('#inventory-management-list').addEventListener('click', async event => {
   const sortButton = event.target.closest('[data-inventory-sort]');
@@ -2141,6 +2167,7 @@ $('#inventory-management-list').addEventListener('click', async event => {
     const key = sortButton.dataset.inventorySort;
     inventorySort.direction = inventorySort.key === key ? -inventorySort.direction : 1;
     inventorySort.key = key;
+    inventoryPage = 0;
     applyInventorySort();
     return;
   }

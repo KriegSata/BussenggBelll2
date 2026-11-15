@@ -90,7 +90,7 @@ test('hidden stock is included and removed items excluded while retaining order'
 function overviewHarness() {
   const nodes = new Map();
   const node = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', disabled: false, setAttribute() {} });
+    if (!nodes.has(selector)) nodes.set(selector, { innerHTML: '', textContent: '', value: '', disabled: false, setAttribute() {} });
     return nodes.get(selector);
   };
   let managementError = Object.assign(new Error('API route not found.'), { status: 404 });

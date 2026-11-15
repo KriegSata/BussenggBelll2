@@ -240,8 +240,9 @@
       </section>
       <section class="view" data-panel="inventory">
         <article id="inventory-management" class="card" hidden>
-            <div class="inventory-toolbar"><button type="button" id="inventory-reset-sort" class="secondary">Reset sorting</button><button type="button" id="inventory-open-editor" class="primary" aria-haspopup="dialog" aria-controls="inventory-editor">Add or edit item</button></div>
+            <div class="inventory-toolbar"><label class="inventory-name-filter">Name<input type="search" id="inventory-name-filter" placeholder="Search item name" autocomplete="off"></label><button type="button" id="inventory-reset-sort" class="secondary">Reset sorting</button><button type="button" id="inventory-open-editor" class="primary" aria-haspopup="dialog" aria-controls="inventory-editor">Add or edit item</button></div>
             <div id="inventory-management-list" class="inventory-management-list"></div>
+            <div id="inventory-pagination" class="report-table-footer"></div>
             <dialog id="inventory-editor" aria-labelledby="inventory-editor-title">
             <div class="section-heading"><h3 id="inventory-editor-title">Add or edit item</h3><button type="button" id="inventory-close-editor" class="secondary" aria-label="Close item editor">Close</button></div>
             <form id="inventory-item-form" class="stack">
