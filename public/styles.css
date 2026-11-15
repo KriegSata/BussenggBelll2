@@ -413,11 +413,11 @@ details summary::-webkit-details-marker {
   padding:4px 0
 }
 details summary::before {
-  content:'ï¼‹';
+  content:'+';
   margin-right:8px
 }
 details[open]>summary::before {
-  content:'âˆ’'
+  content:'-'
 }
 details[open]>summary {
   margin-bottom:12px
