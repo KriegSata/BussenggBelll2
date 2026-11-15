@@ -467,6 +467,7 @@ async function setTask(task, focus = true) {
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
     if (task === 'payments') await loadPayments();
+    if (task === 'payments') await loadPayables();
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
     if (task === 'reports') await loadReports();
@@ -739,7 +740,7 @@ async function loadPayments(page = paymentPage) {
   const load = ++paymentLoad;
   const userId = state.user.id;
   const from = $('#payment-from').value, to = $('#payment-to').value;
-  const amount = $('#payment-filter-amount').value, method = $('#payment-filter-method').value;
+  const amount = $('#payment-filter-amount').value, method = $('#payment-filter-method').value, paymentStatus = $('#payment-status-select').value;
   if (from && to && from > to) { $('#payments').innerHTML = ''; $('#payments-previous').disabled = true; $('#payments-next').disabled = true; $('#payments-page').textContent = ''; $('#payment-filter-status').textContent = 'From must be on or before To.'; return; }
   $('#payments-previous').disabled = true;
   $('#payments-next').disabled = true;
@@ -750,6 +751,7 @@ async function loadPayments(page = paymentPage) {
   if (to) query.set('to', to);
   if (amount !== '') query.set('amount', amount);
   if (method) query.set('method', method);
+  if (paymentStatus) query.set('status', paymentStatus);
   const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=APPROVED')]);
   if (state.user.id !== userId || load !== paymentLoad) return;
   paymentPage = currentPage;
@@ -1324,6 +1326,53 @@ async function loadValuation() {
   $('#valuation-results').hidden = false;
   status.textContent = `Valued ${report.items.length} raw item${report.items.length === 1 ? '' : 's'} as of ${report.date}, priced from history on or before that day.`;
 }
+let billLoad = 0;
+let payables = [];
+const billStatusLabel = status => ({ UNPAID: 'Unpaid', PARTIALLY_PAID: 'Partially paid', PAID: 'Paid' }[status] || status);
+function billStatusBadge(bill) {
+  const label = escapeHTML(billStatusLabel(bill.payment_status));
+  if (bill.payment_status === 'PAID') return `<span style="color:#17634d;font-weight:700">${label}</span>`;
+  if (bill.payment_status === 'PARTIALLY_PAID') return `<span style="color:#8a4b00;font-weight:700">${label}</span>`;
+  return `<span style="color:#a12622;font-weight:700">${label}</span>${bill.overdue ? ' <span class="muted">overdue</span>' : ''}`;
+}
+function populateBillPurchases() {
+  const select = $('#bill-purchase');
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = payables.map(bill => `<option value="${bill.id}">${escapeHTML(bill.reference)} · ${escapeHTML(bill.supplier_name || 'No supplier')}</option>`).join('');
+  if (current && select.options && [...select.options].some(option => option.value === String(current))) select.value = String(current);
+}
+function renderBills(result) {
+  const bills = result.payables;
+  const head = ['Bill', 'Supplier', 'Due date', 'Amount due', 'Paid so far', 'Balance', 'Status'];
+  $('#bills').innerHTML = bills.length ? `<table><thead><tr>${head.map(label => `<th>${label}</th>`).join('')}</tr></thead><tbody>${bills.map(bill => `<tr><td>${escapeHTML(bill.reference)}</td><td>${escapeHTML(bill.supplier_name || '—')}</td><td>${escapeHTML(bill.due_date || 'No due date')}</td><td>${escapeHTML(requestMoney(bill.amount_due))}</td><td>${escapeHTML(requestMoney(bill.amount_paid))}</td><td>${escapeHTML(requestMoney(bill.balance))}</td><td>${billStatusBadge(bill)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No supplier bills match these filters.</p>';
+  $('#bill-status-text').textContent = `${result.totals.count} bill${result.totals.count === 1 ? '' : 's'} · due ${requestMoney(result.totals.due)} · paid ${requestMoney(result.totals.paid)} · balance ${requestMoney(result.totals.balance)} · ${result.totals.overdue} overdue · ${result.totals.dueToday} due today`;
+  if (!oversightRoles.includes(state.user.role)) { $('#bills-due').innerHTML = ''; return; }
+  const urgent = bills.filter(bill => bill.overdue || bill.due_today);
+  $('#bills-due').innerHTML = '<h4>Due today / overdue</h4>' + (urgent.length
+    ? `<div class="table-card"><table><thead><tr><th>Bill</th><th>Supplier</th><th>Due</th><th>Balance</th><th>When</th></tr></thead><tbody>${urgent.map(bill => `<tr><td>${escapeHTML(bill.reference)}</td><td>${escapeHTML(bill.supplier_name || '—')}</td><td>${escapeHTML(bill.due_date)}</td><td>${escapeHTML(requestMoney(bill.balance))}</td><td>${bill.overdue ? '<span style="color:#a12622;font-weight:700">Overdue</span>' : '<span style="color:#8a4b00;font-weight:700">Due today</span>'}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted">No bill is due today, and nothing is overdue.</p>');
+}
+async function loadPayables() {
+  const load = ++billLoad;
+  const userId = state.user.id;
+  const status = $('#bill-status').value, from = $('#bill-from').value, to = $('#bill-to').value;
+  if (from && to && from > to) { $('#bills').innerHTML = ''; $('#bill-status-text').textContent = 'From must be on or before To.'; return; }
+  const query = new URLSearchParams();
+  if (status) query.set('status', status);
+  if (from) query.set('from', from);
+  if (to) query.set('to', to);
+  let result;
+  try { result = await api(`/api/payables${query.toString() ? `?${query}` : ''}`); }
+  catch (error) {
+    if (load === billLoad && state.user.id === userId) $('#bill-status-text').textContent = `Supplier bills could not load. Apply filter to retry. ${error.message}`;
+    throw error;
+  }
+  if (load !== billLoad || state.user.id !== userId) return;
+  payables = result.payables;
+  renderBills(result);
+  populateBillPurchases();
+}
 let priceLoad = 0;
 function populatePriceItems() {
   const select = $('#price-item');
@@ -1428,6 +1477,9 @@ function useStation(user, initial = false) {
   // Everyone can read price history; only Manager and Owner can move the alarm threshold.
   $('#price-threshold').disabled = !hasOversightTab;
   $('#price-threshold-save').disabled = !hasOversightTab;
+  // Bills are readable by the accountant, but the amount due and due date stay with Manager and Owner.
+  $('#bill-form').hidden = !hasOversightTab;
+  $('#bills-due').hidden = !hasOversightTab;
   if (!hasOversightTab) $('#price-threshold-help').textContent = 'Alerts fire when a delivery or an edited price moves an item by more than this percentage, up or down. Only Manager and Owner can change it.';
   inventoryManagementAvailable = false;
   resetInventoryForm();
@@ -1598,6 +1650,31 @@ $('#price-threshold-form')?.addEventListener('submit', async (event) => {
     feedback(`Price-jump threshold set to ${threshold}%.`);
   } catch (error) { status.textContent = error.message; feedback(error.message, true); }
   finally { state.busy = false; $('#station-select').disabled = false; $('#price-threshold-save').disabled = !oversightRoles.includes(state.user.role); }
+});
+$('#bill-filter')?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  loadPayables().catch((error) => feedback(error.message, true));
+});
+$('#clear-bill-filter')?.addEventListener('click', () => {
+  $('#bill-filter').reset();
+  loadPayables().catch((error) => feedback(error.message, true));
+});
+$('#bill-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (state.busy) return;
+  const status = $('#bill-form-status');
+  if (!oversightRoles.includes(state.user.role)) { status.textContent = 'Only Manager or Owner can set a bill amount or due date.'; return; }
+  const billId = $('#bill-purchase').value;
+  if (!billId) { status.textContent = 'Choose a supplier bill first.'; return; }
+  state.busy = true;
+  status.textContent = 'Saving…';
+  try {
+    await api(`/api/purchases/${encodeURIComponent(billId)}/due`, { method: 'POST', body: JSON.stringify({ amountDue: $('#bill-amount').value, dueDate: $('#bill-date').value || null }) });
+    feedback('Supplier bill updated.');
+    status.textContent = 'Saved.';
+    await loadPayables();
+  } catch (error) { status.textContent = error.message; feedback(error.message, true); }
+  finally { state.busy = false; }
 });
 $('#print-reports')?.addEventListener('click', () => window.print());
 let reportPrintState = [];

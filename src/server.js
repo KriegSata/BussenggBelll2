@@ -101,6 +101,8 @@ async function audit(user, action, entityType, entityId, details = {}) {
   `).run(user.id, action, entityType, String(entityId), JSON.stringify(details), now());
 }
 
+const isIsoDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000') && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
 function nextReference(prefix) {
   return `${prefix}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
@@ -736,6 +738,45 @@ async function route(req, res) {
         ORDER BY p.id DESC ${approvedOnly ? '' : 'LIMIT 100'}
       `).all(PAYMENT_ALLOWANCE_RATE) });
     }
+    if (req.method === "GET" && pathname === "/api/payables") {
+      // Supplier bills: what is owed, what has been recorded against it, and when it falls due.
+      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      if (!user) return;
+      const status = url.searchParams.get('status'), from = url.searchParams.get('from'), to = url.searchParams.get('to');
+      if (status && !['UNPAID', 'PARTIALLY_PAID', 'PAID'].includes(status)) return await json(res, 400, { error: 'A valid bill status is required.' });
+      for (const date of [from, to].filter(Boolean)) if (!isIsoDate(date)) return await json(res, 400, { error: 'A valid due date is required.' });
+      if (from && to && from > to) return await json(res, 400, { error: 'From must be on or before To.' });
+      const clauses = [], params = [];
+      if (status) { clauses.push('v.payment_status = ?'); params.push(status); }
+      if (from) { clauses.push('v.due_date >= ?::date'); params.push(from); }
+      if (to) { clauses.push('v.due_date <= ?::date'); params.push(to); }
+      const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+      const payables = await db.prepare(`
+        WITH bills AS (
+          SELECT pr.id, pr.reference, pr.total_estimate, pr.due_date, pr.approved_at, s.name AS supplier_name,
+            CASE WHEN pr.amount_due > 0 THEN pr.amount_due::numeric
+              ELSE ROUND((pr.total_estimate * (1 + ?::double precision))::numeric, 2) END AS due,
+            COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.purchase_request_id = pr.id), 0)::numeric AS paid
+          FROM purchase_requests pr LEFT JOIN suppliers s ON s.id = pr.supplier_id
+          WHERE pr.status = 'APPROVED'
+        ), valued AS (
+          SELECT b.*, ROUND((b.due - b.paid)::numeric, 2) AS balance,
+            CASE WHEN b.paid <= 0 THEN 'UNPAID' WHEN b.paid + 0.005 < b.due THEN 'PARTIALLY_PAID' ELSE 'PAID' END AS payment_status,
+            b.due_date IS NOT NULL AND b.due_date < (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS overdue,
+            b.due_date = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS due_today
+          FROM bills b
+        )
+        SELECT v.id, v.reference, v.supplier_name, v.total_estimate, v.approved_at, v.due_date,
+          v.due AS amount_due, v.paid AS amount_paid, v.balance, v.payment_status, v.overdue, v.due_today
+        FROM valued v ${where} ORDER BY (v.due_date IS NULL), v.due_date, v.reference
+      `).all(PAYMENT_ALLOWANCE_RATE, ...params);
+      const sum = field => Number(payables.reduce((total, row) => total + Number(row[field] || 0), 0).toFixed(2));
+      return await json(res, 200, {
+        payables,
+        today: (await db.prepare("SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date AS today").get()).today,
+        totals: { count: payables.length, due: sum('amount_due'), paid: sum('amount_paid'), balance: sum('balance'), overdue: payables.filter(row => row.overdue).length, dueToday: payables.filter(row => row.due_today).length }
+      });
+    }
     if (req.method === "GET" && pathname === "/api/payments") {
       const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
       if (!user) return;
@@ -757,6 +798,11 @@ async function route(req, res) {
       if (method) {
         if (!['CASH', 'BANK', 'GCASH'].includes(method)) return await json(res, 400, { error: 'A valid payment method is required.' });
         clauses.push('p.method = ?'); params.push(method);
+      }
+      const paymentStatus = url.searchParams.get('status');
+      if (paymentStatus) {
+        if (!['PENDING_APPROVAL', 'APPROVED', 'RELEASED'].includes(paymentStatus)) return await json(res, 400, { error: 'A valid payment status is required.' });
+        clauses.push('p.status = ?'); params.push(paymentStatus);
       }
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
       const total = (await db.prepare(`SELECT COUNT(*) AS count FROM payments p ${where}`).get(...params)).count;
@@ -790,6 +836,30 @@ async function route(req, res) {
       if (status === "APPROVED") await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchase.reference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
       return await json(res, 200, { purchase: await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId) });
     }
+    const purchaseDue = pathname.match(/^\/api\/purchases\/(\d+)\/due$/);
+    if (req.method === "POST" && purchaseDue) {
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
+      if (!user) return;
+      const purchaseId = Number(purchaseDue[1]);
+      const purchase = await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId);
+      if (!purchase) return await json(res, 404, { error: "Purchase request not found." });
+      if (purchase.status !== "APPROVED") return await json(res, 409, { error: "Only an approved purchase carries a payable amount and due date." });
+      const rawAmount = req.parsedBody?.amountDue, amountDue = Number(rawAmount), dueDate = req.parsedBody?.dueDate;
+      if (!/^\d+(\.\d{1,2})?$/.test(String(rawAmount)) || !Number.isFinite(amountDue) || amountDue < 0 || amountDue >= 1e14) return await json(res, 400, { error: "Enter an amount due with up to 2 decimal places." });
+      if (dueDate !== null && dueDate !== undefined && !isIsoDate(dueDate)) return await json(res, 400, { error: "A valid due date is required." });
+      const paid = Number((await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ?").get(purchaseId)).total);
+      if (amountDue + 0.005 < paid) return await json(res, 409, { error: `The amount due cannot be below the ${paid.toFixed(2)} already recorded against this purchase.` });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        await db.prepare("UPDATE purchase_requests SET amount_due = ?, due_date = ?::date WHERE id = ?").run(amountDue, dueDate || null, purchaseId);
+        await audit(user, "PURCHASE_DUE_SET", "purchase_request", purchaseId, { reference: purchase.reference, amountDue, dueDate: dueDate || null });
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 200, { purchase: await db.prepare("SELECT * FROM purchase_requests WHERE id = ?").get(purchaseId) });
+      } catch (error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        throw error;
+      }
+    }
     if (req.method === "POST" && pathname === "/api/payments") {
       const user = await requireUser(req, res, ["ACCOUNTANT"]);
       if (!user) return;
@@ -800,7 +870,10 @@ async function route(req, res) {
       if (purchase.status !== "APPROVED") return await json(res, 409, { error: "The purchase must be approved before a payment can be recorded." });
       const paidTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ?").get(purchase.id)).total;
       const authorizationLimit = Number((purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
-      if (paidTotal + amount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
+      // The payable ceiling is the amount due once one is set, otherwise the authorized estimate
+      // exactly as before, so an existing purchase behaves the same until a bill amount is entered.
+      const dueCeiling = Number(purchase.amount_due) > 0 ? Number(purchase.amount_due) : authorizationLimit;
+      if (paidTotal + amount > dueCeiling + 0.005) return await json(res, 409, { error: `Payment exceeds the amount due of ${dueCeiling.toFixed(2)}. Lower the amount, or ask a Manager or Owner to raise the amount due on this purchase.` });
       const reference = nextReference("PAY");
       const result = await db.prepare(`
         INSERT INTO payments (reference, purchase_request_id, amount, method, status, prepared_by, proof_photo, created_at)

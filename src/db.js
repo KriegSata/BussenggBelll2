@@ -142,6 +142,9 @@ async function initialize() {
   await db.exec(schema);
   await db.exec("ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS item_type TEXT NOT NULL DEFAULT 'RAW' CHECK (item_type IN ('RAW','DISH')); ALTER TABLE batches ADD COLUMN IF NOT EXISTS dish_id INTEGER REFERENCES stock_items(id);");
   await db.exec('ALTER TABLE service_logs ADD COLUMN IF NOT EXISTS batch_id INTEGER REFERENCES batches(id)');
+  // What a supplier bill owes and when it is due. No payments column is added, renamed or dropped.
+  await db.exec('ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS amount_due DOUBLE PRECISION NOT NULL DEFAULT 0');
+  await db.exec('ALTER TABLE purchase_requests ADD COLUMN IF NOT EXISTS due_date DATE');
   await db.exec(`ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit_price NUMERIC(16,2) CHECK (unit_price >= 0);
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
     ALTER TABLE request_items ADD COLUMN IF NOT EXISTS unit TEXT;`);

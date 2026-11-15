@@ -85,11 +85,36 @@
         </form>
         <form id="payment-filter" class="card activity-filter" hidden>
           <h3>Filter payments</h3>
-          <div class="form-grid"><label>From<input id="payment-from" type="date"></label><label>To<input id="payment-to" type="date"></label><label>Amount (₱)<input id="payment-filter-amount" type="number" min="0" step="0.01" placeholder="Any amount"></label><label>Payment method<select id="payment-filter-method"><option value="">All methods</option><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="GCASH">GCash</option></select></label></div>
+          <div class="form-grid"><label>From<input id="payment-from" type="date"></label><label>To<input id="payment-to" type="date"></label><label>Amount (₱)<input id="payment-filter-amount" type="number" min="0" step="0.01" placeholder="Any amount"></label><label>Payment method<select id="payment-filter-method"><option value="">All methods</option><option value="CASH">Cash</option><option value="BANK">Bank</option><option value="GCASH">GCash</option></select></label><label>Payment status<select id="payment-status-select"><option value="">All statuses</option><option value="APPROVED">Approved</option><option value="RELEASED">Released</option></select></label></div>
           <div class="form-actions"><button type="button" id="clear-payment-filter" class="secondary">Clear filter</button><button type="submit" class="primary">Apply filter</button></div>
           <p id="payment-filter-status" class="muted" role="status"></p>
         </form>
         <div class="card table-card"><h3>Payments</h3><div id="payments"></div><div class="form-actions"><button type="button" id="payments-previous" class="secondary" disabled>Previous</button><span id="payments-page" role="status"></span><button type="button" id="payments-next" class="secondary" disabled>Next</button></div></div>
+        <article class="card table-card">
+          <h3>Supplier bills</h3>
+          <p class="muted" id="bill-help">Each approved purchase is a bill. Its status shows Unpaid, Partially paid or Paid, worked out from the payments recorded against it.</p>
+          <div id="bills-due"></div>
+          <form id="bill-filter" class="activity-filter">
+            <div class="form-grid">
+              <label>Bill status<select id="bill-status"><option value="">All bills</option><option value="UNPAID">Unpaid</option><option value="PARTIALLY_PAID">Partially paid</option><option value="PAID">Paid</option></select></label>
+              <label>Due from<input id="bill-from" type="date"></label>
+              <label>Due to<input id="bill-to" type="date"></label>
+            </div>
+            <div class="form-actions"><button type="button" id="clear-bill-filter" class="secondary">Clear filter</button><button type="submit" class="primary">Apply filter</button></div>
+          </form>
+          <div id="bills"></div>
+          <p id="bill-status-text" class="muted" role="status"></p>
+          <form id="bill-form" hidden>
+            <h4>Set the bill amount and due date</h4>
+            <div class="form-grid">
+              <label>Bill<select id="bill-purchase" required></select></label>
+              <label>Amount due (₱)<input id="bill-amount" type="number" min="0" step="0.01" required></label>
+              <label>Due date<input id="bill-date" type="date"></label>
+            </div>
+            <div class="form-actions"><button type="submit" class="primary">Save bill</button></div>
+            <p id="bill-form-status" class="muted" role="status" aria-live="polite"></p>
+          </form>
+        </article>
       </section>
       <section class="view" data-panel="eod">
         <div class="card eod-controls">
