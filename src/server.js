@@ -972,8 +972,11 @@ async function route(req, res) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000') || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return await json(res, 400, { error: 'A valid payment date is required.' });
       }
       if (from && to && from > to) return await json(res, 400, { error: 'From must be on or before To.' });
+      const pageSize = url.searchParams.get('pageSize');
+      if (pageSize !== null && !['5','8'].includes(pageSize)) return await json(res, 400, { error: 'A valid payment page size is required.' });
+      const limit = pageSize ? Number(pageSize) : url.searchParams.has('page') ? 5 : 100;
       const requestedPage = Number(url.searchParams.get('page') || 1);
-      if (!Number.isSafeInteger(requestedPage) || requestedPage < 1 || !Number.isSafeInteger((requestedPage - 1) * 5)) return await json(res, 400, { error: 'A valid payment page is required.' });
+      if (!Number.isSafeInteger(requestedPage) || requestedPage < 1 || !Number.isSafeInteger((requestedPage - 1) * limit)) return await json(res, 400, { error: 'A valid payment page is required.' });
       const clauses = [], params = [];
       if (from) { clauses.push("(p.created_at AT TIME ZONE 'Asia/Manila')::date >= ?::date"); params.push(from); }
       if (to) { clauses.push("(p.created_at AT TIME ZONE 'Asia/Manila')::date <= ?::date"); params.push(to); }
@@ -990,7 +993,6 @@ async function route(req, res) {
       if (supplier) { clauses.push("EXISTS (SELECT 1 FROM purchase_requests filter_pr LEFT JOIN suppliers filter_s ON filter_s.id = filter_pr.supplier_id WHERE filter_pr.id = p.purchase_request_id AND filter_s.name ILIKE ?)"); params.push(`%${supplier}%`); }
       const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
       const total = (await db.prepare(`SELECT COUNT(*) AS count FROM payments p ${where}`).get(...params)).count;
-      const limit = url.searchParams.has('page') ? 5 : 100;
       const totalPages = Math.max(1, Math.ceil(total / limit));
       const page = Math.min(requestedPage, totalPages);
       return await json(res, 200, { page, total, totalPages, payments: await db.prepare(`

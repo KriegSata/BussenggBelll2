@@ -1808,13 +1808,13 @@ dialog p {
 #pending-invoices-page { white-space:nowrap; font-size:.82rem }
 #pending-invoices-back { margin-bottom:16px }
 /* The full invoice list opens as a standalone workspace. */
-body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active)>.topbar,
-body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .tabs,
-body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .workspace-heading { display:none }
-body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .app-shell { width:100%; max-width:none; margin:0; padding:24px; min-height:var(--app-viewport-height) }
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-panel="paymentHistory"]).active)>.topbar,
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-panel="paymentHistory"]).active) .tabs,
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-panel="paymentHistory"]).active) .workspace-heading { display:none }
+body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-panel="paymentHistory"]).active) .app-shell { width:100%; max-width:none; margin:0; padding:24px; min-height:var(--app-viewport-height) }
 [data-panel="pendingInvoices"] #pending-invoices-card { display:flex; flex-direction:column; margin:0; min-height:calc(var(--app-viewport-height) - 120px) }
 [data-panel="pendingInvoices"] .pending-invoices-footer { margin-top:auto; padding-top:14px }
-@media(max-width:600px) { body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .app-shell { padding:12px } }
+@media(max-width:600px) { body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-panel="paymentHistory"]).active) .app-shell { padding:12px } }
 .edit-prices-footer { display:flex; justify-content:flex-end; margin-top:14px }
 #edit-prices-pagination:not([hidden]) { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
 #edit-prices-back { margin-bottom:16px }
@@ -1839,3 +1839,11 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"]).active) .
 #price-variance-table #edit-prices-empty td { padding:28px 16px; text-align:center; color:var(--text-muted); font-weight:400 }
 .edit-price-name { display:block; font-weight:600 }
 .edit-price-category { display:block; margin-top:2px; color:var(--text-muted); font-size:.72rem }
+.payment-page-back { display:flex; align-items:center; justify-content:center; width:44px; min-height:44px; padding:10px; margin-left:auto; background:var(--accent); color:var(--on-accent); border:1px solid var(--accent); border-radius:10px }
+.payment-page-back svg { width:22px; height:22px }
+.payment-page-back:hover { background:var(--accent-hover); border-color:var(--accent-hover) }
+.payment-history-footer { display:flex; justify-content:flex-end; margin-top:14px }
+#payment-history-pagination:not([hidden]) { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+#payment-history-back { margin-bottom:16px }
+[data-panel="paymentHistory"] #payment-history-section { display:flex; flex-direction:column; margin:0; min-height:calc(var(--app-viewport-height) - 120px) }
+[data-panel="paymentHistory"] .payment-history-footer { margin-top:auto; padding-top:14px }

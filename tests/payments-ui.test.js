@@ -38,7 +38,8 @@ function harness() {
       if (options?.method === 'POST') return { payment: { id: 99 } };
       if (url.startsWith('/api/purchases')) return { purchases };
       const page = Number(new URL(url, 'http://localhost').searchParams.get('page'));
-      return { payments: records.slice((page - 1) * 5, page * 5), page, total: 12, totalPages: 3 };
+      const size = Number(new URL(url, 'http://localhost').searchParams.get('pageSize') || 5);
+      return { payments: records.slice((page - 1) * size, page * size), page, total: 12, totalPages: Math.ceil(12/size) };
     }
   });
   context.postAction = async (url, _key, body) => context.api(url, { method: 'POST', body: JSON.stringify(body) });
@@ -326,4 +327,20 @@ test('Edit Price identifies each item by its inventory category and keeps the su
   assert.match(html, /data-supplier-id="7"/);
   assert.match(indexSource, /<th>Item &amp; category<\/th><th>Old purchase price/);
   assert.ok(ui.node('#edit-price-supplier').innerHTML.includes('&lt;Market&gt;'));
+});
+
+test('full Payment History requests eight rows and validates API page size', async () => {
+  const ui=harness(); ui.context.state.task='paymentHistory';
+  await ui.context.loadPayments(1);
+  assert.equal(ui.calls[0][0],'/api/payments?page=1&pageSize=8');
+  assert.equal((ui.node('#payments').innerHTML.match(/<tr>/g)||[]).length,9);
+  await ui.context.loadPayments(2);
+  assert.equal(ui.node('#payments-page').textContent,'Page 2 of 2');
+  assert.equal(ui.node('#payments-next').disabled,true);
+  const {result,queries}=await getPayments('?page=2&pageSize=8');
+  assert.equal(result.body.totalPages,2);
+  assert.deepEqual(queries[1][1],[0.05,8,8]);
+  for(const size of ['0','9','abc']) assert.equal((await getPayments('?pageSize='+size)).result.status,400);
+  assert.match(indexSource, /id="payment-history-see-all"/);
+  assert.match(indexSource, /<nav id="payment-history-pagination"[^>]*hidden>/);
 });

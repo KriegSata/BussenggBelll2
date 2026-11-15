@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
@@ -452,7 +452,7 @@ function updateSummary(task) {
 async function setTask(task, focus = true) {
   if (state.busy) return;
   if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
-  if (['pendingInvoices','editPrices'].includes(task) && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
+  if (['pendingInvoices','editPrices','paymentHistory'].includes(task) && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
   if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (task === 'kitchenStock' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
@@ -462,7 +462,7 @@ async function setTask(task, focus = true) {
   store.set(`task:${state.user.id}`, task);
   const inOversight = task === 'override' || oversightTasks.includes(task);
   $$('[data-task]').forEach((button) => {
-    const active = button.dataset.task === task || (button.dataset.task === 'payments' && ['pendingInvoices','editPrices'].includes(task)) || (button.dataset.task === 'override' && inOversight);
+    const active = button.dataset.task === task || (button.dataset.task === 'payments' && ['pendingInvoices','editPrices','paymentHistory'].includes(task)) || (button.dataset.task === 'override' && inOversight);
     if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
@@ -473,6 +473,12 @@ async function setTask(task, focus = true) {
     $(task === 'editPrices' ? '#edit-prices-page-content' : '#edit-prices-home').append($('#edit-prices-card'));
     updateEditPricePage();
   }
+  if (task === 'payments' || task === 'paymentHistory') {
+    $(task === 'paymentHistory' ? '#payment-history-page-content' : '#payment-history-home').append($('#payment-history-section'));
+    $('#payment-history-see-all').hidden = task === 'paymentHistory';
+    $('#payment-history-pagination').hidden = task !== 'paymentHistory';
+    if (previousTask !== task) paymentPage = 1;
+  }
   $('#task-title').textContent = titles[task];
   $('#people-message').hidden = task !== 'people';
   $('#refresh-stock').hidden = task !== 'overview';
@@ -481,7 +487,7 @@ async function setTask(task, focus = true) {
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
   $('#print-eod').hidden = task !== 'eod' || $('#eod-results').hidden;
   $$('[data-page-action]').forEach(button => {
-    button.hidden = button.dataset.pageAction !== (['pendingInvoices','editPrices'].includes(task) ? 'payments' : task);
+    button.hidden = button.dataset.pageAction !== (['pendingInvoices','editPrices','paymentHistory'].includes(task) ? 'payments' : task);
   });
   if (task === 'override') $('#override-task').value = '';
   $('#return-to-override').classList.toggle('hidden', !oversightRoles.includes(state.user.role) || !oversightTasks.includes(task));
@@ -494,7 +500,7 @@ async function setTask(task, focus = true) {
     if (task === 'overview') { await loadOverview(); await loadKitchenMovementWidgets(); }
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
-    if ((task === 'payments' && previousTask !== 'editPrices') || task === 'pendingInvoices') await loadPayments();
+    if ((task === 'payments' && previousTask !== 'editPrices') || task === 'pendingInvoices' || task === 'paymentHistory') await loadPayments();
     if (task === 'editPrices' && (paymentDataUser !== state.user.id || !['payments','editPrices'].includes(previousTask))) await loadPayments();
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
@@ -972,6 +978,7 @@ async function loadPayments(page = paymentPage) {
   $('#payments').innerHTML = '';
   $('#payments-page').textContent = 'Loading…';
   const query = new URLSearchParams({ page: String(page) });
+  if (state.task === 'paymentHistory') query.set('pageSize','8');
   const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=PENDING_PAYMENT')]);
   if (state.user.id !== userId || load !== paymentLoad) return;
   paymentDataUser = userId;
@@ -1039,7 +1046,9 @@ paymentSortColumns.forEach(([id,field]) => $('#payment-sort-'+id).addEventListen
   paymentSortAscending[field] = !paymentSortAscending[field];
   paymentSortField = field; renderPaymentDashboard();
 }));
-$('#payment-history-button').addEventListener('click', async () => { if (['pendingInvoices','editPrices'].includes(state.task)) await setTask('payments'); $('#payment-history-section').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+$('#payment-history-button').addEventListener('click', () => setTask('paymentHistory'));
+$('#payment-history-see-all').addEventListener('click', () => setTask('paymentHistory'));
+$('#payment-history-back').addEventListener('click', () => setTask('payments'));
 $('#pending-invoices-see-all').addEventListener('click', () => { pendingInvoicePage=1; setTask('pendingInvoices'); });
 $('#pending-invoices-back').addEventListener('click', () => setTask('payments'));
 $('#pending-invoices-previous').addEventListener('click', () => { if (state.busy) return; pendingInvoicePage--; renderPaymentDashboard(); });
@@ -2035,7 +2044,7 @@ function useStation(user, initial = false) {
   const lastUndo = store.get(`last-undo:${user.id}`);
   if (lastUndo) feedback('Your last saved entry can be undone or reviewed in Recent activity.', false, lastUndo);
   const last = store.get(`task:${user.id}`);
-  const startingTask = (allowed.includes(last) || (['pendingInvoices','editPrices'].includes(last) && allowed.includes('payments'))) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
+  const startingTask = (allowed.includes(last) || (['pendingInvoices','editPrices','paymentHistory'].includes(last) && allowed.includes('payments'))) ? last : (['OWNER', 'MANAGER'].includes(user.role) ? 'overview' : tasks[user.role][0]);
   $('#eod-date').value = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   $('#eod-service').value = store.get('eod-service', 'ALL');
   resetEodPreview();
