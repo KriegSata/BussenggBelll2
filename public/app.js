@@ -308,7 +308,7 @@ function lockInventoryManager() {
   if (pending && !pending.blocked) submit.textContent = 'Retry pending change';
   if (pending?.blocked) submit.textContent = 'Save corrected entry';
 }
-async function loadInventoryManager() {
+async function loadInventoryManager(recentlyRemovedId = null) {
   const userId = state.user.id;
   let items;
   try {
@@ -325,6 +325,7 @@ async function loadInventoryManager() {
     return;
   }
   if (state.user.id !== userId || !oversightRoles.includes(state.user.role)) return;
+  items = items.filter(item => !Number(item.removed) || Number(item.id) === Number(recentlyRemovedId));
   if (!inventoryManagementAvailable) $('#inventory-management-status').textContent = '';
   inventoryManagementAvailable = true;
   managedInventory = items;
@@ -368,7 +369,7 @@ async function saveInventoryChange(body) {
     resetInventoryForm();
     $('#inventory-management-status').textContent = 'Inventory updated.';
     await refreshStock();
-    await loadInventoryManager();
+    await loadInventoryManager(pending.body.action === 'remove' ? pending.body.id : null);
   } catch (error) {
     if (!saved && !error.uncertain) store.set(storageKey, null);
     $('#inventory-management-status').textContent = saved ? 'Saved. Reopen Manage inventory to refresh the list.' : error.uncertain ? 'Change awaiting confirmation. Use Retry pending change before editing.' : error.message;
