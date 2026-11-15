@@ -77,6 +77,34 @@ async function audit(user, action, entityType, entityId, details = {}) {
   `).run(user.id, action, entityType, String(entityId), JSON.stringify(details), now());
 }
 
+async function recordKitchenHandoff(db, user, stockItemId, service, createdAt, receipt, force = false) {
+  if (!force && !['KITCHEN', 'WAITER'].includes(user.role)) return null;
+  const date = (await db.prepare("SELECT (?::timestamptz AT TIME ZONE 'Asia/Manila')::date AS date").get(createdAt)).date;
+  const totals = await db.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN u.role = 'KITCHEN' THEN s.kilos ELSE 0 END), 0) AS released,
+      COALESCE(SUM(CASE WHEN u.role = 'WAITER' THEN s.kilos ELSE 0 END), 0) AS received
+    FROM service_logs s JOIN users u ON u.id = s.actor_id
+    WHERE s.kind = 'REFILL' AND s.stock_item_id = ? AND s.service IS NOT DISTINCT FROM ?
+      AND (s.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date AND u.role IN ('KITCHEN', 'WAITER')
+      AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id
+        WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id)
+  `).get(stockItemId, service, date);
+  const released = Number(totals.released), received = Number(totals.received);
+  const discrepancy = Number((released - received).toFixed(3));
+  await db.prepare(`INSERT INTO kitchen_handoff_reconciliations
+    (report_date, service, stock_item_id, released_kilos, received_kilos, discrepancy_kilos, trigger_receipt_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(date, service, stockItemId, released, received, discrepancy, receipt.id, now());
+  const condition = `Kitchen released ${released} kg; Waiter received ${received} kg; discrepancy ${discrepancy} kg.`;
+  await db.prepare("UPDATE custody_receipts SET condition = ? WHERE id = ?").run(condition, receipt.id);
+  receipt.condition = condition;
+  if (discrepancy !== 0) await audit(user, 'KITCHEN_WAITER_HANDOFF_DISCREPANCY', 'stock_item', stockItemId, {
+    reportDate: date, service, releasedKilos: released, receivedKilos: received, discrepancyKilos: discrepancy,
+    triggerReceipt: receipt.receipt_number
+  });
+  return { date, service, stockItemId, releasedKilos: released, receivedKilos: received, discrepancyKilos: discrepancy };
+}
+
 function nextReference(prefix) {
   return `${prefix}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 }
@@ -305,6 +333,10 @@ async function route(req, res) {
         await db.prepare("INSERT INTO reversals (receipt_id, created_at) VALUES (?, ?)").run(original.id, now());
         for (const item of items) if(item.stockItemId) await replenishment.propose(db,Number(item.stockItemId),user,audit);
         const receipt = await createCustodyReceipt(user, { sourceType: original.source_type, sourceReference: original.source_reference, action: "REVERSED", correctionOf: original.id, kilos: original.kilos, items, deviceId: req.parsedBody.deviceId, condition: "Entry undone; original receipt retained" });
+        if (original.source_type === "SERVICE_LOG" && original.action === "REFILL") {
+          const handoffLog = await db.prepare("SELECT stock_item_id, service, created_at FROM service_logs WHERE id = ?").get(Number(original.source_reference.replace("SERVICE-", "")));
+          if (handoffLog) await recordKitchenHandoff(db, user, handoffLog.stock_item_id, handoffLog.service, handoffLog.created_at, receipt, true);
+        }
         await audit(user, "ENTRY_REVERSED", "custody_receipt", original.id);
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
         return await json(res, 200, { receipt });
@@ -425,6 +457,14 @@ async function route(req, res) {
               (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) = ?)
           ORDER BY c.created_at, c.id
         `).all(user.id, user.role, date, service, service);
+        if (user.role === "KITCHEN") {
+          summary.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
+            FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
+            WHERE c.source_type = 'DELIVERY' AND c.correction_of IS NULL
+              AND NOT EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id)
+              AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
+            ORDER BY c.created_at`).all(date);
+        }
       } else {
         summary.entries = await db.prepare(`
           SELECT p.id, p.reference, p.amount, p.method, p.status, p.proof_photo,
@@ -439,10 +479,6 @@ async function route(req, res) {
           WHERE p.prepared_by = ? AND ${paymentDateClause}
           ORDER BY p.created_at, p.id
         `).all(user.id, date);
-        summary.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
-          FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
-          WHERE c.actor_id = ? AND c.actor_role = 'ACCOUNTANT' AND c.source_type = 'DELIVERY'
-            AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY c.created_at`).all(user.id, date);
       }
       summary.totals = user.role === "ACCOUNTANT"
         ? { count: summary.entries.length, amount: summary.entries.reduce((total, entry) => total + Number(entry.amount || 0), 0), released: summary.entries.filter(entry => entry.status === "RELEASED").length, pending: summary.entries.filter(entry => entry.status === "PENDING_APPROVAL").length }
@@ -515,15 +551,19 @@ async function route(req, res) {
             AND c.source_type IN ('SERVICE_LOG','BATCH') AND (? = 'ALL' OR COALESCE((SELECT s.service FROM service_logs s WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || s.id),
               (SELECT b.service FROM batches b WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)) = ?)
           ORDER BY c.created_at, c.id`).all(user.id, user.role, date, service, service);
+        if (user.role === 'KITCHEN') {
+          clean.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
+            FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
+            WHERE c.source_type = 'DELIVERY' AND c.correction_of IS NULL
+              AND NOT EXISTS (SELECT 1 FROM reversals r WHERE r.receipt_id = c.id)
+              AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date
+            ORDER BY c.created_at`).all(date);
+        }
       } else {
         clean.activity = await db.prepare(`SELECT p.reference, p.amount, p.method, p.status, pr.reference AS purchase_reference,
           s.name AS supplier_name, p.created_at, p.approved_at, p.released_at
           FROM payments p JOIN purchase_requests pr ON pr.id = p.purchase_request_id LEFT JOIN suppliers s ON s.id = pr.supplier_id
           WHERE p.prepared_by = ? AND (p.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY p.created_at, p.id`).all(user.id, date);
-        clean.deliveries = await db.prepare(`SELECT c.receipt_number AS reference, c.source_reference, c.kilos, c.condition, c.created_at, d.supplier_name
-          FROM custody_receipts c LEFT JOIN deliveries d ON d.reference = c.source_reference
-          WHERE c.actor_id = ? AND c.actor_role = 'ACCOUNTANT' AND c.source_type = 'DELIVERY'
-            AND (c.created_at AT TIME ZONE 'Asia/Manila')::date = ?::date ORDER BY c.created_at`).all(user.id, date);
       }
       const existing = await db.prepare('SELECT * FROM eod_reports WHERE submitted_by = ? AND role = ? AND report_date = ? AND service = ?').get(user.id, user.role, date, service);
       if (existing && existing.status !== 'CORRECTION_REQUESTED') return await json(res, 409, { error: 'An EOD for this date and service has already been submitted. Ask a Manager or Owner to request a correction first.' });
@@ -945,7 +985,7 @@ async function route(req, res) {
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
     }
     if (req.method === "POST" && pathname === "/api/deliveries") {
-      const user = await requireUser(req, res, ["ACCOUNTANT", "MANAGER", "OWNER"]);
+      const user = await requireUser(req, res, ["KITCHEN", "MANAGER", "OWNER"]);
       if (!user) return;
       const body = req.parsedBody;
       if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one food item is required." });
@@ -957,10 +997,14 @@ async function route(req, res) {
         name: typeof entry.name === "string" ? entry.name.trim().replace(/\s+/g, " ") : "",
         kilos: Number(entry.kilos),
         acceptedKilos: Number(entry.acceptedKilos ?? entry.kilos),
-        rejectedKilos: Number(entry.rejectedKilos ?? 0)
+        rejectedKilos: Number(entry.rejectedKilos ?? 0),
+        // Optional price paid per unit on this delivery. Null or omitted leaves the item's price alone.
+        unitPrice: entry.unitPrice === undefined || entry.unitPrice === null || entry.unitPrice === "" ? null : Number(entry.unitPrice)
+
       }));
       if (!entries.every((item) => (Number.isInteger(item.stockItemId) && item.stockItemId > 0 || item.name.length > 0 && item.name.length <= 100) && [item.kilos, item.acceptedKilos, item.rejectedKilos].every(Number.isFinite) && item.kilos > 0 && item.acceptedKilos >= 0 && item.rejectedKilos >= 0 && item.acceptedKilos + item.rejectedKilos <= item.kilos)) return await json(res, 400, { error: "A valid food and positive ordered kilos are required; accepted and rejected totals cannot exceed ordered kilos." });
       if (entries.some(item => item.category !== undefined && !buckets.includes(item.category))) return await json(res, 400, { error: "A valid inventory bucket is required." });
+      if (entries.some(item => item.unitPrice !== null && (!/^\d+(\.\d{1,2})?$/.test(String(item.unitPrice)) || !Number.isSafeInteger(Math.round(item.unitPrice * 100)) || item.unitPrice >= 1e14))) return await json(res, 400, { error: "Each unit price must be a valid nonnegative amount with up to 2 decimal places." });
       const reference = nextReference("DR");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
@@ -1012,6 +1056,15 @@ async function route(req, res) {
               INSERT INTO inventory_ledger (stock_item_id, action, kilos, reference, actor_id, created_at)
               VALUES (?, 'RECEIPT_ACCEPTED', ?, ?, ?, ?)
             `).run(item.stockItemId, item.acceptedKilos, reference, user.id, now());
+            // A price reflects only the kilos actually accepted, and is recorded only when
+            // the caller sent one. Both writes share the delivery's transaction above.
+            if (item.unitPrice !== null) {
+              await db.prepare("UPDATE stock_items SET current_price = ?, price_updated_at = ? WHERE id = ?").run(item.unitPrice, now(), item.stockItemId);
+              await db.prepare(`INSERT INTO item_price_history
+                (stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at)
+                VALUES (?, ?, (SELECT (created_at AT TIME ZONE 'Asia/Manila')::date FROM deliveries WHERE id = ?), 'PURCHASE', ?, ?, ?, ?)`)
+                .run(item.stockItemId, item.unitPrice, delivery.lastInsertRowid, delivery.lastInsertRowid, user.id, `Delivery ${reference}`, now());
+            }
           }
         }
         const receipt = await createCustodyReceipt(user, {
@@ -1135,21 +1188,30 @@ async function route(req, res) {
       if (!Number.isFinite(kilos) || kilos <= 0 || !["DISPLAY", "REFILL", "FREEZER_OUT", "LEFTOVER"].includes(body.kind) || !await db.prepare(`SELECT 1 FROM stock_items WHERE id = ? AND ${trackedSql()} AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)`).get(Number(body.stockItemId)) || !["", "REUSE", "REFREEZE", "DISCARD"].includes(body.decision || "")) return await json(res, 400, { error: "A valid event, dish, decision and positive kilos are required." });
       if (body.decision && body.kind !== "LEFTOVER") return await json(res, 400, { error: "Decisions apply only to leftover counts." });
       if (body.decision === "DISCARD" && !String(body.reason || "").trim()) return await json(res, 400, { error: "A discard reason is required." });
-      const result = await db.prepare(`
-        INSERT INTO service_logs (kind, stock_item_id, kilos, service, decision, reason, actor_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(body.kind || "DISPLAY", body.stockItemId ? Number(body.stockItemId) : null, kilos, body.service || null, body.decision || null, body.reason || null, user.id, now());
-      const receipt = await createCustodyReceipt(user, {
-        sourceType: "SERVICE_LOG",
-        deviceId: body.deviceId,
-        sourceReference: `SERVICE-${result.lastInsertRowid}`,
-        action: body.kind || "SERVICE_LOGGED",
-        items: body.stockItemId ? [{ stockItemId: Number(body.stockItemId), kilos }] : [],
-        kilos,
-        condition: body.decision || "RECORDED"
-      });
-      await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
-      return await json(res, 201, { log: { id: result.lastInsertRowid }, receipt });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        const createdAt = now();
+        const result = await db.prepare(`
+          INSERT INTO service_logs (kind, stock_item_id, kilos, service, decision, reason, actor_id, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(body.kind || "DISPLAY", body.stockItemId ? Number(body.stockItemId) : null, kilos, body.service || null, body.decision || null, body.reason || null, user.id, createdAt);
+        const receipt = await createCustodyReceipt(user, {
+          sourceType: "SERVICE_LOG",
+          deviceId: body.deviceId,
+          sourceReference: `SERVICE-${result.lastInsertRowid}`,
+          action: body.kind || "SERVICE_LOGGED",
+          items: body.stockItemId ? [{ stockItemId: Number(body.stockItemId), kilos }] : [],
+          kilos,
+          condition: body.decision || "RECORDED"
+        });
+        await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
+        const handoff = body.kind === "REFILL" ? await recordKitchenHandoff(db, user, Number(body.stockItemId), body.service || null, createdAt, receipt) : null;
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 201, { log: { id: result.lastInsertRowid }, receipt, handoff });
+      } catch (error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        throw error;
+      }
     }
     if (req.method === "POST" && pathname.startsWith("/api/alerts/")) {
       const match = pathname.match(/^\/api\/alerts\/(\d+)\/acknowledge$/);
@@ -1319,6 +1381,11 @@ async function route(req, res) {
         GROUP BY b.service ORDER BY estimated_food_cost DESC
       `).all();
       return await json(res, 200, { periodDays: days, services });
+    }
+    if (req.method === "GET" && pathname === "/api/reports/inventory-valuation") {
+      if (!await requireUser(req, res, ["MANAGER", "OWNER"])) return;
+      try { return await json(res, 200, await require('./inventory-valuation').report(db, url.searchParams.get('date'), url.searchParams.get('from'), url.searchParams.get('to'))); }
+      catch (error) { if (error.status) return await json(res, error.status, { error: error.message }); throw error; }
     }
     if (req.method === "GET" && pathname === "/api/backups") {
       const user = await requireUser(req, res, ["OWNER", "MANAGER"]);

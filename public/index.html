@@ -54,15 +54,16 @@
     <p id="pending-upload-count" class="pending-upload-count" role="status" aria-live="polite">0 pending uploads</p>
     <nav class="tabs" aria-label="Station tasks">
       <button data-task="request">Request stock</button>
-      <button data-task="delivery">Receive delivery</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
+      <button data-task="delivery">Receive delivery</button>
       <button data-task="takeout" hidden>For takeout</button>
       <button data-task="activity">Recent activity</button>
       <button data-task="overview">Overview</button>
       <button data-task="dishes" hidden>Dish status</button>
       <button data-task="approvals" hidden>Approvals</button>
       <button data-task="reports" hidden>Reports</button>
+      <button data-task="valuation" hidden>Valuation</button>
       <button data-task="payments" hidden>Payments</button>
       <button data-task="eod" class="eod-tab" hidden>EOD</button>
     </nav>
@@ -184,28 +185,32 @@
         </form>
       </section>
       <section class="view" data-panel="service">
-        <article class="card"><div class="section-heading"><h3>Cooked batches</h3><button type="button" id="refresh-cooked" class="secondary">Refresh batches</button></div><p class="muted">Choose a batch to display all or part of its standby quantity. Valid means cooked = display + standby + freezer. Display is the total sent to service, not the amount currently left on the buffet.</p><div id="cooked-batches" class="table-card"></div></article>
-        <form id="display-form" class="card entry-form">
-          <h3>Display cooked food</h3>
+        <article class="card"><div class="section-heading"><h3>Cooked batches</h3><button type="button" id="refresh-cooked" class="secondary">Refresh batches</button></div><div id="cooked-batches" class="table-card" role="region" aria-label="Cooked batches" tabindex="0"></div></article>
+        <div class="service-entry-actions"><button type="button" class="primary" data-open-service-dialog="display-entry-dialog" aria-haspopup="dialog" aria-controls="display-entry-dialog">Display cooked food</button><button type="button" class="secondary" data-open-service-dialog="service-entry-dialog" aria-haspopup="dialog" aria-controls="service-entry-dialog">What happened?</button></div>
+        <dialog id="display-entry-dialog" class="service-entry-dialog" aria-labelledby="display-entry-title">
+        <div class="section-heading"><h2 id="display-entry-title">Display cooked food</h2><button type="button" class="secondary" data-close-service-dialog>Close</button></div>
+        <form id="display-form" class="entry-form">
           <label>Cooked batch<select id="display-batch" required><option value="">Choose a cooked batch</option></select></label>
-          <p id="display-input" class="muted"></p>
+          <p id="display-input" class="muted" hidden></p>
           <label>Display quantity (kg)<input id="display-kilos" type="text" inputmode="decimal" required placeholder="Enter kilos to display"></label>
           <button type="button" id="display-all" class="secondary">Display all standby</button>
-          <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
+          <p class="entry-summary" hidden></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save display</button></div>
         </form>
-        <form id="service-form" class="card entry-form">
+        </dialog>
+        <dialog id="service-entry-dialog" class="service-entry-dialog" aria-labelledby="service-entry-title">
+        <div class="section-heading"><h2 id="service-entry-title">What happened?</h2><button type="button" class="secondary" data-close-service-dialog>Close</button></div>
+        <form id="service-form" class="entry-form">
           <fieldset><legend>What happened?</legend><div class="event-options">
-            <label><input type="radio" name="event-kind" value="REFILL" checked><span>Refill</span></label>
+            <label><input type="radio" name="event-kind" value="REFILL" checked><span>Kitchen Out</span></label>
             <label><input type="radio" name="event-kind" value="FREEZER_OUT"><span>Freezer out</span></label>
-            <label><input type="radio" name="event-kind" value="LEFTOVER"><span>Leftover</span></label>
           </div></fieldset>
           <label>Dish<select id="service-item" class="dish-select" required></select></label>
           <label>Quantity (kg)<input id="service-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label>
-          <div id="leftover-fields" hidden><label>Decision<select id="service-decision"><option value="">Count only</option><option value="REUSE">Reuse</option><option value="REFREEZE">Re-freeze</option><option value="DISCARD">Discard</option></select></label><label id="reason-field" hidden>Discard reason<input id="service-reason"></label></div>
-          <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
+          <p class="entry-summary" hidden></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save service event</button></div>
         </form>
+        </dialog>
       </section>
       <section class="view" data-panel="takeout">
         <article class="card"><div class="section-heading"><h3>Takeout availability</h3><button type="button" class="secondary" data-takeout-expand aria-expanded="false">Show all</button></div><div class="takeout-toolbar"><button type="button" class="secondary" data-refresh-takeout>Refresh takeout</button><button type="button" class="primary" data-open-takeout-editor hidden>Manage takeout foods</button></div><div id="takeout-kitchen-table" class="table-card"></div></article>
@@ -261,8 +266,9 @@
       </section>
       <section class="view" data-panel="inventory">
         <article id="inventory-management" class="card" hidden>
-            <div class="inventory-toolbar"><button type="button" id="inventory-reset-sort" class="secondary">Reset sorting</button><button type="button" id="inventory-open-editor" class="primary" aria-haspopup="dialog" aria-controls="inventory-editor">Add or edit item</button></div>
+            <div class="inventory-toolbar"><label class="inventory-name-filter">Name<input type="search" id="inventory-name-filter" placeholder="Search item name" autocomplete="off"></label><button type="button" id="inventory-reset-sort" class="secondary">Reset sorting</button><button type="button" id="inventory-open-editor" class="primary" aria-haspopup="dialog" aria-controls="inventory-editor">Add or edit item</button></div>
             <div id="inventory-management-list" class="inventory-management-list"></div>
+            <div id="inventory-pagination" class="report-table-footer"></div>
             <dialog id="inventory-editor" aria-labelledby="inventory-editor-title">
             <div class="section-heading"><h3 id="inventory-editor-title">Add or edit item</h3><button type="button" id="inventory-close-editor" class="secondary" aria-label="Close item editor">Close</button></div>
             <form id="inventory-item-form" class="stack">
@@ -274,9 +280,10 @@
                 <label>Unit<input name="unit" value="kg" maxlength="20" required></label>
                 <label>Stock on hand<input name="onHand" type="number" min="0" step="any" value="0" required></label>
                 <label>Reorder point<input name="reorderPoint" type="number" min="0" step="any" value="0" required></label>
-                <label>Usual price<input name="usualPrice" type="number" min="0" step="any" value="0" required></label>
+                <label>Current unit price<input name="usualPrice" type="number" min="0" step="0.01" value="0" required></label>
               </div>
-              <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label></fieldset>
+              <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label>
+              <label>Reason for price change<input name="priceNote" maxlength="500" placeholder="Required when changing the current price"></label></fieldset>
               <div class="form-actions"><button type="submit" class="primary" title="Save the new inventory item or the changes to the item you are editing.">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary" title="Clear the form and return to adding a new item. Saved items are unchanged.">Clear form</button></div>
               <p id="inventory-management-status" role="status" aria-live="polite"></p>
             </form>
@@ -323,6 +330,30 @@
             <details class="card table-card report-section"><summary><span>Service food-cost estimate</span><span class="report-summary-value" id="service-cost-summary"></span></summary><div id="service-cost-table"></div></details>
             <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value" id="forecast-summary">Next 2 weeks · Based on 30 days</span></summary><div id="forecast-table"></div></details>
           </div>
+        </div>
+      </section>
+      <section class="view" data-panel="valuation">
+        <form id="valuation-form" class="card entry-form">
+          <h3>Inventory valuation</h3>
+          <p class="muted">Estimated stock value and ingredient usage cost for buffet and takeout cooking, from the date valuation was enabled. All dates are Manila time. Today shows stock recorded so far; earlier dates show reconstructed closing stock.</p>
+          <div class="form-grid">
+            <label>Value as of<input id="valuation-date" type="date" required></label>
+            <label>Usage from<input id="valuation-from" type="date" required></label>
+            <label>Usage to<input id="valuation-to" type="date" required></label>
+          </div>
+          <div class="form-actions"><button type="submit" class="primary">Update report</button></div>
+          <p id="valuation-status" class="muted" role="status" aria-live="polite"></p>
+        </form>
+        <div id="valuation-results" hidden>
+          <div id="valuation-metrics" class="metrics"></div>
+          <article class="card table-card">
+            <div class="section-heading"><h3>Stock on hand and value</h3><span class="muted">Raw food and grocery</span></div>
+            <div id="valuation-table"></div>
+          </article>
+          <article class="card table-card">
+            <div class="section-heading"><h3>Kilos used per day</h3><span class="muted">Buffet and takeout cooking</span></div>
+            <div id="valuation-usage-table"></div>
+          </article>
         </div>
       </section>
       <section class="view" data-panel="people">

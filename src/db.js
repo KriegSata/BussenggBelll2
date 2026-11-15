@@ -118,6 +118,12 @@ CREATE TABLE IF NOT EXISTS bookings (id SERIAL PRIMARY KEY, reference TEXT NOT N
 CREATE TABLE IF NOT EXISTS custody_receipts (id SERIAL PRIMARY KEY, receipt_number TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_reference TEXT NOT NULL, action TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES users(id), actor_role TEXT NOT NULL, station TEXT NOT NULL, device_id TEXT NOT NULL, items_json TEXT NOT NULL DEFAULT '[]', kilos DOUBLE PRECISION NOT NULL DEFAULT 0, condition TEXT, photo_path TEXT, correction_of INTEGER REFERENCES custody_receipts(id), created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS reversals (receipt_id INTEGER PRIMARY KEY REFERENCES custody_receipts(id), created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS reversible_entries (receipt_id INTEGER PRIMARY KEY REFERENCES custody_receipts(id), source_type TEXT NOT NULL, source_reference TEXT NOT NULL, UNIQUE (source_type, source_reference));
+CREATE TABLE IF NOT EXISTS kitchen_handoff_reconciliations (
+  id SERIAL PRIMARY KEY, report_date DATE NOT NULL, service TEXT, stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  released_kilos DOUBLE PRECISION NOT NULL, received_kilos DOUBLE PRECISION NOT NULL,
+  discrepancy_kilos DOUBLE PRECISION NOT NULL, trigger_receipt_id INTEGER NOT NULL REFERENCES custody_receipts(id),
+  created_at TIMESTAMPTZ NOT NULL
+);
 CREATE TABLE IF NOT EXISTS alerts (id SERIAL PRIMARY KEY, type TEXT NOT NULL, message TEXT NOT NULL, target_role TEXT NOT NULL, source_reference TEXT, status TEXT NOT NULL DEFAULT 'OPEN', created_at TIMESTAMPTZ NOT NULL, acknowledged_by TEXT REFERENCES users(id), acknowledged_at TIMESTAMPTZ);
 CREATE TABLE IF NOT EXISTS audit_log (id SERIAL PRIMARY KEY, actor_id TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, details_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS eod_reports (
@@ -176,6 +182,7 @@ async function initialize() {
   await require('./eod-history').installHistory(db);
   await require('./replenishment').install(db);
   await require('./item-costs').install(db);
+  await require('./price-history').install(db);
   if (process.env.TONG_SKIP_SEED === "1") {
     await require('./auth').install(db, now);
     await migrateStationIdentities();
@@ -191,6 +198,7 @@ async function initialize() {
   for (const item of [[1,"Shrimp","raw food",30,0,0,10,350],[2,"Fish","raw food",22,0,0,8,280],[3,"Vegetables","raw food",25,0,0,8,120],[5,"Rice","grocery (food & non-food)",40,0,0,10,25]]) await db.prepare("INSERT INTO stock_items (id,name,category,on_hand,reserved,freezer,reorder_point,usual_price) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING").run(...item);
   await db.exec("SELECT setval(pg_get_serial_sequence('suppliers','id'), COALESCE((SELECT MAX(id) FROM suppliers), 1), true); SELECT setval(pg_get_serial_sequence('stock_items','id'), COALESCE((SELECT MAX(id) FROM stock_items), 1), true);");
   await require('./food-menu').installFoodMenu(db);
+  await require('./price-history').seed(db);
 }
 
 const ready = initialize().catch((error) => {
