@@ -40,8 +40,8 @@ function createTableColumnSorting(doc) {
       table.before(surface); surface.append(table);
     }
     // Report and inventory models already sort their complete datasets before pagination.
-    if (table.querySelector('[data-report-sort],[data-inventory-sort]')) {
-      table.querySelectorAll('[data-report-sort],[data-inventory-sort]').forEach(button => button.classList.add('table-column-sort'));
+    if (table.querySelector('[data-report-sort],[data-inventory-sort],[data-payment-sort]')) {
+      table.querySelectorAll('[data-report-sort],[data-inventory-sort],[data-payment-sort]').forEach(button => button.classList.add('table-column-sort'));
       return;
     }
     if (!states.has(table)) states.set(table,{ column:null,direction:1,labels:[] });
