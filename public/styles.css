@@ -1422,9 +1422,8 @@ dialog p {
 .payment-dashboard table { width:100%; border-collapse:collapse }
 .payment-dashboard th,.payment-dashboard td { padding:10px; border-bottom:1px solid var(--line); text-align:left }
 .payment-dashboard th:nth-child(5),.payment-dashboard td:nth-child(5) { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
-.payment-dashboard tr.row-unread { background-color:#eff6ff }
-.payment-dashboard tr.row-unread:hover { background-color:#dbeafe }
-.payment-dashboard tr.row-unread > td:first-child { border-left:4px solid #1d4ed8; padding-left:6px }
+.payment-dashboard tr.row-unread { background-color:#fff }
+.payment-dashboard tr.row-unread:hover { background-color:#fff }
 .payment-dashboard input[type=checkbox] { width:18px; height:18px }
 .payment-due-date { color:#1e293b; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap }
 .payment-due-badge { display:inline-block; margin-left:6px; padding:2px 7px; border-radius:999px; font-size:.68rem; font-weight:700; line-height:1.4; white-space:nowrap; vertical-align:middle }
@@ -1874,3 +1873,5 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 .approval-review-notes { margin:16px 0; padding:14px; border:1px solid var(--border); border-radius:10px }
 .approval-review-notes p { margin:0; white-space:pre-wrap }
 @media(max-width:560px) { .approval-review-summary { grid-template-columns:1fr; gap:12px } #approval-detail-content .actions button { flex:1 } }
+:is(.app-shell,dialog) .payment-dashboard .unified-table tbody tr.row-unread>td,
+:is(.app-shell,dialog) .payment-dashboard .unified-table tbody tr.row-unread:hover>td { background:#fff }
