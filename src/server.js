@@ -1472,6 +1472,16 @@ async function route(req, res) {
       const reference = nextReference("BATCH");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
+        if(dishId !== null) {
+          const dish=await db.prepare("SELECT id FROM stock_items WHERE id=? AND item_type='DISH' FOR UPDATE").get(dishId);
+          if(!dish) throw Object.assign(new Error('A valid prepared dish is required.'),{status:400});
+          const linked=await db.prepare('SELECT ingredient_id FROM dish_ingredient_links WHERE dish_id=?').all(dishId);
+          if(linked.length && !linked.some(row=>row.ingredient_id===stockItemId)) throw Object.assign(new Error('This ingredient is not linked to the selected dish. Refresh the dish or update its ingredient in Manage inventory.'),{status:400});
+          if(!linked.length) {
+            await db.prepare('INSERT INTO dish_ingredient_links(dish_id,ingredient_id) VALUES (?,?)').run(dishId,stockItemId);
+            await audit(user,'DISH_INGREDIENT_LINKED','stock_item',dishId,{ingredientId:stockItemId});
+          }
+        }
         const result = await db.prepare(`
           INSERT INTO batches (reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at, dish_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1493,6 +1503,7 @@ async function route(req, res) {
         return await json(res, 201, { batch: await db.prepare("SELECT * FROM batches WHERE id = ?").get(result.lastInsertRowid), receipt });
       } catch (error) {
         await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        if(error.status) return await json(res,error.status,{error:error.message});
         throw error;
       }
     }

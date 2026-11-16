@@ -194,11 +194,20 @@ function requestItemsPayload() {
 function renderDeliveryRows(rows = [{}]) {
   $('#delivery-items').innerHTML = rows.map((row, index) => `<div class="delivery-row"><label>Item<input class="delivery-food" list="food-options" maxlength="100" required placeholder="Choose or type item" value="${escapeHTML(row.name || '')}" aria-label="Food ${index + 1}"></label><label>Bucket<select class="delivery-bucket" aria-label="Bucket for item ${index + 1}">${['raw food', 'grocery (food & non-food)'].map(bucket => `<option value="${escapeHTML(bucket)}" ${(row.category || state.bootstrap?.items.find(item => item.name.toLowerCase() === (row.name || '').trim().toLowerCase())?.category || 'raw food') === bucket ? 'selected' : ''}>${escapeHTML(bucket)}</option>`).join('')}</select></label><label>Accepted kg<input class="accepted-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Kilos" value="${escapeHTML(row.kilos || '')}" aria-label="Accepted kilos for food ${index + 1}"></label><button type="button" class="text-button remove-delivery-item" aria-label="Remove food ${index + 1}">Remove</button></div>`).join('');
 }
+function updateCookingIngredient(reset = false) {
+  const select = $('#batch-item'), previous = select.value;
+  const dish = (state.bootstrap.dishes || []).find(dish => dish.id === Number($('#batch-dish').value));
+  const linked = dish?.ingredientIds || [];
+  const items = state.bootstrap.items.filter(item => !linked.length || linked.includes(item.id));
+  select.innerHTML = '<option value="" disabled selected>'+ (linked.length && !items.length ? 'Linked ingredients unavailable' : 'Choose a raw ingredient')+'</option>'+items.map(item=>'<option value="'+item.id+'">'+escapeHTML(item.name)+'</option>').join('');
+  select.value = linked.length && items.length === 1 ? String(items[0].id) : !reset && items.some(item=>String(item.id)===previous) ? previous : '';
+}
 function populateStockOptions() {
   const options = '<option value="" disabled selected>Choose a raw material</option>' + state.bootstrap.items.map((item) => `<option value="${item.id}">${escapeHTML(item.name)}</option>`).join('');
   $$('.item-select').forEach((select) => { const previous = select.value; select.innerHTML = options; if (previous) select.value = previous; });
   const dishes = '<option value="" disabled selected>Choose a prepared dish</option>' + (state.bootstrap.dishes || []).map(dish => `<option value="${dish.id}">${escapeHTML(dish.name)}</option>`).join('');
   $$('.dish-select').forEach(select => { const previous = select.value; select.innerHTML = dishes; if (previous) select.value = previous; });
+  updateCookingIngredient();
   $('#food-options').innerHTML = state.bootstrap.items.map((item) => `<option value="${escapeHTML(item.name)}"></option>`).join('');
   renderRequestCatalog();
 }
@@ -215,6 +224,7 @@ function restoreForm(task) {
     const field = document.getElementById(fieldId);
     if (field && form.contains(field)) field.value = value;
   }
+  if (task === 'batch') updateCookingIngredient();
   const savedKind = draft.eventKind === 'LEFTOVER' ? 'REFILL' : draft.eventKind;
   const radio = $$('input[name="event-kind"]', form).find((field) => field.value === savedKind);
   if (radio) radio.checked = true;
@@ -326,6 +336,11 @@ function updateInventoryFields() {
   form.elements.namedItem('itemType').disabled = Boolean(form.elements.namedItem('id').value);
   $('#inventory-raw-fields').hidden = dish;
   $('#inventory-raw-fields').disabled = dish;
+  const ingredients = $('#inventory-ingredients');
+  $('#inventory-ingredient-field').hidden = !dish;
+  ingredients.disabled = !dish;
+  const linked = managedInventory.find(item=>item.id===Number(form.elements.namedItem('id').value))?.ingredientIds || [];
+  ingredients.innerHTML = managedInventory.filter(item=>item.itemType==='RAW'&&!item.removed).map(item=>'<option value="'+item.id+'"'+(linked.includes(item.id)?' selected':'')+'>'+escapeHTML(item.name)+'</option>').join('');
 }
 function resetInventoryForm() {
   const form = $('#inventory-item-form');
@@ -574,6 +589,7 @@ function payload(task) {
     const stock = state.bootstrap.items.find((item) => item.id === Number($('#batch-item').value));
     const dish = (state.bootstrap.dishes || []).find(dish => dish.id === Number($('#batch-dish').value));
     if (!dish || !stock) throw new Error('Choose a prepared dish and a raw material.');
+    if (dish.ingredientIds?.length && !dish.ingredientIds.includes(stock.id)) throw new Error('Choose an ingredient linked to this dish.');
     if (rawKilos > stock.onHand - stock.reserved) throw new Error('Raw kilos exceed available stock. Adjust the quantity or refresh availability.');
     return { path: '/api/batches', body: { stockItemId: stock.id, dishId: dish.id, rawKilos, cookedKilos, freezerKilos, service } };
   }
@@ -2481,6 +2497,7 @@ $('#correction-form').addEventListener('submit', async (event) => {
     formError(form, error.message);
   } finally { button.disabled = false; state.busy = false; }
 });
+$('#batch-dish').addEventListener('change', () => { updateCookingIngredient(true); availableHints(); updateSummary('batch'); });
 $('#inventory-item-type').addEventListener('change', updateInventoryFields);
 $('#inventory-item-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -2488,6 +2505,8 @@ $('#inventory-item-form').addEventListener('submit', event => {
   if (pending && !pending.blocked) { saveInventoryChange(pending.body); return; }
   const form = event.currentTarget;
   const body = Object.fromEntries(new FormData(form));
+  if(body.itemType==='DISH') body.ingredientIds = [...$('#inventory-ingredients').selectedOptions].map(option=>Number(option.value));
+  else delete body.ingredientIds;
   body.action = body.id ? 'edit' : 'add';
   if (body.id) body.expectedOnHand = managedInventory.find(item => item.id === Number(body.id))?.onHand;
   saveInventoryChange(body);

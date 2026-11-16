@@ -26,6 +26,7 @@ async function initialize() {
     ALTER TABLE people_accounts DROP CONSTRAINT IF EXISTS people_accounts_role_check;
     ALTER TABLE people_accounts ADD CONSTRAINT people_accounts_role_check CHECK (role IN ('OWNER','MANAGER','ACCOUNTANT','KITCHEN','WAITER','ONLINE_MARKETING'));`);
   await db.exec("ALTER TABLE stock_items ADD COLUMN IF NOT EXISTS item_type TEXT NOT NULL DEFAULT 'RAW' CHECK (item_type IN ('RAW','DISH')); ALTER TABLE batches ADD COLUMN IF NOT EXISTS dish_id INTEGER REFERENCES stock_items(id);");
+  await db.exec('CREATE TABLE IF NOT EXISTS dish_ingredient_links (dish_id INTEGER NOT NULL REFERENCES stock_items(id) ON DELETE CASCADE, ingredient_id INTEGER NOT NULL REFERENCES stock_items(id) ON DELETE CASCADE, PRIMARY KEY(dish_id,ingredient_id), CHECK(dish_id<>ingredient_id))');
   await db.exec(`ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS bank_name TEXT;
     ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS category TEXT;
     ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS account_name TEXT;
@@ -44,6 +45,7 @@ async function initialize() {
   await require('../item-costs').install(db);
   await require('../kitchen-supplies').installCatalog(db);
   if (process.env.TONG_SKIP_SEED === "1") {
+    if (await db.prepare("SELECT 1 FROM stock_items WHERE item_type='DISH' LIMIT 1").get()) await require('../dish-ingredients').seed(db);
     if (process.env.TONG_DEMO === '1') await installPaymentDemo();
     return;
   }
@@ -59,6 +61,7 @@ async function initialize() {
   await require('../kitchen-supplies').installCatalog(db);
   if (process.env.TONG_DEMO === '1' || (process.env.npm_lifecycle_event === 'dev' && process.env.TONG_DEMO !== '0')) await installPaymentDemo();
   await require('../food-menu').installFoodMenu(db);
+  await require('../dish-ingredients').seed(db);
 }
 
 async function installPaymentDemo() {

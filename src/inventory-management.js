@@ -2,7 +2,7 @@ const { buckets, tracksStock, trackedSql, RAW_FOOD } = require('./inventory');
 
 async function listInventory(db, includeRemoved = false, includeDishes = false) {
   return db.prepare(`SELECT s.id, s.name, s.category, s.unit, s.item_type AS "itemType", s.on_hand AS "onHand", s.reserved, s.freezer,
-    s.reorder_point AS "reorderPoint", s.usual_price AS "usualPrice", s.current_price AS "currentPrice",
+    s.reorder_point AS "reorderPoint", s.usual_price AS "usualPrice", s.current_price AS "currentPrice", ARRAY(SELECT ingredient_id FROM dish_ingredient_links WHERE dish_id=s.id ORDER BY ingredient_id) AS "ingredientIds",
     COALESCE((SELECT price FROM (
       SELECT ri.unit_price AS price, r.created_at, ri.id FROM request_items ri JOIN requests r ON r.id = ri.request_id
         WHERE ri.stock_item_id = s.id AND ri.unit_price IS NOT NULL AND r.status <> 'CANCELLED'
@@ -42,6 +42,8 @@ async function changeInventory(db, body, user, audit, now) {
     if (item && body.expectedOnHand !== undefined && Number(body.expectedOnHand) !== item.onHand) throw new Error('Stock changed since you opened this item. Refresh inventory before editing.');
     const duplicate = await db.prepare('SELECT id FROM stock_items WHERE lower(name) = lower(?) AND id <> ?').get(name, item?.id || 0);
     if (duplicate) throw new Error('A unique item name is required. Restore an existing removed item instead.');
+    const ingredientIds = itemType === 'DISH' && body.ingredientIds !== undefined ? body.ingredientIds : item?.ingredientIds || [];
+    if (!Array.isArray(ingredientIds) || ingredientIds.some(id => !Number.isSafeInteger(id) || !items.some(raw => raw.id === id && raw.itemType === 'RAW' && !raw.removed))) throw new Error('Choose valid active raw ingredients.');
     const delta = onHand - (item?.onHand || 0);
     const reason = String(body.reason || '').trim();
     if (delta !== 0 && !reason) throw new Error('A reason is required for a stock quantity adjustment.');
@@ -52,6 +54,10 @@ async function changeInventory(db, body, user, audit, now) {
       await db.prepare('INSERT INTO inventory_preferences (stock_item_id,sort_order) VALUES (?,?)').run(item.id, order);
     } else {
       await db.prepare('UPDATE stock_items SET name = ?, category = ?, unit = ?, on_hand = ?, reorder_point = ?, usual_price = ? WHERE id = ?').run(name, category, unit, onHand, reorderPoint, usualPrice, item.id);
+    }
+    if(itemType === 'DISH') {
+      await db.prepare('DELETE FROM dish_ingredient_links WHERE dish_id=?').run(item.id);
+      for(const id of new Set(ingredientIds)) await db.prepare('INSERT INTO dish_ingredient_links(dish_id,ingredient_id) VALUES (?,?)').run(item.id,id);
     }
     if (delta !== 0) {
       await db.prepare("INSERT INTO inventory_ledger (stock_item_id,action,kilos,reference,actor_id,created_at) VALUES (?, 'MANUAL_ADJUSTMENT', ?, ?, ?, ?)").run(item.id, delta, `INVENTORY-${item.id}`, user.id, now());

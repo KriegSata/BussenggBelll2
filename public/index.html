@@ -135,7 +135,7 @@
       <section class="view" data-panel="batch">
         <form id="batch-form" class="card entry-form">
           <label>Prepared dish<select id="batch-dish" class="dish-select" required></select></label>
-          <label>Raw material<select id="batch-item" class="item-select" required></select></label>
+          <label>Raw material<select id="batch-item" required></select></label>
           <div class="stock-hint" data-stock-for="batch-item"></div>
           <div class="form-grid"><label>Raw quantity (kg)<input id="raw-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label><label>Cooked quantity (kg)<input id="cooked-kilos" type="number" min="0" step="0.1" inputmode="decimal" required placeholder="Enter kilos"></label></div>
           <details id="freezer-details"><summary>Put some in freezer (optional)</summary><label>Freezer quantity (kg)<input id="freezer-kilos" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0"></label></details>
@@ -260,6 +260,7 @@
               <input type="hidden" name="id">
               <label>Item type<select name="itemType" id="inventory-item-type"><option value="RAW">Raw material / supply</option><option value="DISH">Prepared dish</option></select></label>
               <label>Item name<input name="name" maxlength="100" required></label>
+              <label id="inventory-ingredient-field" hidden>Linked ingredients<select id="inventory-ingredients" name="ingredientIds" multiple size="5"></select></label>
               <fieldset id="inventory-raw-fields"><legend>Raw stock details</legend><div class="form-grid">
                 <label>Bucket<select name="category"><option value="raw food">Raw food</option><option value="grocery (food &amp; non-food)">Grocery (food &amp; non-food)</option></select></label>
                 <label>Unit<input name="unit" value="kg" maxlength="20" required></label>
