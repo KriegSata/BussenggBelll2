@@ -1,8 +1,8 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', bookingPayments: 'Booking payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['payments', 'bookingPayments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 titles.bookings = 'Table bookings';
 tasks.WAITER.push('bookings');
@@ -492,6 +492,7 @@ function updateSummary(task) {
 }
 async function setTask(task, focus = true) {
   if (state.busy) return;
+  if (task === 'bookingPayments' && state.user.role !== 'ACCOUNTANT') return;
   if (task === 'bookings' && !['WAITER','MANAGER','OWNER'].includes(state.user.role)) return;
   if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
   if (['pendingInvoices','editPrices','paymentHistory'].includes(task) && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
@@ -540,6 +541,7 @@ async function setTask(task, focus = true) {
     if (task === 'service') await loadCookedBatches();
     if (task === 'delivery') await deliveryOrders.load();
     if (task === 'bookings') await tableBookings.load();
+    if (task === 'bookingPayments') await bookingPaymentReview.load();
     if (task === 'overview') { await loadOverview(); await loadKitchenMovementWidgets(); }
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
@@ -1015,7 +1017,6 @@ $('#price-variance-table').addEventListener('click', async event => {
   }
 });
 async function loadPayments(page = paymentPage) {
-  bookingPaymentReview.load();
   const load = ++paymentLoad;
   const userId = state.user.id;
   $('#payments-previous').disabled = true;

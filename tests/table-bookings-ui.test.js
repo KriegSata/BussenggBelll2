@@ -5,8 +5,8 @@ const vm=require('node:vm');
 const {planTableBundle}=require('../public/booking-plan');
 const source=fs.readFileSync(require.resolve('../public/table-bookings.js'),'utf8');
 const render=source.slice(source.indexOf('  function render()'),source.indexOf('  async function load()'));
-function show(count,staff=false,unavailable=[]) {
-  const tables=[4,4,8,15,25].map((capacity,index)=>({id:index+1,name:'Seat '+(index+1),capacity,kind:capacity>=15?'ROOM':capacity===8?'LONG':'STANDARD',status:unavailable.includes(index+1)?'BOOKED':'AVAILABLE'}));
+function show(count,staff=false,unavailable=[],remaining={}) {
+  const tables=[4,4,8,15,25].map((capacity,index)=>({id:index+1,name:'Seat '+(index+1),capacity,available_seats:remaining[index+1]??(unavailable.includes(index+1)?0:capacity),kind:capacity>=15?'ROOM':capacity===8?'LONG':'STANDARD',status:unavailable.includes(index+1)?'BOOKED':'AVAILABLE'}));
   const context={tables,planTableBundle,bundleDate:()=> '2026-11-19',guests:{value:String(count)},staff,date:{value:'2026-11-19'},service:{value:'LUNCH',selectedIndex:0,options:[{text:'Lunch'}]},grid:{},status:{},labels:{AVAILABLE:'Available',BOOKED:'Booked'},escape:String,today:()=> '2026-11-16'};
   vm.runInNewContext(render+';render();',context);
   return {ids:[...context.grid.innerHTML.matchAll(/data-booking-table="(\d+)"/g)].map(m=>Number(m[1])),html:context.grid.innerHTML,status:context.status.textContent};
@@ -41,10 +41,56 @@ test('bundle allocation minimizes spare seats, then the number of tables',()=>{
   assert.deepEqual(planTableBundle(tables,57),[]);
   assert.deepEqual(planTableBundle(tables.map(t=>({...t,status:'BOOKED'})),26),[]);
 });
+
+test('matching and bundles use remaining seats instead of full table capacity',()=>{
+  assert.deepEqual(show(4,false,[],{1:1,2:0,3:3}).ids,[4,5]);
+  assert.deepEqual(show(2,false,[],{1:1,2:0,3:3}).ids,[3,4,5]);
+  assert.match(show(2,false,[],{3:3}).html,/3 of 8 seats available/);
+  const tables=[{id:1,capacity:25,available_seats:5,status:'AVAILABLE'},{id:2,capacity:25,available_seats:20,status:'AVAILABLE'}];
+  assert.deepEqual(planTableBundle(tables,26),[]);
+  assert.equal(planTableBundle([...tables,{id:3,capacity:4,available_seats:2,status:'AVAILABLE'}],26).length,3);
+});
 test('waiter retains every table with closest matches first and redundant labels removed',()=>{
   const result=show(5,true);
   assert.deepEqual(result.ids,[3,1,2,4,5]);
   assert.match(result.html,/Closest fit/);
   assert.ok(!result.html.includes('booking-kind">Long table')&&!result.html.includes('booking-kind">Table'));
   assert.match(result.html,/booking-kind">Air-conditioned room/);
+});
+
+function bookingForm(bundle=false) {
+  const nodes=new Map(),field={value:'1',readOnly:false,setCustomValidity(message){this.error=message;}},submit={};
+  const tables=[8,8,15,25].map((capacity,id)=>({id:id+1,name:'Table '+(id+1),capacity,available_seats:capacity,status:'AVAILABLE'}));
+  let click;
+  const context={planTableBundle,tables,staff:false,busy:false,selected:null,selectionSlot:null,attempt:null,
+    date:{value:'2026-11-20'},service:{value:'LUNCH',selectedIndex:0,options:[{text:'Lunch'}]},guests:{value:bundle?'30':'1'},
+    form:{elements:{guests:field},reset(){},querySelector(){return submit;}},
+    grid:{addEventListener(_name,fn){click=fn;}},dialog:{showModal(){}},escape:String,today:()=> '2026-11-16',error(){},
+    $:selector=>{if(!nodes.has(selector))nodes.set(selector,{});return nodes.get(selector);}};
+  vm.createContext(context);
+  const update=source.slice(source.indexOf('  function updatePaymentRequirement()'),source.indexOf("  form.elements.guests.addEventListener"));
+  const open=source.slice(source.indexOf("  grid.addEventListener('click'"),source.indexOf('  function lock('));
+  vm.runInContext(update+open,context);
+  click({target:{closest:()=>({dataset:{bookingTable:bundle?'bundle':'1'}})}});
+  return {context,field,nodes,submit};
+}
+
+test('guest can edit party size after opening a table and deposit follows the new count',()=>{
+  const {context,field,nodes}=bookingForm();
+  assert.equal(field.readOnly,false);assert.equal(field.max,8);
+  field.value='4';vm.runInContext('updatePaymentRequirement()',context);
+  assert.equal(field.error,'');assert.match(nodes.get('[data-booking-payment]').textContent,/1,098/);
+  field.value='9';vm.runInContext('updatePaymentRequirement()',context);
+  assert.match(field.error,/Only 8 seats/);
+  field.value='3';vm.runInContext('updatePaymentRequirement()',context);
+  assert.equal(field.error,'');assert.equal(nodes.get('[data-booking-payment]').hidden,true);
+});
+
+test('bundle party size can grow beyond its initial allocation and updates the plan',()=>{
+  const {context,field,nodes}=bookingForm(true);
+  assert.equal(field.readOnly,false);assert.equal(field.min,26);assert.equal(field.max,112);
+  field.value='50';vm.runInContext('updatePaymentRequirement()',context);
+  assert.equal(field.error,'');assert.match(nodes.get('[data-booking-details]').textContent,/56 seats available/);
+  field.value='60';vm.runInContext('updatePaymentRequirement()',context);
+  assert.match(field.error,/Not enough seats/);
 });

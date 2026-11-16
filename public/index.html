@@ -38,6 +38,7 @@
       <button data-task="backup" hidden>Backups</button>
       <button data-task="people" hidden>Add people</button>
       <button data-task="payments" hidden>Payments</button>
+      <button data-task="bookingPayments" hidden>Booking payments</button>
       <button data-task="eod" class="eod-tab" hidden>EOD</button>
     </nav>
     <div id="startup-error" class="card hidden" role="alert"><p>Could not load this station. Check the connection and try again.</p><button id="retry-start" class="primary">Retry loading</button></div>
@@ -64,8 +65,10 @@
         <div id="approvals-list" class="stack"></div>
       </section>
       <section class="view" data-panel="bookings"><div id="table-bookings-root"></div></section>
-      <section class="view" data-panel="payments">
+      <section class="view" data-panel="bookingPayments">
         <section id="booking-payment-review" class="card" hidden></section>
+      </section>
+      <section class="view" data-panel="payments">
         <div id="pending-invoices-home"></div>
         <div id="pending-invoices-card" class="card payment-table-card">
           <div class="section-heading payment-ledger-heading"><div><h3>All Pending Invoices</h3></div></div>

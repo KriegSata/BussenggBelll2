@@ -1910,6 +1910,9 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 .booking-summary { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px 18px; margin:20px 0 }
 .booking-summary dt { color:var(--text-muted) }
 .booking-summary dd { margin:0; overflow-wrap:anywhere; user-select:text }
+.booking-party { width:100%; padding:16px; border:1px solid var(--border); border-radius:var(--radius); background:var(--surface) }
+.booking-party h3 { margin:0 }
+.booking-party .booking-summary { margin:12px 0 }
 .booking-confirmation { padding:16px; border:1px solid var(--border-strong); background:var(--selected); border-radius:var(--radius); overflow-wrap:anywhere; user-select:text }
 .guest-booking-page .app-shell { max-width:1200px; margin:auto; padding:24px }
 .booking-toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); width:min(600px,calc(100% - 64px)); padding:18px 28px 18px 18px; z-index:100; color:white; background:var(--text); border-radius:var(--radius); touch-action:pan-y }
@@ -1920,3 +1923,27 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 .booking-payment-card { margin-top:20px }
 .booking-payment-card form { margin-bottom:16px }
 #booking-payment-review td { overflow-wrap:anywhere }
+.booking-payment-dialog { border:1px solid var(--border); border-radius:var(--radius); background:var(--surface); width:min(560px,calc(100vw - 32px)); box-shadow:0 24px 80px #0a215233 }
+.booking-payment-dialog::backdrop { background:var(--overlay) }
+.booking-payment-dialog .approval-dialog-heading { margin-bottom:20px; align-items:center; gap:12px }
+.booking-payment-dialog h2 { margin:0; font-size:1.35rem }
+.booking-payment-close { flex-shrink:0; width:40px; height:40px; min-height:40px; padding:0; border-radius:50% }
+.booking-payment-reference { display:block; margin:0 0 16px; font-size:.8rem }
+.booking-payment-dialog input,.booking-payment-dialog select { width:100%; min-width:0; font-weight:400 }
+.booking-payment-summary { padding:20px; border-radius:var(--radius); background:var(--text); color:white }
+.booking-payment-summary-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; font-size:.85rem }
+.booking-payment-timer { border:1px solid #ffffff55; border-radius:999px; padding:5px 10px; font-variant-numeric:tabular-nums; white-space:nowrap }
+.booking-payment-timer:empty { display:none }
+.booking-payment-timer.is-urgent { background:var(--alert-bg); color:var(--alert-text); border-color:var(--alert-border) }
+.booking-payment-deposit { display:block; margin:12px 0 6px; font-size:clamp(1.8rem,6vw,2.4rem); line-height:1.2; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.booking-payment-summary p { margin:0; font-size:.85rem; line-height:1.6; color:inherit; overflow-wrap:anywhere }
+.booking-payment-reservation { margin-top:16px; padding-top:12px; border-top:1px solid #ffffff33 }
+.booking-payment-status { margin:16px 0; padding:12px 14px; border:1px solid var(--border); border-radius:var(--control-radius); background:var(--bg); font-size:.85rem; line-height:1.5 }
+.booking-payment-status[data-payment-state="CONFIRMED"] { background:#e3f4e8; border-color:#a9d8b6; color:#175534 }
+.booking-payment-status[data-payment-state="EXPIRED"],.booking-payment-status[data-payment-state="DECLINED"] { background:var(--danger-bg); border-color:var(--alert-border); color:var(--danger) }
+.booking-payment-dialog .form-grid { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:14px }
+.booking-payment-dialog .form-grid label { min-width:0; margin:0; font-size:.8rem }
+.booking-payment-instructions { margin:12px 0 16px; color:var(--text-muted); font-size:.8rem; line-height:1.5 }
+.booking-payment-submit { width:100% }
+.booking-payment-footer { display:flex; justify-content:flex-end; margin-top:16px; padding-top:16px; border-top:1px solid var(--border) }
+@media(max-width:480px) { .booking-payment-dialog .form-grid { grid-template-columns:1fr } .booking-payment-summary { padding:16px } }

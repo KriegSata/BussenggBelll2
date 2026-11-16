@@ -11,9 +11,7 @@ async function install(db) {
     customer_name TEXT NOT NULL, phone TEXT NOT NULL, guests INTEGER NOT NULL CHECK (guests > 0),
     status TEXT NOT NULL DEFAULT 'BOOKED' CHECK (status IN ('BOOKED','SEATED','COMPLETED','CANCELLED')),
     submission_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP);
-    CREATE UNIQUE INDEX IF NOT EXISTS table_booking_active_slot ON table_bookings(table_id,service_date,service)
-      WHERE status IN ('BOOKED','SEATED');`);
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP);`);
   await db.exec('ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS bundle_id INTEGER REFERENCES table_bookings(id)');
   await db.exec(`ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS payment_state TEXT NOT NULL DEFAULT 'NONE' CHECK (payment_state IN ('NONE','AWAITING','SUBMITTED','CONFIRMED','EXPIRED','DECLINED'));
     ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS hold_expires_at TIMESTAMPTZ;
@@ -27,6 +25,20 @@ async function install(db) {
     ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS down_payment NUMERIC(12,2);
     CREATE UNIQUE INDEX IF NOT EXISTS booking_payment_reference_unique ON table_bookings(LOWER(payment_reference)) WHERE bundle_id IS NULL AND payment_reference IS NOT NULL;
     CREATE TABLE IF NOT EXISTS booking_sms (booking_id INTEGER PRIMARY KEY REFERENCES table_bookings(id),phone TEXT NOT NULL,message TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'PENDING',provider_id TEXT,created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,sent_at TIMESTAMPTZ);`);
+  await db.exec(`ALTER TABLE booking_sms ADD COLUMN IF NOT EXISTS segments JSONB;
+    ALTER TABLE booking_sms ADD COLUMN IF NOT EXISTS segments_sent INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE booking_sms ADD COLUMN IF NOT EXISTS sms_provider TEXT;
+    ALTER TABLE booking_sms ADD COLUMN IF NOT EXISTS last_error TEXT;`);
+  await db.exec(`ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS arrival_time TEXT CHECK (arrival_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS reserved_seats INTEGER CHECK (reserved_seats >= 0);
+    WITH allocations AS (
+      SELECT b.id,LEAST(t.capacity,GREATEST(0,b.guests-COALESCE(SUM(t.capacity) OVER (
+        PARTITION BY COALESCE(b.bundle_id,b.id) ORDER BY b.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0)))::integer AS seats
+      FROM table_bookings b JOIN dining_tables t ON t.id=b.table_id)
+    UPDATE table_bookings b SET reserved_seats=a.seats FROM allocations a WHERE b.id=a.id AND b.reserved_seats IS NULL;
+    ALTER TABLE table_bookings ALTER COLUMN reserved_seats SET NOT NULL;
+    DROP INDEX IF EXISTS table_booking_active_slot;
+    CREATE INDEX IF NOT EXISTS table_booking_active_seats ON table_bookings(table_id,service_date,service) WHERE status IN ('BOOKED','SEATED');`);
 }
 
 async function seed(db) {
@@ -48,12 +60,23 @@ function today() { return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila
 async function list(db, date, service, staff = false) {
   slot(date,service);
   await require('./booking-payment').expire(db);
-  return { tables: await db.prepare(`SELECT t.id,t.name,t.capacity,t.kind,CASE WHEN b.payment_state='AWAITING' THEN 'HELD' WHEN b.payment_state='SUBMITTED' THEN 'REVIEW' ELSE COALESCE(b.status,'AVAILABLE') END AS status
-    ${staff ? `,COALESCE(b.bundle_id,b.id) AS booking_id,COALESCE(parent.reference,b.reference) AS reference,b.customer_name,b.phone,b.guests,b.created_at,
-      (SELECT COUNT(*) FROM table_bookings member WHERE member.id=COALESCE(b.bundle_id,b.id) OR member.bundle_id=COALESCE(b.bundle_id,b.id)) AS bundle_size` : ''}
+  const tables=await db.prepare(`SELECT t.id,t.name,t.capacity,t.kind,COALESCE(SUM(b.reserved_seats),0)::integer AS reserved_seats,
+    GREATEST(0,t.capacity-COALESCE(SUM(b.reserved_seats),0))::integer AS available_seats,
+    CASE WHEN COALESCE(SUM(b.reserved_seats),0)<t.capacity THEN 'AVAILABLE'
+      WHEN BOOL_OR(b.status='SEATED') THEN 'SEATED' WHEN BOOL_OR(b.payment_state='AWAITING') THEN 'HELD'
+      WHEN BOOL_OR(b.payment_state='SUBMITTED') THEN 'REVIEW' ELSE 'BOOKED' END AS status
     FROM dining_tables t LEFT JOIN table_bookings b ON b.table_id=t.id AND b.service_date=?::date AND b.service=? AND b.status IN ('BOOKED','SEATED')
-    LEFT JOIN table_bookings parent ON parent.id=b.bundle_id
-    ORDER BY CASE t.kind WHEN 'LONG' THEN 0 WHEN 'STANDARD' THEN 1 ELSE 2 END,t.id`).all(date,service) };
+    GROUP BY t.id ORDER BY CASE t.kind WHEN 'LONG' THEN 0 WHEN 'STANDARD' THEN 1 ELSE 2 END,t.id`).all(date,service);
+  if(staff) {
+    const bookings=await db.prepare(`SELECT b.table_id,COALESCE(b.bundle_id,b.id) AS booking_id,COALESCE(parent.reference,b.reference) AS reference,
+      b.customer_name,b.phone,b.guests,b.reserved_seats,b.arrival_time,b.created_at,
+      CASE WHEN b.payment_state='AWAITING' THEN 'HELD' WHEN b.payment_state='SUBMITTED' THEN 'REVIEW' ELSE b.status END AS status,
+      (SELECT COUNT(*) FROM table_bookings m WHERE m.id=COALESCE(b.bundle_id,b.id) OR m.bundle_id=COALESCE(b.bundle_id,b.id)) AS bundle_size
+      FROM table_bookings b LEFT JOIN table_bookings parent ON parent.id=b.bundle_id
+      WHERE b.service_date=?::date AND b.service=? AND b.status IN ('BOOKED','SEATED') ORDER BY b.arrival_time NULLS LAST,b.id`).all(date,service);
+    for(const table of tables)table.bookings=bookings.filter(b=>b.table_id===table.id);
+  }
+  return {tables};
 }
 
 async function book(db, body) {
@@ -61,6 +84,8 @@ async function book(db, body) {
   const { date,service } = slot(body.date,body.service);
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+  const arrivalTime=body.arrivalTime;
+  if(typeof arrivalTime!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(arrivalTime))fail('Choose your arrival time.');
   const bundle = body.bundle === true;
   const tableId = bundle ? 0 : Number(body.tableId), guests = Number(body.guests);
   if (!name || name.length > 100 || /[\u0000-\u001f]/.test(name)) fail('Enter a name up to 100 characters.');
@@ -68,7 +93,7 @@ async function book(db, body) {
   if ((!bundle && (!Number.isSafeInteger(tableId) || tableId <= 0)) || !Number.isInteger(guests) || guests < (bundle?26:1) || guests>112) fail('Choose a table and valid guest count (bundle: 26–112 guests).');
   if(guests>=4)require('./booking-sms').normalizePhone(phone);
   if (typeof body.key !== 'string' || !/^[a-f0-9-]{36}$/i.test(body.key)) fail('A valid booking submission key is required.');
-  const fingerprint = createHash('sha256').update(JSON.stringify([date,service,name,phone,tableId,guests])).digest('hex');
+  const fingerprint = createHash('sha256').update(JSON.stringify([date,service,name,phone,tableId,guests,arrivalTime])).digest('hex');
   await require('./booking-payment').expire(db);
   const previous = await db.prepare('SELECT reference,fingerprint,payment_state,hold_expires_at,status FROM table_bookings WHERE submission_key=?').get(body.key);
   if (previous) {
@@ -76,26 +101,31 @@ async function book(db, body) {
     return { reference:previous.reference,paymentState:previous.payment_state,expiresAt:previous.hold_expires_at,status:previous.status };
   }
   if (date < today()) fail('Choose today or a future date.');
+  // Every creation runs in a transaction; lock capacities before counting seats across server processes.
+  await db.prepare('SELECT id FROM dining_tables ORDER BY id FOR UPDATE').all();
+  const available=(await list(db,date,service)).tables;
   let allocation;
   if (bundle) {
     const earliest = new Date(today()+'T00:00:00Z');earliest.setUTCDate(earliest.getUTCDate()+3);
     if (date < earliest.toISOString().slice(0,10)) fail('Bundle bookings require at least 3 days’ advance notice.');
-    allocation = planTableBundle((await list(db,date,service)).tables,guests);
+    allocation = planTableBundle(available,guests);
     if (!allocation.length) fail('Not enough available tables or rooms for this group. Choose another date or service.',409);
   } else {
-    const table = await db.prepare('SELECT id,capacity FROM dining_tables WHERE id=?').get(tableId);
+    const table = available.find(t=>t.id===tableId);
     if (!table) fail('Table not found.',404);
     if (guests > table.capacity) fail(`This table accommodates up to ${table.capacity} guests.`);
+    if(guests>table.available_seats)fail(`Only ${table.available_seats} seats remain at this table. Refresh availability or choose another table.`,409);
     allocation=[table];
   }
   const paymentState=guests>=4?'AWAITING':'NONE';
   const pricing=require('./booking-payment').price(date,guests);
   const expiresAt=guests>=4?(await db.prepare("SELECT CURRENT_TIMESTAMP + INTERVAL '30 minutes' AS deadline").get()).deadline:null;
   const reference = 'TB-' + randomUUID().toUpperCase();
-  let parentId;
+  let parentId,remaining=guests;
   for (const [index,table] of allocation.entries()) {
-    const result = await db.prepare(`INSERT INTO table_bookings(reference,table_id,service_date,service,customer_name,phone,guests,submission_key,fingerprint,bundle_id,payment_state,hold_expires_at,price_per_guest,booking_total,down_payment)
-      VALUES (?,?,?::date,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`).get(index?reference+'-'+index:reference,table.id,date,service,name,phone,guests,index?randomUUID():body.key,fingerprint,parentId||null,paymentState,expiresAt,pricing.pricePerGuest,pricing.total,pricing.downPayment);
+    const seats=Math.min(remaining,table.available_seats);remaining-=seats;
+    const result = await db.prepare(`INSERT INTO table_bookings(reference,table_id,service_date,service,customer_name,phone,guests,submission_key,fingerprint,bundle_id,payment_state,hold_expires_at,price_per_guest,booking_total,down_payment,arrival_time,reserved_seats)
+      VALUES (?,?,?::date,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`).get(index?reference+'-'+index:reference,table.id,date,service,name,phone,guests,index?randomUUID():body.key,fingerprint,parentId||null,paymentState,expiresAt,pricing.pricePerGuest,pricing.total,pricing.downPayment,arrivalTime,seats);
     if (!result) fail('This table has just been booked. Refresh availability and choose another table.',409);
     parentId ||= result.id;
   }

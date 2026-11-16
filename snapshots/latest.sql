@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict rS8VNfu0nrNqUbXrRSAcDfAwadsjKCCsFVGC3dagdiZRhsmLc7BdbuNlCz8XeLe
+\restrict tCfDpS3RIUr50Oa076Ibffv7JUb4vXR7XW0tzJfVOVECDhZTLbrDQBC82A4mzl0
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -22,6 +22,9 @@ SET row_security = off;
 ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_takeout_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_raw_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.table_bookings DROP CONSTRAINT IF EXISTS table_bookings_table_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.table_bookings DROP CONSTRAINT IF EXISTS table_bookings_payment_reviewed_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.table_bookings DROP CONSTRAINT IF EXISTS table_bookings_bundle_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_batch_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_actor_id_fkey;
@@ -76,6 +79,8 @@ ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_repo
 ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_reports_reviewer_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_eod_report_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.dish_ingredient_links DROP CONSTRAINT IF EXISTS dish_ingredient_links_ingredient_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.dish_ingredient_links DROP CONSTRAINT IF EXISTS dish_ingredient_links_dish_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.delivery_items DROP CONSTRAINT IF EXISTS delivery_items_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.delivery_items DROP CONSTRAINT IF EXISTS delivery_items_delivery_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_received_by_fkey;
@@ -84,6 +89,7 @@ ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliverie
 ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS custody_receipts_correction_of_fkey;
 ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS custody_receipts_actor_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_created_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.booking_sms DROP CONSTRAINT IF EXISTS booking_sms_booking_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_dish_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_created_by_fkey;
@@ -97,6 +103,7 @@ DROP TRIGGER IF EXISTS immutable_eod_revisions ON public.eod_report_revisions;
 DROP TRIGGER IF EXISTS immutable_eod_reviews ON public.eod_review_events;
 DROP TRIGGER IF EXISTS append_only_price_history ON public.item_price_history;
 DROP INDEX IF EXISTS public.takeout_items_name_unique;
+DROP INDEX IF EXISTS public.table_booking_active_seats;
 DROP INDEX IF EXISTS public.people_accounts_username_unique;
 DROP INDEX IF EXISTS public.people_accounts_user_id_unique;
 DROP INDEX IF EXISTS public.one_pending_replenishment;
@@ -104,10 +111,14 @@ DROP INDEX IF EXISTS public.kitchen_supply_movements_recent;
 DROP INDEX IF EXISTS public.kitchen_supply_items_name_unique;
 DROP INDEX IF EXISTS public.item_price_history_item_effective;
 DROP INDEX IF EXISTS public.invoice_items_stock;
+DROP INDEX IF EXISTS public.booking_payment_reference_unique;
 DROP INDEX IF EXISTS public.approvals_pending_recent;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_pkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_items DROP CONSTRAINT IF EXISTS takeout_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.table_bookings DROP CONSTRAINT IF EXISTS table_bookings_submission_key_key;
+ALTER TABLE IF EXISTS ONLY public.table_bookings DROP CONSTRAINT IF EXISTS table_bookings_reference_key;
+ALTER TABLE IF EXISTS ONLY public.table_bookings DROP CONSTRAINT IF EXISTS table_bookings_pkey;
 ALTER TABLE IF EXISTS ONLY public.suppliers DROP CONSTRAINT IF EXISTS suppliers_pkey;
 ALTER TABLE IF EXISTS ONLY public.stock_items DROP CONSTRAINT IF EXISTS stock_items_pkey;
 ALTER TABLE IF EXISTS ONLY public.stock_items DROP CONSTRAINT IF EXISTS stock_items_name_key;
@@ -148,6 +159,9 @@ ALTER TABLE IF EXISTS ONLY public.eod_reports DROP CONSTRAINT IF EXISTS eod_repo
 ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_pkey;
 ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_id_eod_report_id_key;
 ALTER TABLE IF EXISTS ONLY public.eod_report_revisions DROP CONSTRAINT IF EXISTS eod_report_revisions_eod_report_id_revision_number_key;
+ALTER TABLE IF EXISTS ONLY public.dish_ingredient_links DROP CONSTRAINT IF EXISTS dish_ingredient_links_pkey;
+ALTER TABLE IF EXISTS ONLY public.dining_tables DROP CONSTRAINT IF EXISTS dining_tables_pkey;
+ALTER TABLE IF EXISTS ONLY public.dining_tables DROP CONSTRAINT IF EXISTS dining_tables_name_key;
 ALTER TABLE IF EXISTS ONLY public.delivery_items DROP CONSTRAINT IF EXISTS delivery_items_pkey;
 ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_reference_key;
 ALTER TABLE IF EXISTS ONLY public.deliveries DROP CONSTRAINT IF EXISTS deliveries_pkey;
@@ -155,6 +169,7 @@ ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS cus
 ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS custody_receipts_pkey;
 ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_reference_key;
 ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_pkey;
+ALTER TABLE IF EXISTS ONLY public.booking_sms DROP CONSTRAINT IF EXISTS booking_sms_pkey;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_reference_key;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_pkey;
 ALTER TABLE IF EXISTS ONLY public.audit_log DROP CONSTRAINT IF EXISTS audit_log_pkey;
@@ -162,6 +177,7 @@ ALTER TABLE IF EXISTS ONLY public.approvals DROP CONSTRAINT IF EXISTS approvals_
 ALTER TABLE IF EXISTS ONLY public.alerts DROP CONSTRAINT IF EXISTS alerts_pkey;
 ALTER TABLE IF EXISTS public.takeout_movements ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.takeout_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.table_bookings ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.suppliers ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.stock_items ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.service_logs ALTER COLUMN id DROP DEFAULT;
@@ -182,6 +198,7 @@ ALTER TABLE IF EXISTS public.eod_spoilage_entries ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eod_review_events ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eod_reports ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eod_report_revisions ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.dining_tables ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.delivery_items ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.deliveries ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.custody_receipts ALTER COLUMN id DROP DEFAULT;
@@ -195,6 +212,8 @@ DROP SEQUENCE IF EXISTS public.takeout_movements_id_seq;
 DROP TABLE IF EXISTS public.takeout_movements;
 DROP SEQUENCE IF EXISTS public.takeout_items_id_seq;
 DROP TABLE IF EXISTS public.takeout_items;
+DROP SEQUENCE IF EXISTS public.table_bookings_id_seq;
+DROP TABLE IF EXISTS public.table_bookings;
 DROP SEQUENCE IF EXISTS public.suppliers_id_seq;
 DROP TABLE IF EXISTS public.suppliers;
 DROP SEQUENCE IF EXISTS public.stock_items_id_seq;
@@ -243,6 +262,9 @@ DROP SEQUENCE IF EXISTS public.eod_reports_id_seq;
 DROP TABLE IF EXISTS public.eod_reports;
 DROP SEQUENCE IF EXISTS public.eod_report_revisions_id_seq;
 DROP TABLE IF EXISTS public.eod_report_revisions;
+DROP TABLE IF EXISTS public.dish_ingredient_links;
+DROP SEQUENCE IF EXISTS public.dining_tables_id_seq;
+DROP TABLE IF EXISTS public.dining_tables;
 DROP SEQUENCE IF EXISTS public.delivery_items_id_seq;
 DROP TABLE IF EXISTS public.delivery_items;
 DROP SEQUENCE IF EXISTS public.deliveries_id_seq;
@@ -251,6 +273,7 @@ DROP SEQUENCE IF EXISTS public.custody_receipts_id_seq;
 DROP TABLE IF EXISTS public.custody_receipts;
 DROP SEQUENCE IF EXISTS public.bookings_id_seq;
 DROP TABLE IF EXISTS public.bookings;
+DROP TABLE IF EXISTS public.booking_sms;
 DROP SEQUENCE IF EXISTS public.batches_id_seq;
 DROP TABLE IF EXISTS public.batches;
 DROP SEQUENCE IF EXISTS public.audit_log_id_seq;
@@ -455,6 +478,21 @@ ALTER SEQUENCE public.batches_id_seq OWNED BY public.batches.id;
 
 
 --
+-- Name: booking_sms; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.booking_sms (
+    booking_id integer NOT NULL,
+    phone text NOT NULL,
+    message text NOT NULL,
+    status text DEFAULT 'PENDING'::text NOT NULL,
+    provider_id text,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    sent_at timestamp with time zone
+);
+
+
+--
 -- Name: bookings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -607,6 +645,51 @@ CREATE SEQUENCE public.delivery_items_id_seq
 --
 
 ALTER SEQUENCE public.delivery_items_id_seq OWNED BY public.delivery_items.id;
+
+
+--
+-- Name: dining_tables; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dining_tables (
+    id integer NOT NULL,
+    name text NOT NULL,
+    capacity integer NOT NULL,
+    kind text NOT NULL,
+    CONSTRAINT dining_tables_capacity_check CHECK ((capacity > 0)),
+    CONSTRAINT dining_tables_kind_check CHECK ((kind = ANY (ARRAY['LONG'::text, 'STANDARD'::text, 'ROOM'::text])))
+);
+
+
+--
+-- Name: dining_tables_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.dining_tables_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: dining_tables_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.dining_tables_id_seq OWNED BY public.dining_tables.id;
+
+
+--
+-- Name: dish_ingredient_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dish_ingredient_links (
+    dish_id integer NOT NULL,
+    ingredient_id integer NOT NULL,
+    CONSTRAINT dish_ingredient_links_check CHECK ((dish_id <> ingredient_id))
+);
 
 
 --
@@ -1494,6 +1577,66 @@ ALTER SEQUENCE public.suppliers_id_seq OWNED BY public.suppliers.id;
 
 
 --
+-- Name: table_bookings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.table_bookings (
+    id integer NOT NULL,
+    reference text NOT NULL,
+    table_id integer NOT NULL,
+    service_date date NOT NULL,
+    service text NOT NULL,
+    customer_name text NOT NULL,
+    phone text NOT NULL,
+    guests integer NOT NULL,
+    status text DEFAULT 'BOOKED'::text NOT NULL,
+    submission_key text NOT NULL,
+    fingerprint text NOT NULL,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    bundle_id integer,
+    payment_state text DEFAULT 'NONE'::text NOT NULL,
+    hold_expires_at timestamp with time zone,
+    payment_reference text,
+    payment_amount numeric(12,2),
+    payment_submitted_at timestamp with time zone,
+    payment_reviewed_by text,
+    payment_reviewed_at timestamp with time zone,
+    price_per_guest numeric(12,2),
+    booking_total numeric(12,2),
+    down_payment numeric(12,2),
+    arrival_time text,
+    reserved_seats integer NOT NULL,
+    CONSTRAINT table_bookings_arrival_time_check CHECK ((arrival_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'::text)),
+    CONSTRAINT table_bookings_guests_check CHECK ((guests > 0)),
+    CONSTRAINT table_bookings_payment_state_check CHECK ((payment_state = ANY (ARRAY['NONE'::text, 'AWAITING'::text, 'SUBMITTED'::text, 'CONFIRMED'::text, 'EXPIRED'::text, 'DECLINED'::text]))),
+    CONSTRAINT table_bookings_reserved_seats_check CHECK ((reserved_seats >= 0)),
+    CONSTRAINT table_bookings_service_check CHECK ((service = ANY (ARRAY['LUNCH'::text, 'DINNER'::text]))),
+    CONSTRAINT table_bookings_status_check CHECK ((status = ANY (ARRAY['BOOKED'::text, 'SEATED'::text, 'COMPLETED'::text, 'CANCELLED'::text])))
+);
+
+
+--
+-- Name: table_bookings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.table_bookings_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: table_bookings_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.table_bookings_id_seq OWNED BY public.table_bookings.id;
+
+
+--
 -- Name: takeout_items; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1648,6 +1791,13 @@ ALTER TABLE ONLY public.delivery_items ALTER COLUMN id SET DEFAULT nextval('publ
 
 
 --
+-- Name: dining_tables id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dining_tables ALTER COLUMN id SET DEFAULT nextval('public.dining_tables_id_seq'::regclass);
+
+
+--
 -- Name: eod_report_revisions id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1785,6 +1935,13 @@ ALTER TABLE ONLY public.stock_items ALTER COLUMN id SET DEFAULT nextval('public.
 --
 
 ALTER TABLE ONLY public.suppliers ALTER COLUMN id SET DEFAULT nextval('public.suppliers_id_seq'::regclass);
+
+
+--
+-- Name: table_bookings id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.table_bookings ALTER COLUMN id SET DEFAULT nextval('public.table_bookings_id_seq'::regclass);
 
 
 --
@@ -2031,6 +2188,9 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 201	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	17	{"receiptNumber":"ACK-20261116-B4036C","sourceReference":"BATCH-20261116-7ADD42","action":"RAW_RELEASED_TO_COOK","kilos":18}	2026-11-16 08:29:04.52+08
 202	kitchen-1	BATCH_CREATED	batch	4	{"reference":"BATCH-20261116-7ADD42"}	2026-11-16 08:29:04.527+08
 203	kitchen-1	REPLENISHMENT_PROPOSED	request	7	{"days":30,"bufferDays":14,"consumed":28,"averageDaily":0.9333333333333333,"target":13.066666666666666,"available":2,"onOrder":6,"suggested":6}	2026-11-16 08:29:04.549+08
+204	accountant-1	BOOKING_PAYMENT_CONFIRMED	table_booking	2	{"reference":"TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F"}	2026-11-16 11:12:03.441+08
+205	waiter-1	TABLE_BOOKING_SEATED	table_booking	2	{"reference":"TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F"}	2026-11-16 11:20:16.884+08
+206	accountant-1	BOOKING_PAYMENT_CONFIRMED	table_booking	4	{"reference":"TB-50B4A76E-D6E5-40E2-8352-E6311294E45C"}	2026-11-16 11:48:39.925+08
 \.
 
 
@@ -2043,6 +2203,16 @@ COPY public.batches (id, reference, stock_item_id, raw_kilos, cooked_kilos, free
 2	BATCH-20261019-05C300	2	5	5	0	LUNCH	kitchen-1	2026-10-19 13:48:39.904+08	\N
 3	BATCH-20261116-02BDF2	1	10	10	0	LUNCH	kitchen-1	2026-11-16 08:28:53.892+08	6
 4	BATCH-20261116-7ADD42	1	18	18	0	LUNCH	kitchen-1	2026-11-16 08:29:04.517+08	6
+\.
+
+
+--
+-- Data for Name: booking_sms; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.booking_sms (booking_id, phone, message, status, provider_id, created_at, sent_at) FROM stdin;
+2	9560352983	Thank you Kail for booking November 16, 2026, Lunch at Tong Seafood Buffet. Your booking for 4 guests is confirmed: Table 2 (4 seats). Total: 4 seats. Reference: TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F.	NOT_CONFIGURED	\N	2026-11-16 11:12:03.432022+08	\N
+4	9560352983	Thank you yaoming for booking November 16, 2026, Lunch at 12:50 PM at Tong Seafood Buffet. Your booking for 10 guests is confirmed: Air-conditioned room · 15 guests (10 reserved seats of 15). Total: 10 seats. Reference: TB-50B4A76E-D6E5-40E2-8352-E6311294E45C.	SENDING	\N	2026-11-16 11:48:39.921861+08	\N
 \.
 
 
@@ -2100,6 +2270,43 @@ COPY public.delivery_items (id, delivery_id, stock_item_id, ordered_kilos, accep
 2	2	5	4	4	0	ACCEPTED
 3	3	5	4	4	0	ACCEPTED
 4	4	5	4	4	0	ACCEPTED
+\.
+
+
+--
+-- Data for Name: dining_tables; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.dining_tables (id, name, capacity, kind) FROM stdin;
+1	Long table 1	8	LONG
+2	Table 1	4	STANDARD
+3	Long table 2	8	LONG
+4	Table 2	4	STANDARD
+5	Long table 3	8	LONG
+6	Table 3	4	STANDARD
+7	Long table 4	8	LONG
+8	Table 4	4	STANDARD
+9	Long table 5	8	LONG
+10	Table 5	4	STANDARD
+11	Long table 6	8	LONG
+12	Table 6	4	STANDARD
+13	Air-conditioned room · 15 guests	15	ROOM
+14	Air-conditioned room · 25 guests	25	ROOM
+\.
+
+
+--
+-- Data for Name: dish_ingredient_links; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.dish_ingredient_links (dish_id, ingredient_id) FROM stdin;
+9	27
+9	26
+7	26
+8	49
+15	32
+24	29
+25	35
 \.
 
 
@@ -2615,6 +2822,7 @@ cutoff_time	20:00
 approval_wait_minutes	30
 escalation_minutes	30
 prepared_menu_v1	installed
+dish_ingredient_links_v1	installed
 \.
 
 
@@ -2707,6 +2915,18 @@ COPY public.suppliers (id, name, source_type, active, bank_name, category, accou
 
 
 --
+-- Data for Name: table_bookings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.table_bookings (id, reference, table_id, service_date, service, customer_name, phone, guests, status, submission_key, fingerprint, created_at, updated_at, bundle_id, payment_state, hold_expires_at, payment_reference, payment_amount, payment_submitted_at, payment_reviewed_by, payment_reviewed_at, price_per_guest, booking_total, down_payment, arrival_time, reserved_seats) FROM stdin;
+1	TB-FA413058-EDF8-4207-BBE6-10F5993573E6	2	2026-11-16	LUNCH	Kaleb	9560352983	1	BOOKED	b78a8e97a1a504084c877f7f7dfb95956c62	d1177dced57e9ef1257653fd66f941322cb7b4271c2112da453d15009e748e41	2026-11-16 11:02:53.442508+08	2026-11-16 11:02:53.442508+08	\N	NONE	\N	\N	\N	\N	\N	\N	549.00	549.00	0.00	\N	1
+2	TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F	4	2026-11-16	LUNCH	Kail	9560352983	4	SEATED	02896f691435997e5d99a0f3d67e6f0e5b44	049095f02a0036d01ebc4969392352d3d9471d3a6544d207490bc39e4b2f0fcf	2026-11-16 11:03:15.764743+08	2026-11-16 11:20:16.879867+08	\N	CONFIRMED	2026-11-16 11:33:15.764+08	123123123123123123123	1098.00	2026-11-16 11:11:12.765339+08	accountant-1	2026-11-16 11:12:03.432022+08	549.00	2196.00	1098.00	\N	4
+3	TB-669FD04A-D523-488D-9E3E-8CE49EE30D1A	2	2026-11-16	LUNCH	Kaleb	9560352983	1	BOOKED	d6f6bb70a2510333775af72c7c923f2e54ef	4987bd6105f1f06b2db69c40d41ad3e7384149f785476194efac09e1d0120261	2026-11-16 11:42:15.589767+08	2026-11-16 11:42:15.589767+08	\N	NONE	\N	\N	\N	\N	\N	\N	549.00	549.00	0.00	17:30	1
+4	TB-50B4A76E-D6E5-40E2-8352-E6311294E45C	13	2026-11-16	LUNCH	yaoming	9560352983	10	BOOKED	1bea4f9bfb9076c464de0b8739c2fab6473e	9c1833f91282e5e957b55c1e628a747876b3774f927179e057379f07071acdfd	2026-11-16 11:48:11.380275+08	2026-11-16 11:48:39.921861+08	\N	CONFIRMED	2026-11-16 12:18:11.38+08	12312312312312312	3000.00	2026-11-16 11:48:26.852675+08	accountant-1	2026-11-16 11:48:39.921861+08	549.00	5490.00	2745.00	12:50	10
+\.
+
+
+--
 -- Data for Name: takeout_items; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -2754,7 +2974,7 @@ SELECT pg_catalog.setval('public.approvals_id_seq', 1, false);
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 203, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 206, true);
 
 
 --
@@ -2790,6 +3010,13 @@ SELECT pg_catalog.setval('public.deliveries_id_seq', 4, true);
 --
 
 SELECT pg_catalog.setval('public.delivery_items_id_seq', 4, true);
+
+
+--
+-- Name: dining_tables_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.dining_tables_id_seq', 168, true);
 
 
 --
@@ -2852,7 +3079,7 @@ SELECT pg_catalog.setval('public.kitchen_handoff_reconciliations_id_seq', 1, fal
 -- Name: kitchen_supply_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.kitchen_supply_items_id_seq', 390, true);
+SELECT pg_catalog.setval('public.kitchen_supply_items_id_seq', 1794, true);
 
 
 --
@@ -2933,6 +3160,13 @@ SELECT pg_catalog.setval('public.suppliers_id_seq', 4, true);
 
 
 --
+-- Name: table_bookings_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.table_bookings_id_seq', 4, true);
+
+
+--
 -- Name: takeout_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
@@ -2984,6 +3218,14 @@ ALTER TABLE ONLY public.batches
 
 ALTER TABLE ONLY public.batches
     ADD CONSTRAINT batches_reference_key UNIQUE (reference);
+
+
+--
+-- Name: booking_sms booking_sms_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.booking_sms
+    ADD CONSTRAINT booking_sms_pkey PRIMARY KEY (booking_id);
 
 
 --
@@ -3040,6 +3282,30 @@ ALTER TABLE ONLY public.deliveries
 
 ALTER TABLE ONLY public.delivery_items
     ADD CONSTRAINT delivery_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dining_tables dining_tables_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dining_tables
+    ADD CONSTRAINT dining_tables_name_key UNIQUE (name);
+
+
+--
+-- Name: dining_tables dining_tables_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dining_tables
+    ADD CONSTRAINT dining_tables_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dish_ingredient_links dish_ingredient_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredient_links
+    ADD CONSTRAINT dish_ingredient_links_pkey PRIMARY KEY (dish_id, ingredient_id);
 
 
 --
@@ -3363,6 +3629,30 @@ ALTER TABLE ONLY public.suppliers
 
 
 --
+-- Name: table_bookings table_bookings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.table_bookings
+    ADD CONSTRAINT table_bookings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: table_bookings table_bookings_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.table_bookings
+    ADD CONSTRAINT table_bookings_reference_key UNIQUE (reference);
+
+
+--
+-- Name: table_bookings table_bookings_submission_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.table_bookings
+    ADD CONSTRAINT table_bookings_submission_key_key UNIQUE (submission_key);
+
+
+--
 -- Name: takeout_items takeout_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3391,6 +3681,13 @@ ALTER TABLE ONLY public.users
 --
 
 CREATE INDEX approvals_pending_recent ON public.approvals USING btree (created_at DESC, id DESC) WHERE (status = 'Pending'::text);
+
+
+--
+-- Name: booking_payment_reference_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX booking_payment_reference_unique ON public.table_bookings USING btree (lower(payment_reference)) WHERE ((bundle_id IS NULL) AND (payment_reference IS NOT NULL));
 
 
 --
@@ -3440,6 +3737,13 @@ CREATE UNIQUE INDEX people_accounts_user_id_unique ON public.people_accounts USI
 --
 
 CREATE UNIQUE INDEX people_accounts_username_unique ON public.people_accounts USING btree (lower(username));
+
+
+--
+-- Name: table_booking_active_seats; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX table_booking_active_seats ON public.table_bookings USING btree (table_id, service_date, service) WHERE (status = ANY (ARRAY['BOOKED'::text, 'SEATED'::text]));
 
 
 --
@@ -3543,6 +3847,14 @@ ALTER TABLE ONLY public.batches
 
 
 --
+-- Name: booking_sms booking_sms_booking_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.booking_sms
+    ADD CONSTRAINT booking_sms_booking_id_fkey FOREIGN KEY (booking_id) REFERENCES public.table_bookings(id);
+
+
+--
 -- Name: bookings bookings_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3604,6 +3916,22 @@ ALTER TABLE ONLY public.delivery_items
 
 ALTER TABLE ONLY public.delivery_items
     ADD CONSTRAINT delivery_items_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: dish_ingredient_links dish_ingredient_links_dish_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredient_links
+    ADD CONSTRAINT dish_ingredient_links_dish_id_fkey FOREIGN KEY (dish_id) REFERENCES public.stock_items(id) ON DELETE CASCADE;
+
+
+--
+-- Name: dish_ingredient_links dish_ingredient_links_ingredient_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dish_ingredient_links
+    ADD CONSTRAINT dish_ingredient_links_ingredient_id_fkey FOREIGN KEY (ingredient_id) REFERENCES public.stock_items(id) ON DELETE CASCADE;
 
 
 --
@@ -4039,6 +4367,30 @@ ALTER TABLE ONLY public.service_logs
 
 
 --
+-- Name: table_bookings table_bookings_bundle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.table_bookings
+    ADD CONSTRAINT table_bookings_bundle_id_fkey FOREIGN KEY (bundle_id) REFERENCES public.table_bookings(id);
+
+
+--
+-- Name: table_bookings table_bookings_payment_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.table_bookings
+    ADD CONSTRAINT table_bookings_payment_reviewed_by_fkey FOREIGN KEY (payment_reviewed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: table_bookings table_bookings_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.table_bookings
+    ADD CONSTRAINT table_bookings_table_id_fkey FOREIGN KEY (table_id) REFERENCES public.dining_tables(id);
+
+
+--
 -- Name: takeout_movements takeout_movements_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4066,5 +4418,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict rS8VNfu0nrNqUbXrRSAcDfAwadsjKCCsFVGC3dagdiZRhsmLc7BdbuNlCz8XeLe
+\unrestrict tCfDpS3RIUr50Oa076Ibffv7JUb4vXR7XW0tzJfVOVECDhZTLbrDQBC82A4mzl0
 

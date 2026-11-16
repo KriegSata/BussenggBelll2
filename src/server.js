@@ -275,7 +275,7 @@ async function route(req, res) {
           result=await payment[action](db,body);
         } else {
           const id=Number(pathname.split('/')[3]);
-          if(pathname.endsWith('/sms'))result={queued:true};
+          if(pathname.endsWith('/sms'))result=await require('./booking-sms').retry(db,id,body);
           else {
             result=await payment.review(db,id,body,user);
             if(result.changed)await audit(user,'BOOKING_PAYMENT_'+result.paymentState,'table_booking',id,{reference:result.reference});

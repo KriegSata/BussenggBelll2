@@ -21,11 +21,12 @@ test('report and item-cost components receive both DOM helpers at startup', () =
   }
 });
 
-test('Accountant navigation has payments without the removed Received Deliveries page',()=>{
+test('Accountant navigation has supplier and booking payments without Received Deliveries',()=>{
   const fs=require('node:fs');
   const source=fs.readFileSync(require.resolve('../public/app.js'),'utf8');
   const html=fs.readFileSync(require('node:path').join(__dirname,'../public/index.html'),'utf8');
-  assert.match(source,/ACCOUNTANT: \['payments'\]/);
+  assert.match(source,/ACCOUNTANT: \['payments', 'bookingPayments'\]/);
+  assert.ok(html.includes('data-task="bookingPayments"'));
   assert.ok(!source.includes('deliveryView')&&!html.includes('data-panel="deliveryView"'));
   assert.ok(html.includes('id="delivery-order-table"'));
 });

@@ -9,11 +9,12 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     <button type="button" class="secondary" data-booking-bundle>Bundle booking · 50+ guests</button>
     <p data-booking-confirmation class="booking-confirmation" role="status" hidden></p><p data-booking-status role="status" aria-live="polite"></p><div data-booking-grid class="booking-grid"></div>
     </div><dialog class="booking-dialog" aria-label="Table booking"><div class="approval-dialog-heading"><h2 data-booking-title></h2><button type="button" class="secondary" data-booking-close aria-label="Close booking">✕</button></div><div data-booking-details></div>
-    <form data-booking-form><div class="form-grid"><label>Name<input name="name" autocomplete="name" maxlength="100" required></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" maxlength="30" required></label><label>Guests<input name="guests" type="number" min="1" required inputmode="numeric"></label></div><p data-booking-payment hidden>Bookings for 4 or more guests require a down payment. Seats are held for 30 minutes while you pay and submit your payment reference.</p><p class="form-error hidden" role="alert" data-booking-error></p><div class="booking-actions"><button type="submit" class="primary">Book now</button></div></form><div data-booking-controls class="booking-actions"></div></dialog>
+    <form data-booking-form><div class="form-grid"><label>Name<input name="name" autocomplete="name" maxlength="100" required></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" maxlength="30" required></label><label>Choose arrival time<input name="arrivalTime" type="time" step="60" required></label><label>Guests<input name="guests" type="number" min="1" required inputmode="numeric"></label></div><p data-booking-payment hidden>Bookings for 4 or more guests require a down payment. Seats are held for 30 minutes while you pay and submit your payment reference.</p><p class="form-error hidden" role="alert" data-booking-error></p><div class="booking-actions"><button type="submit" class="primary">Book now</button></div></form><div data-booking-controls class="booking-actions"></div></dialog>
     <div class="booking-toast" role="status" aria-live="polite" hidden><button type="button" aria-label="Dismiss notification">✕</button><span></span></div>`;
   const $ = selector => root.querySelector(selector);
   const date = $('[data-booking-date]'), service = $('[data-booking-service]'), guests = $('[data-booking-guests]');
   const grid = $('[data-booking-grid]'), status = $('[data-booking-status]'), dialog = $('dialog'), form = $('form');
+  if(staff)dialog.insertBefore($('[data-booking-controls]'),form);
   let tables = [], selected, selectionSlot, attempt, generation=0, stationVersion=0, busy=false, timer, swipe;
   const endpoint = staff ? '/api/table-bookings' : '/api/public/table-bookings';
   const labels = {AVAILABLE:'Available',BOOKED:'Booked',SEATED:'Seated',HELD:'Held · awaiting payment',REVIEW:'Payment under review'};
@@ -31,18 +32,19 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     const count = Number(guests.value);
     const validCount = Number.isInteger(count)&&count>0&&count<=112;
     const bundle = validCount&&count>25;
-    const available = validCount ? tables.filter(t=>t.status==='AVAILABLE'&&t.capacity>=count) : [];
-    const closestCapacity = Math.min(...available.map(t=>t.capacity));
-    const matches = available.filter(t=>t.capacity===closestCapacity);
-    const visible = staff ? [...tables].sort((a,b)=>Number(matches.includes(b))-Number(matches.includes(a))) : available.sort((a,b)=>a.capacity-b.capacity);
-    status.textContent = !validCount ? 'Enter between 1 and 112 guests.' : bundle ? `Bundle booking · ${count} guests · Book at least 3 days in advance (from ${bundleDate()}).` : `${matches.length} closest-fit ${matches.length===1?'option':'options'} available${matches.length?` · ${closestCapacity} guests maximum`:''} · ${date.value} · ${service.options[service.selectedIndex].text}`;
+    const seats=t=>t.available_seats ?? (t.status==='AVAILABLE'?t.capacity:0);
+    const available = validCount ? tables.filter(t=>seats(t)>=count) : [];
+    const closestCapacity = Math.min(...available.map(t=>seats(t)));
+    const matches = available.filter(t=>seats(t)===closestCapacity);
+    const visible = staff ? [...tables].sort((a,b)=>Number(matches.includes(b))-Number(matches.includes(a))) : available.sort((a,b)=>seats(a)-seats(b));
+    status.textContent = !validCount ? 'Enter between 1 and 112 guests.' : bundle ? `Bundle booking · ${count} guests · Book at least 3 days in advance (from ${bundleDate()}).` : `${matches.length} closest-fit ${matches.length===1?'option':'options'} available${matches.length?` · ${closestCapacity} seats available`:''} · ${date.value} · ${service.options[service.selectedIndex].text}`;
     grid.innerHTML = visible.map(table=>{
-      const fits = Number.isInteger(count)&&count>0&&count<=table.capacity;
-      const disabled = !staff && (table.status!=='AVAILABLE'||!fits||date.value<today());
-      return `<button type="button" class="booking-tile booking-${table.status.toLowerCase()}" data-booking-table="${table.id}" ${disabled?'disabled':''}>${table.kind==='ROOM'?'<span class="booking-kind">Air-conditioned room</span>':''}<strong>${escape(table.name)}</strong><span class="booking-capacity">Good for ${table.capacity} pax</span><span class="booking-badge">${labels[table.status]}</span>${matches.includes(table)?'<span class="booking-kind">Closest fit</span>':''}${staff&&table.customer_name?`<span>${escape(table.customer_name)} · ${table.guests} guests${table.bundle_size>1?' · Bundle':''}</span>`:''}${!fits?'<span class="booking-fit">Too small for this party</span>':''}</button>`;
+      const fits = Number.isInteger(count)&&count>0&&count<=seats(table);
+      const disabled = !staff && (!fits||date.value<today());
+      return `<button type="button" class="booking-tile booking-${table.status.toLowerCase()}" data-booking-table="${table.id}" ${disabled?'disabled':''}>${table.kind==='ROOM'?'<span class="booking-kind">Air-conditioned room</span>':''}<strong>${escape(table.name)}</strong><span class="booking-capacity">Good for ${table.capacity} pax</span><span>${seats(table)} of ${table.capacity} seats available</span><span class="booking-badge">${labels[table.status]}</span>${matches.includes(table)?'<span class="booking-kind">Closest fit</span>':''}${staff?(table.bookings||[]).map(b=>`<span>${escape(b.customer_name)} · ${b.reserved_seats} seats · ${escape(b.arrival_time||'Time not provided')}</span>`).join(''):''}${!fits?'<span class="booking-fit">Too small for this party</span>':''}</button>`;
     }).join('');
     if(bundle) {
-      const plan=planTableBundle(tables,count), capacity=plan.reduce((sum,t)=>sum+t.capacity,0);
+      const plan=planTableBundle(tables,count), capacity=plan.reduce((sum,t)=>sum+seats(t),0);
       grid.innerHTML=`<button type="button" class="booking-tile booking-available" data-booking-table="bundle" ${!plan.length||date.value<bundleDate()?'disabled':''}><strong>Bundle booking</strong><span class="booking-capacity">${plan.length?`Good for ${capacity} pax`:`${count} guests`}</span><span>${count} guests</span><span>${plan.length?`${plan.length} tables & rooms · ${capacity} seats`:'Not enough capacity available'}</span><span class="booking-kind">${plan.map(t=>escape(t.name)).join(' · ')}</span><span class="booking-badge">${date.value<bundleDate()?'Requires 3 days’ advance notice':plan.length?'Available':'Unavailable'}</span></button>`+grid.innerHTML;
     }
     if(!grid.innerHTML)grid.innerHTML=`<p>${validCount?'No available table or room fits this party. Choose another date or service.':'Enter between 1 and 112 guests to see matching tables.'}</p>`;
@@ -65,7 +67,15 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   for(const input of [date,service])input.addEventListener('change',()=>{close();tables=[];grid.innerHTML='';status.textContent='Loading tables…';load();});
   guests.addEventListener('input',()=>{if(!staff)date.min=Number(guests.value)>25?bundleDate():today();render();});
   function updatePaymentRequirement() {
-    const required=Number(form.elements.guests.value)>=4;
+    const count=Number(form.elements.guests.value),field=form.elements.guests;
+    const required=count>=4;
+    if(selected.bundle) {
+      const plan=planTableBundle(tables,count);
+      field.setCustomValidity(Number.isInteger(count)&&count>=26&&!plan.length?'Not enough seats are available for this group. Choose another date or service.':'');
+      $('[data-booking-details]').textContent=`${selectionSlot.date} · ${selectionSlot.service.toLowerCase()} · ${plan.length} tables & rooms · ${plan.reduce((sum,t)=>sum+t.available_seats,0)} seats available`;
+    } else {
+      field.setCustomValidity(count>selected.available_seats?`Only ${selected.available_seats} seats remain at this table. Choose a larger table or change the guest count above the table list.`:'');
+    }
     $('[data-booking-payment]').hidden=!required;
     const rate=[0,6].includes(new Date(selectionSlot.date+'T00:00:00Z').getUTCDay())?599:549;
     const total=rate*Number(form.elements.guests.value);
@@ -77,21 +87,22 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   $('[data-booking-refresh]').onclick=()=>load();
   grid.addEventListener('click',event=>{
     const button=event.target.closest('[data-booking-table]');if(!button||busy)return;
-    selected=button.dataset.bookingTable==='bundle'?{id:0,bundle:true,name:'Bundle booking',status:'AVAILABLE',capacity:planTableBundle(tables,Number(guests.value)).reduce((sum,t)=>sum+t.capacity,0)}:tables.find(t=>String(t.id)===button.dataset.bookingTable);if(!selected)return;
+    selected=button.dataset.bookingTable==='bundle'?{id:0,bundle:true,name:'Bundle booking',status:'AVAILABLE',capacity:planTableBundle(tables,Number(guests.value)).reduce((sum,t)=>sum+t.capacity,0),available_seats:planTableBundle(tables,Number(guests.value)).reduce((sum,t)=>sum+t.available_seats,0)}:tables.find(t=>String(t.id)===button.dataset.bookingTable);if(!selected)return;
     selectionSlot={date:date.value,service:service.value};attempt=null;form.reset();error('');
     $('[data-booking-title]').textContent=selected.name;
-    $('[data-booking-details]').innerHTML=`<p>${escape(date.value)} · ${service.options[service.selectedIndex].text} · ${selected.capacity} guests maximum</p>`;
+    $('[data-booking-details]').innerHTML=`<p>${escape(date.value)} · ${service.options[service.selectedIndex].text} · ${selected.available_seats} seats available${selected.bundle?'':` of ${selected.capacity}`}</p>`;
     $('[data-booking-controls]').innerHTML='';
-    form.hidden=selected.status!=='AVAILABLE';
+    form.hidden=selected.available_seats<1;
     if(!form.hidden) {
-      form.elements.guests.value=String(Math.min(selected.capacity,Math.max(1,Number(guests.value)||1)));form.elements.guests.max=selected.capacity;
-      form.elements.guests.readOnly=!staff||selected.bundle===true;
+      form.elements.guests.value=String(Math.min(selected.available_seats,Math.max(1,Number(guests.value)||1)));
+      form.elements.guests.min=selected.bundle?26:1;
+      form.elements.guests.max=selected.bundle?112:selected.available_seats;
       updatePaymentRequirement();
       form.querySelector('[type="submit"]').disabled=date.value<today();
-    } else if(staff) {
-      $('[data-booking-details]').innerHTML+=`<dl class="booking-summary"><dt>Status</dt><dd>${labels[selected.status]}</dd><dt>Name</dt><dd>${escape(selected.customer_name)}</dd><dt>Phone</dt><dd>${escape(selected.phone)}</dd><dt>Guests</dt><dd>${selected.guests}${selected.bundle_size>1?` total · Bundle of ${selected.bundle_size} tables & rooms`:''}</dd><dt>Reference</dt><dd>${escape(selected.reference)}</dd></dl>${selected.bundle_size>1?'<p>Actions apply to every table and room in this bundle.</p>':''}<p class="form-error hidden" role="alert" data-booking-action-error></p>`;
+    }
+    if(staff&&(selected.bookings||[]).length) {
       const isToday=date.value===today();
-      $('[data-booking-controls]').innerHTML=['BOOKED','HELD','REVIEW'].includes(selected.status)?`${isToday&&selected.status==='BOOKED'?'<button type="button" class="primary" data-booking-action="SEATED">Mark seated</button>':''}<button type="button" class="secondary" data-booking-action="CANCELLED">Cancel booking</button>`:(isToday?'<button type="button" class="primary" data-booking-action="COMPLETED">Complete &amp; free table</button>':'');
+      $('[data-booking-controls]').innerHTML=selected.bookings.map(b=>`<section class="booking-party"><h3>${escape(b.customer_name)}</h3><dl class="booking-summary"><dt>Arrival</dt><dd>${escape(b.arrival_time||'Not provided')}</dd><dt>Seats here</dt><dd>${b.reserved_seats} of ${selected.capacity}</dd><dt>Party</dt><dd>${b.guests} guests${b.bundle_size>1?' · Bundle of '+b.bundle_size+' tables & rooms':''}</dd><dt>Status</dt><dd>${labels[b.status]}</dd><dt>Phone</dt><dd>${escape(b.phone)}</dd><dt>Reference</dt><dd>${escape(b.reference)}</dd></dl><div class="booking-actions">${['BOOKED','HELD','REVIEW'].includes(b.status)?`${isToday&&b.status==='BOOKED'?`<button type="button" class="primary" data-booking-action="SEATED" data-booking-id="${b.booking_id}">Mark seated</button>`:''}<button type="button" class="secondary" data-booking-action="CANCELLED" data-booking-id="${b.booking_id}" data-booking-name="${escape(b.customer_name)}">Cancel booking</button>`:(isToday?`<button type="button" class="primary" data-booking-action="COMPLETED" data-booking-id="${b.booking_id}">Complete &amp; free seats</button>`:'')}</div></section>`).join('')+'<p class="form-error hidden" role="alert" data-booking-action-error></p>';
     }
     dialog.showModal();
   });
@@ -99,27 +110,28 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy||!selected)return;
     const version=stationVersion;
-    const body={...selectionSlot,tableId:selected.id,...(selected.bundle?{bundle:true}:{}),name:form.elements.name.value.trim(),phone:form.elements.phone.value.trim(),guests:Number(form.elements.guests.value)};
+    const body={...selectionSlot,tableId:selected.id,...(selected.bundle?{bundle:true}:{}),name:form.elements.name.value.trim(),phone:form.elements.phone.value.trim(),guests:Number(form.elements.guests.value),arrivalTime:form.elements.arrivalTime.value};
     const fingerprint=JSON.stringify(body);if(attempt?.fingerprint!==fingerprint)attempt={fingerprint,key:key()};
     lock(true);error('');
     try {
       const result=await request(endpoint,{method:'POST',body:JSON.stringify({...body,key:attempt.key})});
       if(version!==stationVersion)return;
-      dialog.close();notice(result.paymentState==='AWAITING'?'Seats held for 30 minutes.':'Booking saved.');await load();
-      if(version!==stationVersion)return;
+      dialog.close();notice(result.paymentState==='AWAITING'?'Seats held for 30 minutes.':'Booking saved.');
       if(result.paymentState!=='NONE')await checkout.show({key:attempt.key,reference:result.reference});
+      await load();
+      if(version!==stationVersion)return;
       // Keep the confirmation visible after the transient notification disappears.
       const confirmation=$('[data-booking-confirmation]');confirmation.hidden=false;
-      confirmation.textContent=`${result.paymentState==='AWAITING'?'Awaiting down payment':result.paymentState==='SUBMITTED'?'Payment under review':'Booking'}: ${selected.name} · ${selectionSlot.date} · ${selectionSlot.service.toLowerCase()} · ${body.guests} guests. Reference: ${result.reference}`;
+      confirmation.textContent=`${result.paymentState==='AWAITING'?'Awaiting down payment':result.paymentState==='SUBMITTED'?'Payment under review':'Booking'}: ${selected.name} · ${selectionSlot.date} · ${selectionSlot.service.toLowerCase()} · ${body.arrivalTime} · ${body.guests} guests. Reference: ${result.reference}`;
     } catch(err) {if(version===stationVersion){error(err.message);if(err.status===409)await load();}}
     finally {lock(false);}
   });
   $('[data-booking-controls]').addEventListener('click',async event=>{
-    const action=event.target.closest('[data-booking-action]')?.dataset.bookingAction;if(!action||busy)return;
+    const button=event.target.closest('[data-booking-action]'),action=button?.dataset.bookingAction;if(!action||busy)return;
     const version=stationVersion;
-    if(action==='CANCELLED'&&!window.confirm(`Cancel the booking for ${selected.customer_name}?`))return;
+    if(action==='CANCELLED'&&!window.confirm(`Cancel the booking for ${button.dataset.bookingName}?`))return;
     lock(true);
-    try {await request(`/api/table-bookings/${selected.booking_id}`,{method:'POST',body:JSON.stringify({status:action})});if(version!==stationVersion)return;dialog.close();notice(action==='SEATED'?'Guests seated.':'Table is available again.');await load();}
+    try {await request(`/api/table-bookings/${button.dataset.bookingId}`,{method:'POST',body:JSON.stringify({status:action})});if(version!==stationVersion)return;dialog.close();notice(action==='SEATED'?'Guests seated.':'Reserved seats released.');await load();}
     catch(err){if(version===stationVersion){const el=$('[data-booking-action-error]');el.textContent=err.message;el.classList.remove('hidden');}}
     finally{lock(false);}
   });

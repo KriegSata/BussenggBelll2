@@ -17,8 +17,8 @@ async function guest(db,body) {
 }
 async function status(db,body) {
   const b=await guest(db,body);
-  const tables=await db.prepare('SELECT t.name,t.capacity FROM table_bookings b JOIN dining_tables t ON t.id=b.table_id WHERE b.id=? OR b.bundle_id=? ORDER BY t.id').all(b.id,b.id);
-  return {reference:b.reference,status:b.status,paymentState:b.payment_state,expiresAt:b.hold_expires_at,serverTime:new Date().toISOString(),date:b.service_date,service:b.service,guests:b.guests,pricePerGuest:b.price_per_guest,total:b.booking_total,downPayment:b.down_payment,tables};
+  const tables=await db.prepare('SELECT t.name,t.capacity,b.reserved_seats AS seats FROM table_bookings b JOIN dining_tables t ON t.id=b.table_id WHERE b.id=? OR b.bundle_id=? ORDER BY t.id').all(b.id,b.id);
+  return {reference:b.reference,status:b.status,paymentState:b.payment_state,expiresAt:b.hold_expires_at,serverTime:new Date().toISOString(),date:b.service_date,service:b.service,arrivalTime:b.arrival_time,guests:b.guests,pricePerGuest:b.price_per_guest,total:b.booking_total,downPayment:b.down_payment,tables};
 }
 async function submit(db,body) {
   const b=await guest(db,body);
@@ -36,15 +36,16 @@ async function submit(db,body) {
 }
 async function inbox(db) {
   await expire(db);
-  return {bookings:await db.prepare(`SELECT b.id,b.reference,b.customer_name,b.phone,b.service_date,b.service,b.guests,b.payment_state,b.payment_reference,b.payment_amount,b.payment_submitted_at,b.booking_total,b.down_payment,
-    COALESCE(s.status,'NOT_QUEUED') AS sms_status,
-    (SELECT json_agg(json_build_object('name',t.name,'capacity',t.capacity) ORDER BY t.id) FROM table_bookings m JOIN dining_tables t ON t.id=m.table_id WHERE m.id=b.id OR m.bundle_id=b.id) AS tables
+  return {bookings:await db.prepare(`SELECT b.id,b.reference,b.customer_name,b.phone,b.service_date,b.service,b.arrival_time,b.guests,b.payment_state,b.payment_reference,b.payment_amount,b.payment_submitted_at,b.booking_total,b.down_payment,
+    COALESCE(s.status,'NOT_QUEUED') AS sms_status,s.last_error AS sms_error,s.segments_sent,jsonb_array_length(s.segments) AS segments_total,
+    (SELECT json_agg(json_build_object('name',t.name,'capacity',t.capacity,'seats',m.reserved_seats) ORDER BY t.id) FROM table_bookings m JOIN dining_tables t ON t.id=m.table_id WHERE m.id=b.id OR m.bundle_id=b.id) AS tables
     FROM table_bookings b LEFT JOIN booking_sms s ON s.booking_id=b.id WHERE b.bundle_id IS NULL AND b.payment_state IN ('SUBMITTED','CONFIRMED','DECLINED') ORDER BY CASE WHEN b.payment_state='SUBMITTED' THEN 0 ELSE 1 END,b.payment_submitted_at DESC LIMIT 100`).all()};
 }
 function message(b,tables) {
   const date=new Intl.DateTimeFormat('en-PH',{dateStyle:'long',timeZone:'Asia/Manila'}).format(new Date(b.service_date+'T00:00:00+08:00'));
-  const seats=tables.reduce((sum,t)=>sum+t.capacity,0);
-  return `Thank you ${b.customer_name} for booking ${date}, ${b.service==='LUNCH'?'Lunch':'Dinner'} at Tong Seafood Buffet. Your booking for ${b.guests} guests is confirmed${tables.length>1?' (bundle booking)':''}: ${tables.map(t=>`${t.name} (${t.capacity} seats)`).join('; ')}. Total: ${seats} seats. Reference: ${b.reference}.`;
+  const seats=tables.reduce((sum,t)=>sum+(t.seats??t.capacity),0);
+  const arrival=b.arrival_time?` at ${new Intl.DateTimeFormat('en-PH',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Manila'}).format(new Date(b.service_date+'T'+b.arrival_time+':00+08:00'))}`:'';
+  return `Thank you ${b.customer_name} for booking ${date}, ${b.service==='LUNCH'?'Lunch':'Dinner'}${arrival} at Tong Seafood Buffet. Your booking for ${b.guests} guests is confirmed${tables.length>1?' (bundle booking)':''}: ${tables.map(t=>`${t.name} (${t.seats??t.capacity} reserved seats of ${t.capacity})`).join('; ')}. Total: ${seats} seats. Reference: ${b.reference}.`;
 }
 async function review(db,id,body,user) {
   const b=await db.prepare('SELECT * FROM table_bookings WHERE id=? AND bundle_id IS NULL FOR UPDATE').get(id);
@@ -56,7 +57,7 @@ async function review(db,id,body,user) {
   if(target==='CONFIRMED'&&(b.down_payment===null||Number(b.payment_amount)<Number(b.down_payment)))fail('The submitted amount does not cover the required down payment.',409);
   await db.prepare("UPDATE table_bookings SET payment_state=?,status=?,payment_reviewed_by=?,payment_reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? OR bundle_id=?").run(target,target==='DECLINED'?'CANCELLED':'BOOKED',user.id,id,id);
   if(target==='CONFIRMED') {
-    const tables=await db.prepare('SELECT t.name,t.capacity FROM table_bookings b JOIN dining_tables t ON t.id=b.table_id WHERE b.id=? OR b.bundle_id=? ORDER BY t.id').all(id,id);
+    const tables=await db.prepare('SELECT t.name,t.capacity,b.reserved_seats AS seats FROM table_bookings b JOIN dining_tables t ON t.id=b.table_id WHERE b.id=? OR b.bundle_id=? ORDER BY t.id').all(id,id);
     await db.prepare('INSERT INTO booking_sms(booking_id,phone,message) VALUES (?,?,?) ON CONFLICT DO NOTHING').run(id,b.phone,message(b,tables));
   }
   return {reference:b.reference,paymentState:target,changed:true};
