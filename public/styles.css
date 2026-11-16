@@ -1875,3 +1875,11 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 @media(max-width:560px) { .approval-review-summary { grid-template-columns:1fr; gap:12px } #approval-detail-content .actions button { flex:1 } }
 :is(.app-shell,dialog) .payment-dashboard .unified-table tbody tr.row-unread>td,
 :is(.app-shell,dialog) .payment-dashboard .unified-table tbody tr.row-unread:hover>td { background:#fff }
+#delivery-order-table input[type=checkbox] { width:18px; height:18px; min-height:0; margin:0; padding:0; accent-color:var(--accent) }
+#delivery-order-table [data-delivery-order-row] { cursor:pointer }
+#delivery-order-table tr:has(input:checked)>td { background:var(--selected) }
+#delivery-order-table small { display:block; margin-top:4px; color:var(--text-muted) }
+.delivery-order-link { min-height:36px; padding:0; border:0; background:transparent; color:var(--positive); text-decoration:underline; text-align:left }
+#delivery-order-current:empty { display:none }
+#delivery-receive-dialog { width:min(760px,calc(var(--app-viewport-width) - 32px)); max-width:760px; max-height:calc(var(--app-viewport-height) - 48px); overflow:auto }
+#delivery-receive-dialog #delivery-form { margin:0; padding:0; border:0; box-shadow:none }

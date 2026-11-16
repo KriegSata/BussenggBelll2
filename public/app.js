@@ -1,8 +1,8 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', deliveryView: 'Received deliveries', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
-const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['deliveryView', 'payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['payments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 const oversightTasks = tasks.MANAGER;
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
@@ -207,6 +207,7 @@ function restoreForm(task) {
   const form = document.getElementById(forms[task]);
   if (!form) return;
   form.reset();
+  if (task === 'delivery') $('#delivery-purchase-id').value = '';
   const draft = store.get(key('draft', task), {});
   if (task === 'delivery') renderDeliveryRows(draft.deliveryRows?.length ? draft.deliveryRows : [{}]);
   if (task === 'request') renderRequestRows(draft.requestRows || (draft['request-item'] ? [{ stockItemId: Number(draft['request-item']), quantity: draft['request-kilos'] }] : []));
@@ -519,7 +520,7 @@ async function setTask(task, focus = true) {
     if (task === 'activity') await loadActivity();
     if (task === 'request') await loadRequests();
     if (task === 'service') await loadCookedBatches();
-    if (task === 'deliveryView') await loadKitchenDeliveries();
+    if (task === 'delivery') await deliveryOrders.load();
     if (task === 'overview') { await loadOverview(); await loadKitchenMovementWidgets(); }
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
@@ -565,7 +566,7 @@ function payload(task) {
       return { ...(stock ? { stockItemId: stock.id, estimatedPrice: Number(stock.usualPrice || 0) } : { name, estimatedPrice: 0 }), category: row.category, kilos: Number(row.kilos), acceptedKilos: Number(row.kilos), rejectedKilos: 0 };
     });
     if (!items.length) throw new Error('Enter accepted kilos for at least one item.');
-    return { path: '/api/deliveries', body: { supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
+    return { path: '/api/deliveries', body: { purchaseRequestId: Number($('#delivery-purchase-id').value) || undefined, supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
   }
   if (task === 'batch') {
     const rawKilos = Number($('#raw-kilos').value), cookedKilos = Number($('#cooked-kilos').value), freezerKilos = Number($('#freezer-kilos').value);
@@ -622,7 +623,7 @@ async function submitEntry(event, task) {
       const radio = $$('input[name="event-kind"]', form).find((field) => field.value === savedKind);
       if (radio) radio.checked = true;
     }
-    if (task === 'delivery') { renderDeliveryRows(); $('#supplier-name').value = previous['supplier-name']; }
+    if (task === 'delivery') { $('#delivery-purchase-id').value = ''; renderDeliveryRows(); $('#supplier-name').value = previous['supplier-name']; }
     if (task === 'request') renderRequestRows();
     saveDraft(form, task);
     updateSummary(task);
@@ -635,7 +636,7 @@ async function submitEntry(event, task) {
     lockForm(task, false);
     focusTarget?.focus();
     if (focusTarget && window.matchMedia('(max-width: 800px)').matches) focusTarget.scrollIntoView({ block: 'center' });
-    try { await refreshStock(); if (task === 'request') await loadRequests(); } catch { feedback(`${savedMessage}. Availability could not refresh.`, false, undo); }
+    try { await refreshStock(); if (task === 'request') await loadRequests(); if (task === 'delivery') await deliveryOrders.saved(Number(pending.body.purchaseRequestId || 0)); } catch { feedback(`${savedMessage}. Availability could not refresh.`, false, undo); }
   } catch (error) {
     if (!error.uncertain) store.set(key('pending', task), null);
     formError(form, error.message);
@@ -1432,20 +1433,6 @@ async function loadActivity() {
   populateActivityFilters();
   renderActivity();
 }
-async function loadKitchenDeliveries() {
-  const userId = state.user.id;
-  const status = $('#kitchen-deliveries-status');
-  status.textContent = 'Loading deliveries…';
-  try {
-    const { deliveries } = await api('/api/deliveries');
-    if (state.user.id !== userId || state.task !== 'deliveryView') return;
-    $('#kitchen-deliveries-table').innerHTML = deliveries.length ? `<table><thead><tr><th>Received</th><th>Supplier</th><th>Reference</th><th>Item</th><th>Ordered</th><th>Accepted</th><th>Rejected</th><th>Condition</th><th>Received by</th><th>Status</th></tr></thead><tbody>${deliveries.map(row => `<tr><td>${escapeHTML(new Date(row.created_at).toLocaleString())}</td><td>${escapeHTML(row.supplier_name)}</td><td>${escapeHTML(row.reference)}</td><td>${escapeHTML(row.item_name)}</td><td>${kg(row.ordered_kilos)}</td><td>${kg(row.accepted_kilos)}</td><td>${kg(row.rejected_kilos)}</td><td>${escapeHTML(row.condition)}</td><td>${escapeHTML(row.received_by_name)}</td><td>${escapeHTML(row.status)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No deliveries have been received by Kitchen yet.</p>';
-    status.textContent = `${deliveries.length} delivery item${deliveries.length === 1 ? '' : 's'} shown. View only.`;
-  } catch (error) {
-    $('#kitchen-deliveries-table').innerHTML = '';
-    status.textContent = `Could not load Kitchen deliveries. ${error.message}`;
-  }
-}
 async function loadOwnerKitchenSupplyHistory() {
   const status = $('#owner-kitchen-supply-history-status');
   status.textContent = 'Loading kitchen supply history…';
@@ -2013,6 +2000,7 @@ function useStation(user, initial = false) {
   $('#eod-inbox-list').innerHTML = '';
   takeout.reset();
   kitchenSupplies.reset();
+  deliveryOrders.reset();
   $('input[name="event-kind"][value="REFILL"]').nextElementSibling.textContent = user.role === 'WAITER' ? 'Received from Kitchen' : user.role === 'KITCHEN' ? 'Kitchen Out' : 'Refill';
   state.activityPeople = [];
   resetPersonForm();
@@ -2115,7 +2103,7 @@ for (const [task, formId] of Object.entries(forms)) {
   ['input', 'change'].forEach((eventName) => form.addEventListener(eventName, () => { if (!state.user) return; saveDraft(form, task); updateSummary(task); }));
   $('.clear-draft', form).addEventListener('click', async () => {
     if (!await confirmAction('Clear this unsaved entry?', 'Clear entry')) return;
-    store.set(key('draft', task), null); restoreForm(task); $('select, input', form)?.focus();
+    store.set(key('draft', task), null); restoreForm(task); if(task==='delivery') { deliveryOrders.reset(); await deliveryOrders.load(); } $('select, input', form)?.focus();
   });
 }
 $$('[data-task]').forEach((button) => button.addEventListener('click', () => {
@@ -2414,7 +2402,6 @@ $('#person-delete').addEventListener('click', async () => {
   }
 });
 $('#retry-start').addEventListener('click', start);
-$('#refresh-kitchen-deliveries').addEventListener('click', () => { if (!state.busy && state.user.role === 'ACCOUNTANT') loadKitchenDeliveries(); });
 $$('[data-open-kitchen-movements]').forEach(button => button.addEventListener('click', () => { renderKitchenMovementsDialog(); $('#kitchen-movements-dialog').showModal(); }));
 $('#view-all-kitchen-movements').addEventListener('click', () => { renderKitchenMovementsDialog(); $('#kitchen-movements-dialog').showModal(); });
 $$('[data-close-kitchen-movements]').forEach(button => button.addEventListener('click', () => $('#kitchen-movements-dialog').close()));
@@ -2628,6 +2615,7 @@ const reportCharts = createReportCharts({ $, $$, escapeHTML, kg });
 const itemCostChart = createItemCostChart({ api, state, $, $$, escapeHTML });
 const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
+const deliveryOrders = createDeliveryOrders({api,state,$,$$,escapeHTML,renderDeliveryRows,deliveryRows,saveDraft,updateSummary,confirmAction,feedback,store,key});
 const kitchenSupplies = createKitchenSuppliesUI({ api, state, $, $$, escapeHTML, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();

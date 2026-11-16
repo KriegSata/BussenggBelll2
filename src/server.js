@@ -1287,6 +1287,10 @@ async function route(req, res) {
       await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
     }
+    if (req.method === 'GET' && pathname === '/api/deliveries/pending-orders') {
+      if (!await requireUser(req,res,['KITCHEN','MANAGER','OWNER'])) return;
+      return await json(res,200,{ items:await require('./delivery-orders').pending(db) });
+    }
     if (req.method === "GET" && pathname === "/api/deliveries") {
       const user = await requireUser(req, res, ["ACCOUNTANT"]);
       if (!user) return;
@@ -1309,7 +1313,7 @@ async function route(req, res) {
       const body = req.parsedBody;
       if (!Array.isArray(body.items) || !body.items.length) return await json(res, 400, { error: "At least one food item is required." });
       const linkedPurchaseId=body.purchaseRequestId ? Number(body.purchaseRequestId) : null;
-      if (linkedPurchaseId && !await db.prepare("SELECT id FROM purchase_requests WHERE id=? AND status IN ('APPROVED','PARTIAL','PAID')").get(linkedPurchaseId)) return await json(res,400,{error:'Choose an approved purchase order.'});
+      if (body.purchaseRequestId && (!Number.isSafeInteger(linkedPurchaseId) || linkedPurchaseId<=0)) return await json(res,400,{error:'Choose an approved purchase order.'});
       const entries = body.items.map((entry) => ({
         stockItemId: Number(entry.stockItemId),
         category: entry.category,
@@ -1327,6 +1331,7 @@ async function route(req, res) {
       const reference = nextReference("DR");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
+        if (linkedPurchaseId && !await db.prepare("SELECT id FROM purchase_requests WHERE id=? AND status IN ('APPROVED','PENDING_PAYMENT','PARTIAL','PAID') FOR UPDATE").get(linkedPurchaseId)) throw Object.assign(new Error('Choose an approved purchase order.'),{status:400});
         const seen = new Set();
         const items = [];
         for (const entry of entries) {
@@ -1839,8 +1844,15 @@ function serveStatic(req, res, pathname) {
   fs.stat(filePath, (error, stats) => {
     if (error || !stats.isFile()) return text(res, 404, "Not found");
     const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml" };
-    res.writeHead(200, { "content-type": types[path.extname(filePath)] || "application/octet-stream" });
-    fs.createReadStream(filePath).pipe(res);
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => {
+      if (!res.headersSent) return text(res, 404, 'Not found');
+      res.destroy();
+    });
+    stream.once('open', () => {
+      res.writeHead(200, { "content-type": types[path.extname(filePath)] || "application/octet-stream" });
+      stream.pipe(res);
+    });
   });
 }
 

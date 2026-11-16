@@ -20,3 +20,12 @@ test('report and item-cost components receive both DOM helpers at startup', () =
     assert.equal(options.$$, many);
   }
 });
+
+test('Accountant navigation has payments without the removed Received Deliveries page',()=>{
+  const fs=require('node:fs');
+  const source=fs.readFileSync(require.resolve('../public/app.js'),'utf8');
+  const html=fs.readFileSync(require('node:path').join(__dirname,'../public/index.html'),'utf8');
+  assert.match(source,/ACCOUNTANT: \['payments'\]/);
+  assert.ok(!source.includes('deliveryView')&&!html.includes('data-panel="deliveryView"'));
+  assert.ok(html.includes('id="delivery-order-table"'));
+});

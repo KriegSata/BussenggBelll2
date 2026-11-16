@@ -122,3 +122,28 @@ test('approval supplier choices show latest item prices and order the previous s
   assert.equal(options.find(s=>s.id===suppliers[2]).lastPrice,null);
   assert.ok(!options.some(s=>s.id===suppliers[3]));
 });
+
+test('Kitchen sees approved orders, receives partial amounts, and cannot over-receive concurrently',async()=>{
+  const stock=await fixture('Kitchen selectable incoming order');
+  const purchase=await call('/api/purchases',{items:[{stockItemId:stock,kilos:6,estimatedPrice:100}]},'accountant-1');
+  const po=purchase.body.purchase.id;
+  assert.equal((await call('/api/deliveries/pending-orders',undefined,'waiter-1')).status,403);
+  let orders=await call('/api/deliveries/pending-orders',undefined,'kitchen-1');
+  assert.ok(!orders.body.items.some(item=>item.purchaseId===po));
+  await call(`/api/purchases/${po}/approve`,{});
+  orders=await call('/api/deliveries/pending-orders',undefined,'kitchen-1');
+  assert.equal(orders.body.items.find(item=>item.purchaseId===po).remaining,6);
+  const delivery=quantity=>({purchaseRequestId:po,supplierName:'Selected supplier',items:[{stockItemId:stock,kilos:quantity,acceptedKilos:quantity,rejectedKilos:0}]});
+  const partial=await call('/api/deliveries',delivery(2),'kitchen-1','SELECT-PARTIAL');
+  assert.equal(partial.status,201);assert.equal(partial.body.delivery.purchase_request_id,po);
+  orders=await call('/api/deliveries/pending-orders',undefined,'kitchen-1');
+  assert.equal(orders.body.items.find(item=>item.purchaseId===po).remaining,4);
+  const concurrent=await Promise.all([call('/api/deliveries',delivery(4),'kitchen-1','SELECT-FINISH-A'),call('/api/deliveries',delivery(4),'kitchen-1','SELECT-FINISH-B')]);
+  assert.deepEqual(concurrent.map(r=>r.status).sort(),[201,400]);
+  orders=await call('/api/deliveries/pending-orders',undefined,'kitchen-1');
+  assert.ok(!orders.body.items.some(item=>item.purchaseId===po));
+  const successful=concurrent.find(result=>result.status===201);
+  assert.equal((await call(`/api/custody/${successful.body.receipt.id}/undo`,{},'kitchen-1')).status,200);
+  orders=await call('/api/deliveries/pending-orders',undefined,'kitchen-1');
+  assert.equal(orders.body.items.find(item=>item.purchaseId===po).remaining,4);
+});

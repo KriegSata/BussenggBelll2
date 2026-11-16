@@ -22,7 +22,6 @@
   <main class="app-shell" id="workspace" tabindex="-1">
     <nav class="tabs" aria-label="Station tasks">
       <button data-task="request">Request stock</button>
-      <button data-task="deliveryView">Received deliveries</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
       <button data-task="delivery">Receive delivery</button>
@@ -47,7 +46,7 @@
       <section class="view" data-panel="override">
         <div class="card override-picker">
           <h2>What do you want to override?</h2>
-          
+
             <select id="override-task" aria-label="Override area">
               <option value="" selected disabled>Choose an area</option>
               <option value="request">Request stock</option>
@@ -130,23 +129,8 @@
         <details class="card"><summary>Requests & approvals</summary><div id="requests" class="table-card"></div></details>
       </section>
       <section class="view" data-panel="delivery">
-        <form id="delivery-form" class="card entry-form">
-          <label>Supplier<input id="supplier-name" required placeholder="Supplier name" list="suppliers"></label><datalist id="suppliers"></datalist>
-          <p class="muted">Choose a food from the list or type its name. New foods are added to stock when saved.</p>
-          <datalist id="food-options"></datalist>
-          <div id="delivery-items"></div>
-          <button type="button" id="add-delivery-item" class="secondary">+ Add food</button>
-          <details><summary>Add proof note (optional)</summary><label>Receipt / proof note<input id="delivery-photo" placeholder="Receipt reference or note"></label></details>
-          <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
-          <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save delivery</button></div>
-        </form>
-      </section>
-      <section class="view" data-panel="deliveryView">
-        <article class="card">
-          <div class="section-heading"><div><h3>Kitchen received deliveries</h3></div><button type="button" id="refresh-kitchen-deliveries" class="secondary">Refresh deliveries</button></div>
-          <p id="kitchen-deliveries-status" class="muted" role="status" aria-live="polite"></p>
-          <div id="kitchen-deliveries-table" class="table-card"></div>
-        </article>
+        <article class="card"><div class="section-heading"><h3>Approved orders awaiting delivery</h3><button type="button" id="refresh-delivery-orders" class="secondary">Refresh orders</button></div><p id="delivery-order-status" role="status" aria-live="polite"></p><div id="delivery-order-table"></div><div class="form-actions"><span id="delivery-order-selected" role="status">0 selected</span><button type="button" id="receive-selected-orders" class="primary" disabled>Receive selected</button></div></article>
+
       </section>
       <section class="view" data-panel="batch">
         <form id="batch-form" class="card entry-form">
@@ -425,6 +409,18 @@
   </dialog>
 <dialog id="payment-detail-dialog" class="payment-dialog" aria-labelledby="payment-detail-title"><div id="payment-detail-content"></div><div class="form-actions"><button type="button" class="secondary" data-close-payment-dialog>Close</button></div></dialog>
 <dialog id="payment-review-dialog" class="payment-dialog"><div id="payment-review-content"></div><div class="form-actions payment-confirm-actions"><button type="button" class="secondary" data-close-payment-dialog>Cancel</button></div></dialog>
+<dialog id="delivery-receive-dialog" aria-labelledby="delivery-receive-title"><div class="approval-dialog-heading"><h2 id="delivery-receive-title">Receive delivery</h2><button type="button" id="delivery-receive-close" class="secondary" aria-label="Close receiving">Close</button></div>        <form id="delivery-form" class="card entry-form">
+          <input type="hidden" id="delivery-purchase-id"><h3 id="delivery-order-current"></h3>
+          <label>Supplier<input id="supplier-name" required placeholder="Supplier name" list="suppliers"></label><datalist id="suppliers"></datalist>
+
+          <datalist id="food-options"></datalist>
+          <div id="delivery-items"></div>
+          <button type="button" id="add-delivery-item" class="secondary">+ Add food</button>
+          <details><summary>Add proof note (optional)</summary><label>Receipt / proof note<input id="delivery-photo" placeholder="Receipt reference or note"></label></details>
+          <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
+          <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save delivery</button></div>
+        </form></dialog>
+  <script src="/delivery-orders.js"></script>
   <script src="/pending-sync.js"></script>
   <script src="/stock-export.js"></script>
   <script src="/export-options.js"></script>
