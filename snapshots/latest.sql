@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict fbgWhZvRxbPT0Bi0QEQGggeIQKG0yCN5JSwCN2BAsBRAaDOAq0xobH89XL0fe1p
+\restrict rS8VNfu0nrNqUbXrRSAcDfAwadsjKCCsFVGC3dagdiZRhsmLc7BdbuNlCz8XeLe
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -1811,6 +1811,7 @@ COPY public.alerts (id, type, message, target_role, source_reference, status, cr
 3	PENDING APPROVAL	Purchase PR-20261015-8C5EAB is waiting for Manager approval.	MANAGER	PR-20261015-8C5EAB	ACKNOWLEDGED	2026-10-16 03:15:29.851+08	manager-1	2026-10-17 01:37:54.792+08
 4	PENDING APPROVAL	Payment PAY-20261015-99C9F2 is waiting for approval.	MANAGER	PAY-20261015-99C9F2	ACKNOWLEDGED	2026-10-16 03:15:29.862+08	manager-1	2026-10-17 01:37:25.351+08
 5	PENDING APPROVAL	Payment PAY-20261016-188D0A is waiting for approval.	MANAGER	PAY-20261016-188D0A	ACKNOWLEDGED	2026-10-17 01:37:00.301+08	manager-1	2026-10-17 01:37:11.971+08
+6	REPLENISHMENT APPROVAL	Shrimp: tentative two-week request requires admin approval.	MANAGER	AUTO-RF-1794788944541-fd1383b3	OPEN	2026-11-16 08:29:04.513013+08	\N	\N
 \.
 
 
@@ -2025,6 +2026,11 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 196	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	13	{"receiptNumber":"ACK-20261116-224D4F","sourceReference":"BATCH-20261019-05C300","action":"CORRECTION","kilos":0}	2026-11-16 08:16:52.131+08
 197	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	14	{"receiptNumber":"ACK-20261116-DEA358","sourceReference":"SERVICE-1","action":"CORRECTION","kilos":0}	2026-11-16 08:16:58.301+08
 198	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	15	{"receiptNumber":"ACK-20261116-3CA6D1","sourceReference":"BATCH-20261016-80624A","action":"CORRECTION","kilos":0}	2026-11-16 08:18:11.381+08
+199	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	16	{"receiptNumber":"ACK-20261116-1BD56A","sourceReference":"BATCH-20261116-02BDF2","action":"RAW_RELEASED_TO_COOK","kilos":10}	2026-11-16 08:28:53.906+08
+200	kitchen-1	BATCH_CREATED	batch	3	{"reference":"BATCH-20261116-02BDF2"}	2026-11-16 08:28:53.909+08
+201	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	17	{"receiptNumber":"ACK-20261116-B4036C","sourceReference":"BATCH-20261116-7ADD42","action":"RAW_RELEASED_TO_COOK","kilos":18}	2026-11-16 08:29:04.52+08
+202	kitchen-1	BATCH_CREATED	batch	4	{"reference":"BATCH-20261116-7ADD42"}	2026-11-16 08:29:04.527+08
+203	kitchen-1	REPLENISHMENT_PROPOSED	request	7	{"days":30,"bufferDays":14,"consumed":28,"averageDaily":0.9333333333333333,"target":13.066666666666666,"available":2,"onOrder":6,"suggested":6}	2026-11-16 08:29:04.549+08
 \.
 
 
@@ -2035,6 +2041,8 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 COPY public.batches (id, reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at, dish_id) FROM stdin;
 1	BATCH-20261016-80624A	2	2	2	0	LUNCH	kitchen-1	2026-10-17 02:51:45.395+08	\N
 2	BATCH-20261019-05C300	2	5	5	0	LUNCH	kitchen-1	2026-10-19 13:48:39.904+08	\N
+3	BATCH-20261116-02BDF2	1	10	10	0	LUNCH	kitchen-1	2026-11-16 08:28:53.892+08	6
+4	BATCH-20261116-7ADD42	1	18	18	0	LUNCH	kitchen-1	2026-11-16 08:29:04.517+08	6
 \.
 
 
@@ -2066,6 +2074,8 @@ COPY public.custody_receipts (id, receipt_number, source_type, source_reference,
 13	ACK-20261116-224D4F	BATCH	BATCH-20261019-05C300	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	11	2026-11-16 08:16:52.13+08
 14	ACK-20261116-DEA358	SERVICE_LOG	SERVICE-1	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	10	2026-11-16 08:16:58.3+08
 15	ACK-20261116-3CA6D1	BATCH	BATCH-20261016-80624A	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	9	2026-11-16 08:18:11.379+08
+16	ACK-20261116-1BD56A	BATCH	BATCH-20261116-02BDF2	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	eed6695f-f5a3-4c33-9700-e4f24a8bd5b5	[{"stockItemId":1,"dishId":6,"rawKilos":10,"cookedKilos":10,"freezerKilos":0}]	10	COOKING_STARTED	\N	\N	2026-11-16 08:28:53.905+08
+17	ACK-20261116-B4036C	BATCH	BATCH-20261116-7ADD42	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	eed6695f-f5a3-4c33-9700-e4f24a8bd5b5	[{"stockItemId":1,"dishId":6,"rawKilos":18,"cookedKilos":18,"freezerKilos":0}]	18	COOKING_STARTED	\N	\N	2026-11-16 08:29:04.519+08
 \.
 
 
@@ -2414,6 +2424,7 @@ COPY public.request_items (id, request_id, stock_item_id, kilos, unit_price, des
 4	4	2	10	\N		\N
 5	5	2	20	\N		\N
 6	6	1	12	\N		\N
+7	7	1	6	350.00	Shrimp	kg
 \.
 
 
@@ -2428,6 +2439,7 @@ COPY public.requests (id, reference, service, requested_by, approved_by, status,
 3	RF-20261015-03F8D8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:15:29.844+08	\N	\N	\N	\N	\N
 2	RF-20261015-E1D0A8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:03:43.724+08	\N	\N	\N	\N	\N
 1	RF-20261015-FD2104	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 02:49:48.33+08	\N	\N	\N	\N	\N
+7	AUTO-RF-1794788944541-fd1383b3	REPLENISHMENT	kitchen-1	\N	DRAFT	Automatic two-week replenishment proposal. Admin approval required.	2026-11-16 08:29:04.513013+08	\N	\N	\N	1	{"days": 30, "target": 13.066666666666666, "onOrder": 6, "consumed": 28, "available": 2, "suggested": 6, "bufferDays": 14, "averageDaily": 0.9333333333333333}
 \.
 
 
@@ -2447,6 +2459,8 @@ COPY public.reversible_entries (receipt_id, source_type, source_reference) FROM 
 9	BATCH	BATCH-20261016-80624A
 10	SERVICE_LOG	SERVICE-1
 11	BATCH	BATCH-20261019-05C300
+16	BATCH	BATCH-20261116-02BDF2
+17	BATCH	BATCH-20261116-7ADD42
 \.
 
 
@@ -2576,6 +2590,8 @@ a7c52e15-9d42-401e-8bfa-10d096b327e3	["owner-1","/api/requests/2/decline",{}]	20
 f5111883-45c7-40c9-a134-74a4b452b7f3	["owner-1","/api/custody/11/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":13,"receipt_number":"ACK-20261116-224D4F","source_type":"BATCH","source_reference":"BATCH-20261019-05C300","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":11,"created_at":"2026-11-16T00:16:52.130Z"}}
 e1860bc4-915a-4c2d-bdc8-896a04e1595c	["owner-1","/api/custody/10/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":14,"receipt_number":"ACK-20261116-DEA358","source_type":"SERVICE_LOG","source_reference":"SERVICE-1","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":10,"created_at":"2026-11-16T00:16:58.300Z"}}
 ace826f9-3fd7-4a40-9ba5-352ac0ad8e42	["owner-1","/api/custody/9/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":15,"receipt_number":"ACK-20261116-3CA6D1","source_type":"BATCH","source_reference":"BATCH-20261016-80624A","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":9,"created_at":"2026-11-16T00:18:11.379Z"}}
+30dad2d0-788e-4c24-bd1a-d4ae6fbfd253	["kitchen-1","/api/batches",{"stockItemId":1,"dishId":6,"rawKilos":10,"cookedKilos":10,"freezerKilos":0,"service":"LUNCH","deviceId":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5"}]	201	{"batch":{"id":3,"reference":"BATCH-20261116-02BDF2","stock_item_id":1,"raw_kilos":10,"cooked_kilos":10,"freezer_kilos":0,"service":"LUNCH","created_by":"kitchen-1","created_at":"2026-11-16T00:28:53.892Z","dish_id":6},"receipt":{"id":16,"receipt_number":"ACK-20261116-1BD56A","source_type":"BATCH","source_reference":"BATCH-20261116-02BDF2","action":"RAW_RELEASED_TO_COOK","actor_id":"kitchen-1","actor_role":"KITCHEN","station":"Kitchen PC","device_id":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5","items_json":"[{\\"stockItemId\\":1,\\"dishId\\":6,\\"rawKilos\\":10,\\"cookedKilos\\":10,\\"freezerKilos\\":0}]","kilos":10,"condition":"COOKING_STARTED","photo_path":null,"correction_of":null,"created_at":"2026-11-16T00:28:53.905Z"}}
+f255f6a6-70cc-4e43-a39e-d0a33c1c6753	["kitchen-1","/api/batches",{"stockItemId":1,"dishId":6,"rawKilos":18,"cookedKilos":18,"freezerKilos":0,"service":"LUNCH","deviceId":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5"}]	201	{"batch":{"id":4,"reference":"BATCH-20261116-7ADD42","stock_item_id":1,"raw_kilos":18,"cooked_kilos":18,"freezer_kilos":0,"service":"LUNCH","created_by":"kitchen-1","created_at":"2026-11-16T00:29:04.517Z","dish_id":6},"receipt":{"id":17,"receipt_number":"ACK-20261116-B4036C","source_type":"BATCH","source_reference":"BATCH-20261116-7ADD42","action":"RAW_RELEASED_TO_COOK","actor_id":"kitchen-1","actor_role":"KITCHEN","station":"Kitchen PC","device_id":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5","items_json":"[{\\"stockItemId\\":1,\\"dishId\\":6,\\"rawKilos\\":18,\\"cookedKilos\\":18,\\"freezerKilos\\":0}]","kilos":18,"condition":"COOKING_STARTED","photo_path":null,"correction_of":null,"created_at":"2026-11-16T00:29:04.519Z"}}
 \.
 
 
@@ -2640,7 +2656,6 @@ COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, r
 29	Bangus belly	raw food	kg	0	0	0	0	230	RAW	230	2026-11-15 16:01:40.448848+08
 30	Crabs	raw food	kg	0	0	0	0	285	RAW	285	2026-11-15 16:01:40.450005+08
 34	Scallop whole	raw food	kg	0	0	0	0	80	RAW	80	2026-11-15 16:01:40.453638+08
-1	Shrimp	raw food	kg	30	0	0	10	350	RAW	350	2026-11-15 16:01:40.454498+08
 35	Tahong (mussels)	raw food	kg	0	0	0	0	120	RAW	120	2026-11-15 16:01:40.455791+08
 36	Talaba	raw food	kg	0	0	0	0	52.5	RAW	52.5	2026-11-15 16:01:40.457114+08
 37	Tuna panga (Medium)	raw food	kg	0	0	0	0	190	RAW	190	2026-11-15 16:01:40.458294+08
@@ -2675,6 +2690,7 @@ COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, r
 66	Plastic gloves	grocery (food & non-food)	pack	0	0	0	0	71.1	RAW	71.1	2026-11-15 16:01:40.488698+08
 67	Powder	grocery (food & non-food)	pack	0	0	0	0	40.4	RAW	40.4	2026-11-15 16:01:40.489639+08
 68	Uling	grocery (food & non-food)	sack	0	0	0	0	450	RAW	450	2026-11-15 16:01:40.490399+08
+1	Shrimp	raw food	kg	2	0	0	10	350	RAW	350	2026-11-15 16:01:40.454498+08
 \.
 
 
@@ -2724,7 +2740,7 @@ marketing-1	Online Marketing	ONLINE_MARKETING	Online Marketing
 -- Name: alerts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.alerts_id_seq', 5, true);
+SELECT pg_catalog.setval('public.alerts_id_seq', 6, true);
 
 
 --
@@ -2738,14 +2754,14 @@ SELECT pg_catalog.setval('public.approvals_id_seq', 1, false);
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 198, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 203, true);
 
 
 --
 -- Name: batches_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.batches_id_seq', 2, true);
+SELECT pg_catalog.setval('public.batches_id_seq', 4, true);
 
 
 --
@@ -2759,7 +2775,7 @@ SELECT pg_catalog.setval('public.bookings_id_seq', 1, false);
 -- Name: custody_receipts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.custody_receipts_id_seq', 15, true);
+SELECT pg_catalog.setval('public.custody_receipts_id_seq', 17, true);
 
 
 --
@@ -2885,14 +2901,14 @@ SELECT pg_catalog.setval('public.purchase_requests_id_seq', 2, true);
 -- Name: request_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.request_items_id_seq', 6, true);
+SELECT pg_catalog.setval('public.request_items_id_seq', 7, true);
 
 
 --
 -- Name: requests_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.requests_id_seq', 6, true);
+SELECT pg_catalog.setval('public.requests_id_seq', 7, true);
 
 
 --
@@ -4050,5 +4066,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict fbgWhZvRxbPT0Bi0QEQGggeIQKG0yCN5JSwCN2BAsBRAaDOAq0xobH89XL0fe1p
+\unrestrict rS8VNfu0nrNqUbXrRSAcDfAwadsjKCCsFVGC3dagdiZRhsmLc7BdbuNlCz8XeLe
 

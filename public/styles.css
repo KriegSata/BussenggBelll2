@@ -484,7 +484,7 @@ details label {
   background:var(--danger-bg);
   color:var(--danger);
   padding:14px;
-  border-left:4px solid var(--danger);
+  border:1px solid var(--danger);
   border-radius:6px;
   line-height:1.5
 }
@@ -1852,3 +1852,24 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 #feedback-close { position:absolute; top:0; right:0; transform:translate(50%,-50%); display:flex; align-items:center; justify-content:center; width:44px; height:44px; min-height:44px; padding:0; border:2px solid var(--surface); background:inherit; color:inherit; border-radius:50%; box-shadow:var(--menu-shadow) }
 #feedback-close svg { width:20px; height:20px }
 #feedback-close:hover { filter:brightness(1.2) }
+/* Admin approval detail layout. */
+#approval-detail-dialog { width:min(760px,calc(var(--app-viewport-width) - 32px)); border:1px solid var(--border); border-radius:16px; box-shadow:0 18px 60px rgb(10 33 82 / 20%) }
+#approval-detail-dialog .approval-dialog-heading { align-items:center; padding-bottom:16px; border-bottom:1px solid var(--border); margin-bottom:20px }
+#approval-detail-close { display:flex; align-items:center; justify-content:center; flex-shrink:0; width:40px; height:40px; min-height:40px; padding:8px; border-radius:50% }
+#approval-detail-close svg { width:20px; height:20px }
+.approval-review-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin:0 0 16px; padding:16px; background:var(--wash); border-radius:10px }
+.approval-review-summary dt { margin-bottom:6px; color:var(--text-muted); font-size:.75rem }
+.approval-review-summary dd { margin:0; overflow-wrap:anywhere }
+.approval-review-total { font-weight:650; font-variant-numeric:tabular-nums }
+#approval-detail-content .approval-record-detail { margin:0 0 20px; line-height:1.6 }
+#approval-detail-content h3 { margin:0 0 12px; font-size:.9rem }
+#approval-detail-content .approval-items { overflow:auto; border:1px solid var(--border); border-radius:10px; margin:16px 0 20px }
+#approval-detail-content .approval-items th:not(:first-child),#approval-detail-content .approval-items td:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+#approval-detail-content .approval-items th:not(:first-child) .table-column-sort { justify-content:flex-end }
+#approval-detail-content .actions { margin-top:20px; padding-top:16px }
+#approval-detail-content .actions button { min-height:42px; padding:9px 20px }
+#approval-detail-content .replenishment-basis { background:var(--surface); padding:16px }
+#approval-detail-content .replenishment-basis label { display:grid; gap:6px; margin-top:14px; font-size:.8rem; font-weight:500 }
+.approval-review-notes { margin:16px 0; padding:14px; border:1px solid var(--border); border-radius:10px }
+.approval-review-notes p { margin:0; white-space:pre-wrap }
+@media(max-width:560px) { .approval-review-summary { grid-template-columns:1fr; gap:12px } #approval-detail-content .actions button { flex:1 } }

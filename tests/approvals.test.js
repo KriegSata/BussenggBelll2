@@ -182,3 +182,12 @@ test('approvals show eight per page and bulk actions affect only that page', asy
   assert.equal((markup.match(/<article/g)||[]).length,3);assert.ok(markup.includes('17–19 of 19'));
   requests.splice(1);await ui.context.loadApprovals();assert.equal(ui.context.state.approvalPage,1);assert.ok(ui.node('#approvals-list').innerHTML.includes('1–1 of 1'));
 });
+
+test('approval popup keeps review facts and replenishment controls without helper paragraphs', async () => {
+  const ui=harness('OWNER'),api=ui.context.api;
+  ui.context.api=async path=>path==='/api/requests'?{requests:[{id:88,reference:'REQ-88',status:'DRAFT',requested_by_name:'Kitchen',service:'REPLENISHMENT',kilos:3,total_cost:1050,notes:'Automatic two-week replenishment proposal. Admin approval required.',replenishment_stock_item_id:1,forecast_basis:{days:30,averageDaily:1,target:14,available:8,onOrder:3,suggested:3},items:[{name:'Shrimp',quantity:3,unit:'kg',unitPrice:350}]}]}:api(path);
+  await ui.context.loadApprovals();
+  const html=ui.node('#approvals-list').innerHTML;
+  for(const text of ['Requested by','Total amount','Stock requirement','Available now','Already on order','data-replenishment="88"','data-replenishment-company="88"','Shrimp']) assert.ok(html.includes(text),text);
+  for(const helper of ['Two-week buffer from','Hermes delivery is not connected','Automatic two-week replenishment proposal','Another manager or owner must review']) assert.ok(!html.includes(helper),helper);
+});
