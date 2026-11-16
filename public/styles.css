@@ -1868,7 +1868,8 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 #approval-detail-content .approval-items th:not(:first-child) .table-column-sort { justify-content:flex-end }
 #approval-detail-content .actions { margin-top:20px; padding-top:16px }
 #approval-detail-content .actions button { min-height:42px; padding:9px 20px }
-#approval-detail-content .replenishment-basis { background:var(--surface); padding:16px }
+#approval-detail-content .replenishment-basis { background:#0a2152; color:#fff; border-color:#0a2152; padding:16px }
+#approval-detail-content .replenishment-basis h3 { color:inherit }
 #approval-detail-content .replenishment-basis label { display:grid; gap:6px; margin-top:14px; font-size:.8rem; font-weight:500 }
 .approval-review-notes { margin:16px 0; padding:14px; border:1px solid var(--border); border-radius:10px }
 .approval-review-notes p { margin:0; white-space:pre-wrap }
