@@ -831,6 +831,21 @@ async function route(req, res) {
       if (!user) return;
       return await json(res, 200, { requests: await db.prepare(`
         SELECT r.*, u.name AS requested_by_name,
+          (SELECT json_agg(json_build_object('id', company.id, 'name', company.name, 'lastPrice', previous.price)
+            ORDER BY previous.ordered_at DESC NULLS LAST, previous.purchase_id DESC NULLS LAST, company.name)
+            FROM suppliers company LEFT JOIN LATERAL (
+              SELECT COALESCE(pi.draft_price, (
+                SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment
+                JOIN payments payment ON payment.id=adjustment.payment_id
+                WHERE adjustment.purchase_item_id=pi.id AND payment.status IN ('APPROVED','RELEASED')
+                ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price) AS price,
+                purchase.created_at AS ordered_at, purchase.id AS purchase_id
+              FROM purchase_items pi JOIN purchase_requests purchase ON purchase.id=pi.purchase_request_id
+              WHERE pi.stock_item_id=r.replenishment_stock_item_id AND purchase.supplier_id=company.id
+                AND purchase.status IN ('APPROVED','PENDING_PAYMENT','PARTIAL','PAID')
+              ORDER BY purchase.created_at DESC, purchase.id DESC, pi.id DESC LIMIT 1
+            ) previous ON TRUE
+            WHERE company.active=1 AND r.replenishment_stock_item_id IS NOT NULL) AS replenishment_suppliers,
           (SELECT p.reference FROM purchase_requests p WHERE p.request_id=r.id ORDER BY p.id DESC LIMIT 1) AS purchase_reference,
           (SELECT h.status FROM hermes_purchase_orders h JOIN purchase_requests p ON p.id=h.purchase_request_id WHERE p.request_id=r.id ORDER BY h.id DESC LIMIT 1) AS hermes_status,
           (SELECT COALESCE(SUM(kilos), 0) FROM request_items ri WHERE ri.request_id = r.id) AS kilos,

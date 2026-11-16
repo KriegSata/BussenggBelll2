@@ -191,3 +191,15 @@ test('approval popup keeps review facts and replenishment controls without helpe
   for(const text of ['Requested by','Total amount','Stock requirement','Available now','Already on order','data-replenishment="88"','data-replenishment-company="88"','Shrimp']) assert.ok(html.includes(text),text);
   for(const helper of ['Two-week buffer from','Hermes delivery is not connected','Automatic two-week replenishment proposal','Another manager or owner must review']) assert.ok(!html.includes(helper),helper);
 });
+
+test('buying company shows per-item historical price and defaults to previous supplier', async () => {
+  const ui=harness('OWNER'),api=ui.context.api;
+  ui.context.requestMoney=value=>'₱'+Number(value).toFixed(2);
+  ui.context.api=async path=>path==='/api/requests'?{requests:[{id:88,reference:'REQ-88',status:'DRAFT',forecast_basis:{available:8,onOrder:0,suggested:3},items:[{name:'Shrimp',quantity:3,unit:'kg'}],replenishment_suppliers:[{id:7,name:'Previous supplier',lastPrice:0},{id:8,name:'Other supplier',lastPrice:350},{id:9,name:'New supplier',lastPrice:null}]}]}:api(path);
+  await ui.context.loadApprovals();
+  const html=ui.node('#approvals-list').innerHTML;
+  assert.match(html, /value="7" selected>Previous supplier — ₱0.00 \/ kg/);
+  assert.match(html, /value="8">Other supplier — ₱350.00 \/ kg/);
+  assert.match(html, /value="9">New supplier — No previous price/);
+  assert.ok(html.includes('<option value="">Assign later</option>'));
+});

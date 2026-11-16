@@ -105,3 +105,20 @@ test('on-order balance groups repeated purchase item rows before deducting recei
   const forecast=(await call('/api/reports/forecast?days=30')).body.forecast.find(row=>row.stock_item_id===raw);
   assert.equal(forecast.on_order,10);
 });
+
+test('approval supplier choices show latest item prices and order the previous supplier first',async()=>{
+  const stock=await fixture('Supplier price comparison item');
+  const suppliers=[];
+  for(const [name,active] of [['Old supplier',1],['Previous supplier',1],['No history supplier',1],['Inactive supplier',0]]) suppliers.push((await db.prepare('INSERT INTO suppliers(name,active) VALUES (?,?)').run(name,active)).lastInsertRowid);
+  for(const [i,supplierId,status,price,age] of [[0,suppliers[0],'APPROVED',300,10],[1,suppliers[1],'PAID',350,2],[2,suppliers[0],'PENDING_APPROVAL',999,0]]) {
+    const purchase=await db.prepare('INSERT INTO purchase_requests(reference,supplier_id,status,prepared_by,created_at) VALUES (?,?,?,\'accountant-1\',CURRENT_TIMESTAMP-?::integer*INTERVAL \'1 day\')').run('COMPARE-'+i,supplierId,status,age);
+    await db.prepare('INSERT INTO purchase_items(purchase_request_id,stock_item_id,kilos,estimated_price) VALUES (?,?,1,?)').run(purchase.lastInsertRowid,stock,price);
+  }
+  const request=await db.prepare("INSERT INTO requests(reference,service,requested_by,status,created_at,replenishment_stock_item_id) VALUES ('COMPARE-REQUEST','REPLENISHMENT','kitchen-1','DRAFT',CURRENT_TIMESTAMP,?)").run(stock);
+  const response=await call('/api/requests');assert.equal(response.status,200);
+  const options=response.body.requests.find(r=>r.id===request.lastInsertRowid).replenishment_suppliers;
+  assert.equal(options[0].id,suppliers[1]);assert.equal(Number(options[0].lastPrice),350);
+  assert.equal(Number(options.find(s=>s.id===suppliers[0]).lastPrice),300);
+  assert.equal(options.find(s=>s.id===suppliers[2]).lastPrice,null);
+  assert.ok(!options.some(s=>s.id===suppliers[3]));
+});
