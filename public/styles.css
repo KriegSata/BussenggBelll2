@@ -1847,8 +1847,8 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 #payment-history-back { margin-bottom:16px }
 [data-panel="paymentHistory"] #payment-history-section { display:flex; flex-direction:column; margin:0; min-height:calc(var(--app-viewport-height) - 120px) }
 [data-panel="paymentHistory"] .payment-history-footer { margin-top:auto; padding-top:14px }
-.feedback { padding-left:56px; min-height:60px; touch-action:pan-y }
+.feedback { width:min(720px,calc(100% - 48px)); padding-right:28px; min-height:60px; touch-action:pan-y }
 #feedback-message { flex:1; min-width:0; overflow-wrap:anywhere }
-#feedback-close { position:absolute; top:4px; left:4px; display:flex; align-items:center; justify-content:center; width:44px; min-height:44px; padding:12px; border:0; background:transparent; color:inherit; border-radius:10px }
+#feedback-close { position:absolute; top:0; right:0; transform:translate(50%,-50%); display:flex; align-items:center; justify-content:center; width:44px; height:44px; min-height:44px; padding:0; border:2px solid var(--surface); background:inherit; color:inherit; border-radius:50%; box-shadow:var(--menu-shadow) }
 #feedback-close svg { width:20px; height:20px }
-#feedback-close:hover { background:rgb(255 255 255 / 15%) }
+#feedback-close:hover { filter:brightness(1.2) }

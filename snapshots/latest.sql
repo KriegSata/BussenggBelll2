@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict HWHQBSPp84nfFNOQo6RNOiRqACiYO4UVDRvNUSH1effp00f4RzZuh4CVghUiZr2
+\restrict fbgWhZvRxbPT0Bi0QEQGggeIQKG0yCN5JSwCN2BAsBRAaDOAq0xobH89XL0fe1p
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -48,6 +48,16 @@ ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_re
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_purchase_request_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_prepared_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_approved_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF EXISTS payment_price_adjustments_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF EXISTS payment_price_adjustments_purchase_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF EXISTS payment_price_adjustments_payment_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF EXISTS payment_price_adjustments_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.payment_invoice_reads DROP CONSTRAINT IF EXISTS payment_invoice_reads_user_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.payment_invoice_reads DROP CONSTRAINT IF EXISTS payment_invoice_reads_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.kitchen_supply_movements DROP CONSTRAINT IF EXISTS kitchen_supply_movements_supply_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.kitchen_supply_movements DROP CONSTRAINT IF EXISTS kitchen_supply_movements_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.kitchen_handoff_reconciliations DROP CONSTRAINT IF EXISTS kitchen_handoff_reconciliations_trigger_receipt_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.kitchen_handoff_reconciliations DROP CONSTRAINT IF EXISTS kitchen_handoff_reconciliations_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_stock_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_delivery_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_changed_by_fkey;
@@ -78,6 +88,10 @@ ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_stoc
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_dish_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_created_by_fkey;
 ALTER TABLE IF EXISTS ONLY public.audit_log DROP CONSTRAINT IF EXISTS audit_log_actor_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.approvals DROP CONSTRAINT IF EXISTS approvals_reviewed_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.approvals DROP CONSTRAINT IF EXISTS approvals_requested_by_fkey;
+ALTER TABLE IF EXISTS ONLY public.approvals DROP CONSTRAINT IF EXISTS approvals_purchase_item_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.approvals DROP CONSTRAINT IF EXISTS approvals_invoice_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.alerts DROP CONSTRAINT IF EXISTS alerts_acknowledged_by_fkey;
 DROP TRIGGER IF EXISTS immutable_eod_revisions ON public.eod_report_revisions;
 DROP TRIGGER IF EXISTS immutable_eod_reviews ON public.eod_review_events;
@@ -86,8 +100,11 @@ DROP INDEX IF EXISTS public.takeout_items_name_unique;
 DROP INDEX IF EXISTS public.people_accounts_username_unique;
 DROP INDEX IF EXISTS public.people_accounts_user_id_unique;
 DROP INDEX IF EXISTS public.one_pending_replenishment;
+DROP INDEX IF EXISTS public.kitchen_supply_movements_recent;
+DROP INDEX IF EXISTS public.kitchen_supply_items_name_unique;
 DROP INDEX IF EXISTS public.item_price_history_item_effective;
 DROP INDEX IF EXISTS public.invoice_items_stock;
+DROP INDEX IF EXISTS public.approvals_pending_recent;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_movements DROP CONSTRAINT IF EXISTS takeout_movements_pkey;
 ALTER TABLE IF EXISTS ONLY public.takeout_items DROP CONSTRAINT IF EXISTS takeout_items_pkey;
@@ -103,6 +120,7 @@ ALTER TABLE IF EXISTS ONLY public.reversals DROP CONSTRAINT IF EXISTS reversals_
 ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_reference_key;
 ALTER TABLE IF EXISTS ONLY public.requests DROP CONSTRAINT IF EXISTS requests_pkey;
 ALTER TABLE IF EXISTS ONLY public.request_items DROP CONSTRAINT IF EXISTS request_items_pkey;
+ALTER TABLE IF EXISTS public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_status_check;
 ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_reference_key;
 ALTER TABLE IF EXISTS ONLY public.purchase_requests DROP CONSTRAINT IF EXISTS purchase_requests_pkey;
 ALTER TABLE IF EXISTS ONLY public.purchase_items DROP CONSTRAINT IF EXISTS purchase_items_pkey;
@@ -111,6 +129,11 @@ ALTER TABLE IF EXISTS ONLY public.purchase_invoice_items DROP CONSTRAINT IF EXIS
 ALTER TABLE IF EXISTS ONLY public.people_accounts DROP CONSTRAINT IF EXISTS people_accounts_pkey;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_reference_key;
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_pkey;
+ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF EXISTS payment_price_adjustments_pkey;
+ALTER TABLE IF EXISTS ONLY public.payment_invoice_reads DROP CONSTRAINT IF EXISTS payment_invoice_reads_pkey;
+ALTER TABLE IF EXISTS ONLY public.kitchen_supply_movements DROP CONSTRAINT IF EXISTS kitchen_supply_movements_pkey;
+ALTER TABLE IF EXISTS ONLY public.kitchen_supply_items DROP CONSTRAINT IF EXISTS kitchen_supply_items_pkey;
+ALTER TABLE IF EXISTS ONLY public.kitchen_handoff_reconciliations DROP CONSTRAINT IF EXISTS kitchen_handoff_reconciliations_pkey;
 ALTER TABLE IF EXISTS ONLY public.item_price_history DROP CONSTRAINT IF EXISTS item_price_history_pkey;
 ALTER TABLE IF EXISTS ONLY public.inventory_preferences DROP CONSTRAINT IF EXISTS inventory_preferences_pkey;
 ALTER TABLE IF EXISTS ONLY public.inventory_ledger DROP CONSTRAINT IF EXISTS inventory_ledger_pkey;
@@ -135,6 +158,7 @@ ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_pk
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_reference_key;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_pkey;
 ALTER TABLE IF EXISTS ONLY public.audit_log DROP CONSTRAINT IF EXISTS audit_log_pkey;
+ALTER TABLE IF EXISTS ONLY public.approvals DROP CONSTRAINT IF EXISTS approvals_pkey;
 ALTER TABLE IF EXISTS ONLY public.alerts DROP CONSTRAINT IF EXISTS alerts_pkey;
 ALTER TABLE IF EXISTS public.takeout_movements ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.takeout_items ALTER COLUMN id DROP DEFAULT;
@@ -147,6 +171,10 @@ ALTER TABLE IF EXISTS public.purchase_requests ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.purchase_items ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.people_accounts ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.payments ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.payment_price_adjustments ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.kitchen_supply_movements ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.kitchen_supply_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.kitchen_handoff_reconciliations ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.item_price_history ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.inventory_ledger ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.hermes_purchase_orders ALTER COLUMN id DROP DEFAULT;
@@ -160,6 +188,7 @@ ALTER TABLE IF EXISTS public.custody_receipts ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.bookings ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.batches ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.audit_log ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.approvals ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.alerts ALTER COLUMN id DROP DEFAULT;
 DROP TABLE IF EXISTS public.users;
 DROP SEQUENCE IF EXISTS public.takeout_movements_id_seq;
@@ -190,6 +219,15 @@ DROP SEQUENCE IF EXISTS public.people_accounts_id_seq;
 DROP TABLE IF EXISTS public.people_accounts;
 DROP SEQUENCE IF EXISTS public.payments_id_seq;
 DROP TABLE IF EXISTS public.payments;
+DROP SEQUENCE IF EXISTS public.payment_price_adjustments_id_seq;
+DROP TABLE IF EXISTS public.payment_price_adjustments;
+DROP TABLE IF EXISTS public.payment_invoice_reads;
+DROP SEQUENCE IF EXISTS public.kitchen_supply_movements_id_seq;
+DROP TABLE IF EXISTS public.kitchen_supply_movements;
+DROP SEQUENCE IF EXISTS public.kitchen_supply_items_id_seq;
+DROP TABLE IF EXISTS public.kitchen_supply_items;
+DROP SEQUENCE IF EXISTS public.kitchen_handoff_reconciliations_id_seq;
+DROP TABLE IF EXISTS public.kitchen_handoff_reconciliations;
 DROP SEQUENCE IF EXISTS public.item_price_history_id_seq;
 DROP TABLE IF EXISTS public.item_price_history;
 DROP TABLE IF EXISTS public.inventory_preferences;
@@ -217,6 +255,8 @@ DROP SEQUENCE IF EXISTS public.batches_id_seq;
 DROP TABLE IF EXISTS public.batches;
 DROP SEQUENCE IF EXISTS public.audit_log_id_seq;
 DROP TABLE IF EXISTS public.audit_log;
+DROP SEQUENCE IF EXISTS public.approvals_id_seq;
+DROP TABLE IF EXISTS public.approvals;
 DROP SEQUENCE IF EXISTS public.alerts_id_seq;
 DROP TABLE IF EXISTS public.alerts;
 DROP FUNCTION IF EXISTS public.reject_price_history_change();
@@ -295,6 +335,50 @@ CREATE SEQUENCE public.alerts_id_seq
 --
 
 ALTER SEQUENCE public.alerts_id_seq OWNED BY public.alerts.id;
+
+
+--
+-- Name: approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.approvals (
+    id integer NOT NULL,
+    invoice_id integer NOT NULL,
+    requested_by text NOT NULL,
+    type text NOT NULL,
+    original_price numeric(16,2) NOT NULL,
+    requested_price numeric(16,2) NOT NULL,
+    quantity double precision DEFAULT 0 NOT NULL,
+    status text DEFAULT 'Pending'::text NOT NULL,
+    reason text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    purchase_item_id integer,
+    reviewed_by text,
+    reviewed_at timestamp with time zone,
+    CONSTRAINT approvals_original_price_check CHECK ((original_price >= (0)::numeric)),
+    CONSTRAINT approvals_quantity_check CHECK ((quantity >= (0)::double precision)),
+    CONSTRAINT approvals_requested_price_check CHECK ((requested_price >= (0)::numeric))
+);
+
+
+--
+-- Name: approvals_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.approvals_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: approvals_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.approvals_id_seq OWNED BY public.approvals.id;
 
 
 --
@@ -803,6 +887,178 @@ ALTER SEQUENCE public.item_price_history_id_seq OWNED BY public.item_price_histo
 
 
 --
+-- Name: kitchen_handoff_reconciliations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kitchen_handoff_reconciliations (
+    id integer NOT NULL,
+    report_date date NOT NULL,
+    service text,
+    stock_item_id integer NOT NULL,
+    released_kilos double precision NOT NULL,
+    received_kilos double precision NOT NULL,
+    discrepancy_kilos double precision NOT NULL,
+    trigger_receipt_id integer NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: kitchen_handoff_reconciliations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.kitchen_handoff_reconciliations_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: kitchen_handoff_reconciliations_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.kitchen_handoff_reconciliations_id_seq OWNED BY public.kitchen_handoff_reconciliations.id;
+
+
+--
+-- Name: kitchen_supply_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kitchen_supply_items (
+    id integer NOT NULL,
+    name text NOT NULL,
+    category text NOT NULL,
+    unit text NOT NULL,
+    usual_price numeric(16,2) DEFAULT 0 NOT NULL,
+    reorder_point numeric(16,3) DEFAULT 0 NOT NULL,
+    storeroom_on_hand numeric(16,3) DEFAULT 0 NOT NULL,
+    kitchen_on_hand numeric(16,3) DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT kitchen_supply_items_category_check CHECK ((category = ANY (ARRAY['CLEANING'::text, 'PACKAGING'::text, 'FUEL'::text, 'OTHER'::text]))),
+    CONSTRAINT kitchen_supply_items_kitchen_on_hand_check CHECK (((kitchen_on_hand >= (0)::numeric) AND (kitchen_on_hand <= (1000000)::numeric))),
+    CONSTRAINT kitchen_supply_items_reorder_point_check CHECK (((reorder_point >= (0)::numeric) AND (reorder_point <= (1000000)::numeric))),
+    CONSTRAINT kitchen_supply_items_storeroom_on_hand_check CHECK (((storeroom_on_hand >= (0)::numeric) AND (storeroom_on_hand <= (1000000)::numeric))),
+    CONSTRAINT kitchen_supply_items_usual_price_check CHECK ((usual_price >= (0)::numeric))
+);
+
+
+--
+-- Name: kitchen_supply_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.kitchen_supply_items_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: kitchen_supply_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.kitchen_supply_items_id_seq OWNED BY public.kitchen_supply_items.id;
+
+
+--
+-- Name: kitchen_supply_movements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.kitchen_supply_movements (
+    id integer NOT NULL,
+    supply_item_id integer NOT NULL,
+    action text NOT NULL,
+    quantity numeric(16,3) NOT NULL,
+    unit text NOT NULL,
+    storeroom_delta numeric(16,3) NOT NULL,
+    kitchen_delta numeric(16,3) NOT NULL,
+    actor_id text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    batch_reference text,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT kitchen_supply_movements_action_check CHECK ((action = ANY (ARRAY['RECEIVE'::text, 'ISSUE'::text, 'RETURN'::text, 'USE'::text, 'WASTE'::text]))),
+    CONSTRAINT kitchen_supply_movements_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity <= (1000000)::numeric)))
+);
+
+
+--
+-- Name: kitchen_supply_movements_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.kitchen_supply_movements_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: kitchen_supply_movements_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.kitchen_supply_movements_id_seq OWNED BY public.kitchen_supply_movements.id;
+
+
+--
+-- Name: payment_invoice_reads; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_invoice_reads (
+    user_id text NOT NULL,
+    purchase_request_id integer NOT NULL,
+    is_read boolean DEFAULT true NOT NULL,
+    read_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: payment_price_adjustments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_price_adjustments (
+    id integer NOT NULL,
+    payment_id integer NOT NULL,
+    purchase_request_id integer NOT NULL,
+    purchase_item_id integer,
+    original_price numeric(16,2) NOT NULL,
+    actual_paid_price numeric(16,2) NOT NULL,
+    reason_for_change text,
+    actor_id text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payment_price_adjustments_actual_paid_price_check CHECK ((actual_paid_price >= (0)::numeric)),
+    CONSTRAINT payment_price_adjustments_original_price_check CHECK ((original_price >= (0)::numeric)),
+    CONSTRAINT payment_price_adjustments_reason_for_change_check CHECK ((reason_for_change = ANY (ARRAY['Market Fluctuation'::text, 'Supplier Discount'::text, 'Correction'::text])))
+);
+
+
+--
+-- Name: payment_price_adjustments_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.payment_price_adjustments_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: payment_price_adjustments_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.payment_price_adjustments_id_seq OWNED BY public.payment_price_adjustments.id;
+
+
+--
 -- Name: payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -822,6 +1078,7 @@ CREATE TABLE public.payments (
     released_at timestamp with time zone,
     payment_purpose text DEFAULT 'LEGACY'::text NOT NULL,
     due_date date,
+    paid_amount double precision DEFAULT 0 NOT NULL,
     CONSTRAINT payments_amount_check CHECK ((amount >= (0)::double precision)),
     CONSTRAINT payments_method_check CHECK ((method = ANY (ARRAY['CASH'::text, 'BANK'::text, 'GCASH'::text])))
 );
@@ -932,6 +1189,9 @@ CREATE TABLE public.purchase_items (
     stock_item_id integer NOT NULL,
     kilos double precision NOT NULL,
     estimated_price double precision DEFAULT 0 NOT NULL,
+    draft_price numeric(16,2),
+    draft_reason text,
+    CONSTRAINT purchase_items_draft_price_check CHECK (((draft_price IS NULL) OR (draft_price >= (0)::numeric))),
     CONSTRAINT purchase_items_kilos_check CHECK ((kilos > (0)::double precision))
 );
 
@@ -970,7 +1230,9 @@ CREATE TABLE public.purchase_requests (
     prepared_by text NOT NULL,
     approved_by text,
     created_at timestamp with time zone NOT NULL,
-    approved_at timestamp with time zone
+    approved_at timestamp with time zone,
+    due_date date,
+    invoice_description text DEFAULT ''::text NOT NULL
 );
 
 
@@ -1202,7 +1464,12 @@ CREATE TABLE public.suppliers (
     id integer NOT NULL,
     name text NOT NULL,
     source_type text DEFAULT 'SUPPLIER'::text NOT NULL,
-    active integer DEFAULT 1 NOT NULL
+    active integer DEFAULT 1 NOT NULL,
+    bank_name text,
+    category text,
+    account_name text,
+    account_number text,
+    payment_instructions text
 );
 
 
@@ -1332,6 +1599,13 @@ ALTER TABLE ONLY public.alerts ALTER COLUMN id SET DEFAULT nextval('public.alert
 
 
 --
+-- Name: approvals id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approvals ALTER COLUMN id SET DEFAULT nextval('public.approvals_id_seq'::regclass);
+
+
+--
 -- Name: audit_log id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1423,6 +1697,34 @@ ALTER TABLE ONLY public.item_price_history ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: kitchen_handoff_reconciliations id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_handoff_reconciliations ALTER COLUMN id SET DEFAULT nextval('public.kitchen_handoff_reconciliations_id_seq'::regclass);
+
+
+--
+-- Name: kitchen_supply_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_supply_items ALTER COLUMN id SET DEFAULT nextval('public.kitchen_supply_items_id_seq'::regclass);
+
+
+--
+-- Name: kitchen_supply_movements id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_supply_movements ALTER COLUMN id SET DEFAULT nextval('public.kitchen_supply_movements_id_seq'::regclass);
+
+
+--
+-- Name: payment_price_adjustments id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_price_adjustments ALTER COLUMN id SET DEFAULT nextval('public.payment_price_adjustments_id_seq'::regclass);
+
+
+--
 -- Name: payments id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -1509,6 +1811,14 @@ COPY public.alerts (id, type, message, target_role, source_reference, status, cr
 3	PENDING APPROVAL	Purchase PR-20261015-8C5EAB is waiting for Manager approval.	MANAGER	PR-20261015-8C5EAB	ACKNOWLEDGED	2026-10-16 03:15:29.851+08	manager-1	2026-10-17 01:37:54.792+08
 4	PENDING APPROVAL	Payment PAY-20261015-99C9F2 is waiting for approval.	MANAGER	PAY-20261015-99C9F2	ACKNOWLEDGED	2026-10-16 03:15:29.862+08	manager-1	2026-10-17 01:37:25.351+08
 5	PENDING APPROVAL	Payment PAY-20261016-188D0A is waiting for approval.	MANAGER	PAY-20261016-188D0A	ACKNOWLEDGED	2026-10-17 01:37:00.301+08	manager-1	2026-10-17 01:37:11.971+08
+\.
+
+
+--
+-- Data for Name: approvals; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.approvals (id, invoice_id, requested_by, type, original_price, requested_price, quantity, status, reason, created_at, purchase_item_id, reviewed_by, reviewed_at) FROM stdin;
 \.
 
 
@@ -1711,6 +2021,10 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 192	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	66	{"source":"Max-Main-Branch-3","name":"Plastic gloves","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":71.1}	2026-11-15 16:01:40.489061+08
 193	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	67	{"source":"Max-Main-Branch-3","name":"Powder","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":40.4}	2026-11-15 16:01:40.489892+08
 194	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	68	{"source":"Max-Main-Branch-3","name":"Uling","unit":"sack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":450}	2026-11-15 16:01:40.490636+08
+195	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	12	{"receiptNumber":"ACK-20261116-79746F","sourceReference":"BATCH-20261019-05C300","action":"CORRECTION","kilos":0}	2026-11-16 08:15:28.118+08
+196	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	13	{"receiptNumber":"ACK-20261116-224D4F","sourceReference":"BATCH-20261019-05C300","action":"CORRECTION","kilos":0}	2026-11-16 08:16:52.131+08
+197	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	14	{"receiptNumber":"ACK-20261116-DEA358","sourceReference":"SERVICE-1","action":"CORRECTION","kilos":0}	2026-11-16 08:16:58.301+08
+198	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	15	{"receiptNumber":"ACK-20261116-3CA6D1","sourceReference":"BATCH-20261016-80624A","action":"CORRECTION","kilos":0}	2026-11-16 08:18:11.381+08
 \.
 
 
@@ -1748,6 +2062,10 @@ COPY public.custody_receipts (id, receipt_number, source_type, source_reference,
 9	ACK-20261016-E01A53	BATCH	BATCH-20261016-80624A	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":2,"cookedKilos":2,"freezerKilos":0}]	2	COOKING_STARTED	\N	\N	2026-10-17 02:51:45.397+08
 10	ACK-20261018-DFE8C2	SERVICE_LOG	SERVICE-1	DISPLAY	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"kilos":1}]	1	RECORDED	\N	\N	2026-10-18 09:27:22.16+08
 11	ACK-20261019-31611B	BATCH	BATCH-20261019-05C300	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":5,"cookedKilos":5,"freezerKilos":0}]	5	COOKING_STARTED	\N	\N	2026-10-19 13:48:39.909+08
+12	ACK-20261116-79746F	BATCH	BATCH-20261019-05C300	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	11	2026-11-16 08:15:28.109+08
+13	ACK-20261116-224D4F	BATCH	BATCH-20261019-05C300	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	11	2026-11-16 08:16:52.13+08
+14	ACK-20261116-DEA358	SERVICE_LOG	SERVICE-1	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	10	2026-11-16 08:16:58.3+08
+15	ACK-20261116-3CA6D1	BATCH	BATCH-20261016-80624A	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	9	2026-11-16 08:18:11.379+08
 \.
 
 
@@ -1912,13 +2230,131 @@ COPY public.item_price_history (id, stock_item_id, price, effective_date, source
 
 
 --
+-- Data for Name: kitchen_handoff_reconciliations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.kitchen_handoff_reconciliations (id, report_date, service, stock_item_id, released_kilos, received_kilos, discrepancy_kilos, trigger_receipt_id, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: kitchen_supply_items; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.kitchen_supply_items (id, name, category, unit, usual_price, reorder_point, storeroom_on_hand, kitchen_on_hand, created_at) FROM stdin;
+1	Alcohol	OTHER	gal	435.00	0.000	0.000	0.000	2026-11-16 03:02:31.008996+08
+2	Dish liquid	CLEANING	bottle	99.50	0.000	0.000	0.000	2026-11-16 03:02:31.014753+08
+3	Downy	CLEANING	pack	69.50	0.000	0.000	0.000	2026-11-16 03:02:31.015621+08
+4	Garbage bag	PACKAGING	roll	124.00	0.000	0.000	0.000	2026-11-16 03:02:31.016416+08
+5	Gasul	FUEL	kg	50.00	0.000	0.000	0.000	2026-11-16 03:02:31.017317+08
+6	Plastic bag (L)	PACKAGING	pack	246.00	0.000	0.000	0.000	2026-11-16 03:02:31.018209+08
+7	Plastic gloves	PACKAGING	pack	71.10	0.000	0.000	0.000	2026-11-16 03:02:31.019012+08
+8	Plastic bag (M)	PACKAGING	unit	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.01979+08
+9	Powder	OTHER	pack	40.40	0.000	0.000	0.000	2026-11-16 03:02:31.020416+08
+10	Zonrox	CLEANING	unit	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.02101+08
+11	Uling	FUEL	sack	450.00	0.000	0.000	0.000	2026-11-16 03:02:31.02164+08
+12	All-purpose cream (Nestle cream)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.022281+08
+13	B.B. twin pack	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.022971+08
+14	Boiled eggs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.023646+08
+15	Eggs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.024186+08
+16	All-purpose flour	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.024677+08
+17	Baking powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.02524+08
+18	Banana blossoms (dried)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.025872+08
+19	Bread crumbs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.026542+08
+20	Chicharon	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.027124+08
+21	Cornstarch	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.027634+08
+22	Crispy fry	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.028352+08
+23	Glutinous rice	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.029039+08
+24	Mongo beans	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.029745+08
+25	Pancit canton	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.030416+08
+26	Peanut	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.031102+08
+27	Pilit	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.031704+08
+28	Kinugay	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.032299+08
+29	Vanilla	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.032961+08
+30	Coco mama	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.033572+08
+31	Coconut	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.03419+08
+32	Coconut cream	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.034952+08
+33	Coconut milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.035514+08
+34	Cream style corn	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.03606+08
+35	Pineapple juice / softdrink	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.036776+08
+36	BBQ powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.037735+08
+37	Coconut vinegar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.038483+08
+38	Fish sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.039146+08
+39	Garlic mayo dip	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.039834+08
+40	Patis	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.040476+08
+41	Spicy vinegar dip	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.041008+08
+42	Tausi	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.042244+08
+43	Tomato paste	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.042801+08
+44	Tomato sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.043374+08
+45	Bay leaves	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.044822+08
+46	Black pepper	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.045307+08
+47	Cheese powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.045771+08
+48	Chicken powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.046548+08
+49	Food coloring	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.047218+08
+50	Garlic powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.04788+08
+51	Paprika	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.048613+08
+52	Sinigang mix	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.049275+08
+53	White pepper	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.049915+08
+54	Cooking oil	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.051108+08
+55	Chicken stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.051857+08
+56	Pork stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.052586+08
+57	Seafood stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.053328+08
+58	Butter	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.054017+08
+59	Cheese	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.054579+08
+60	Gulaman (Green)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.055198+08
+61	Gulaman (White)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.055809+08
+62	Tanghon	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.05681+08
+63	Brown sugar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.057429+08
+64	White sugar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.058298+08
+65	Condensed milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.059051+08
+66	Evaporated milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.059677+08
+67	Nestle iced tea	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.060371+08
+68	Whole kernel corn	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.061063+08
+69	Ketchup	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.061623+08
+70	Oyster sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.062123+08
+71	Soy sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.063144+08
+72	Vinegar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.063717+08
+73	Chicken cubes	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.064337+08
+74	Ginisang mix	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.064858+08
+75	Magic sarap	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.065372+08
+76	Salt	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.06595+08
+77	Vitsin	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.066571+08
+78	Sesame oil	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.067136+08
+\.
+
+
+--
+-- Data for Name: kitchen_supply_movements; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.kitchen_supply_movements (id, supply_item_id, action, quantity, unit, storeroom_delta, kitchen_delta, actor_id, note, batch_reference, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: payment_invoice_reads; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.payment_invoice_reads (user_id, purchase_request_id, is_read, read_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: payment_price_adjustments; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.payment_price_adjustments (id, payment_id, purchase_request_id, purchase_item_id, original_price, actual_paid_price, reason_for_change, actor_id, created_at) FROM stdin;
+\.
+
+
+--
 -- Data for Name: payments; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.payments (id, reference, purchase_request_id, amount, method, status, prepared_by, approved_by, released_by, proof_photo, created_at, approved_at, released_at, payment_purpose, due_date) FROM stdin;
-1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08	LEGACY	\N
-2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08	LEGACY	\N
-3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	accountant-1	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N	LEGACY	\N
+COPY public.payments (id, reference, purchase_request_id, amount, method, status, prepared_by, approved_by, released_by, proof_photo, created_at, approved_at, released_at, payment_purpose, due_date, paid_amount) FROM stdin;
+1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08	LEGACY	\N	1050
+2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08	LEGACY	\N	1050
+3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	accountant-1	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N	LEGACY	\N	0
 \.
 
 
@@ -1951,9 +2387,9 @@ COPY public.purchase_invoices (purchase_request_id, reference, amount, due_date,
 -- Data for Name: purchase_items; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.purchase_items (id, purchase_request_id, stock_item_id, kilos, estimated_price) FROM stdin;
-1	1	1	3	0
-2	2	1	3	0
+COPY public.purchase_items (id, purchase_request_id, stock_item_id, kilos, estimated_price, draft_price, draft_reason) FROM stdin;
+1	1	1	3	0	\N	\N
+2	2	1	3	0	\N	\N
 \.
 
 
@@ -1961,9 +2397,9 @@ COPY public.purchase_items (id, purchase_request_id, stock_item_id, kilos, estim
 -- Data for Name: purchase_requests; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.purchase_requests (id, reference, request_id, supplier_id, status, total_estimate, prepared_by, approved_by, created_at, approved_at) FROM stdin;
-1	PR-20261015-C90718	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:03:43.738+08	2026-10-16 03:03:43.745+08
-2	PR-20261015-8C5EAB	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:15:29.851+08	2026-10-16 03:15:29.854+08
+COPY public.purchase_requests (id, reference, request_id, supplier_id, status, total_estimate, prepared_by, approved_by, created_at, approved_at, due_date, invoice_description) FROM stdin;
+1	PR-20261015-C90718	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:03:43.738+08	2026-10-16 03:03:43.745+08	\N	
+2	PR-20261015-8C5EAB	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:15:29.851+08	2026-10-16 03:15:29.854+08	\N	
 \.
 
 
@@ -2136,6 +2572,10 @@ b971a34e-5321-47fa-8978-ea33d8cef1cd	["owner-1","/api/requests/5/decline",{}]	20
 e5a69be9-f52b-40db-9570-b96f7ec0c1f2	["owner-1","/api/requests/3/decline",{}]	200	{"request":{"id":3,"reference":"RF-20261015-03F8D8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:15:29.844Z","approved_at":null,"received_by":null,"received_at":null}}
 a7c52e15-9d42-401e-8bfa-10d096b327e3	["owner-1","/api/requests/2/decline",{}]	200	{"request":{"id":2,"reference":"RF-20261015-E1D0A8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:03:43.724Z","approved_at":null,"received_by":null,"received_at":null}}
 507a95b1-ae5c-46e8-bc15-f16adc604856	["owner-1","/api/requests/1/decline",{}]	200	{"request":{"id":1,"reference":"RF-20261015-FD2104","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T18:49:48.330Z","approved_at":null,"received_by":null,"received_at":null}}
+55f711d4-490d-4136-a425-e93803682fa3	["owner-1","/api/custody/11/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":12,"receipt_number":"ACK-20261116-79746F","source_type":"BATCH","source_reference":"BATCH-20261019-05C300","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":11,"created_at":"2026-11-16T00:15:28.109Z"}}
+f5111883-45c7-40c9-a134-74a4b452b7f3	["owner-1","/api/custody/11/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":13,"receipt_number":"ACK-20261116-224D4F","source_type":"BATCH","source_reference":"BATCH-20261019-05C300","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":11,"created_at":"2026-11-16T00:16:52.130Z"}}
+e1860bc4-915a-4c2d-bdc8-896a04e1595c	["owner-1","/api/custody/10/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":14,"receipt_number":"ACK-20261116-DEA358","source_type":"SERVICE_LOG","source_reference":"SERVICE-1","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":10,"created_at":"2026-11-16T00:16:58.300Z"}}
+ace826f9-3fd7-4a40-9ba5-352ac0ad8e42	["owner-1","/api/custody/9/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":15,"receipt_number":"ACK-20261116-3CA6D1","source_type":"BATCH","source_reference":"BATCH-20261016-80624A","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":9,"created_at":"2026-11-16T00:18:11.379Z"}}
 \.
 
 
@@ -2242,11 +2682,11 @@ COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, r
 -- Data for Name: suppliers; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.suppliers (id, name, source_type, active) FROM stdin;
-1	Pasil Seafood Market	MARKET	1
-2	Carbon Vegetable Market	MARKET	1
-3	Main Grocery Supplier	SUPPLIER	1
-4	Backup Supplier	SUPPLIER	1
+COPY public.suppliers (id, name, source_type, active, bank_name, category, account_name, account_number, payment_instructions) FROM stdin;
+1	Pasil Seafood Market	MARKET	1	\N	\N	\N	\N	\N
+2	Carbon Vegetable Market	MARKET	1	\N	\N	\N	\N	\N
+3	Main Grocery Supplier	SUPPLIER	1	\N	\N	\N	\N	\N
+4	Backup Supplier	SUPPLIER	1	\N	\N	\N	\N	\N
 \.
 
 
@@ -2288,10 +2728,17 @@ SELECT pg_catalog.setval('public.alerts_id_seq', 5, true);
 
 
 --
+-- Name: approvals_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.approvals_id_seq', 1, false);
+
+
+--
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 194, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 198, true);
 
 
 --
@@ -2312,7 +2759,7 @@ SELECT pg_catalog.setval('public.bookings_id_seq', 1, false);
 -- Name: custody_receipts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.custody_receipts_id_seq', 11, true);
+SELECT pg_catalog.setval('public.custody_receipts_id_seq', 15, true);
 
 
 --
@@ -2376,6 +2823,34 @@ SELECT pg_catalog.setval('public.inventory_ledger_id_seq', 4, true);
 --
 
 SELECT pg_catalog.setval('public.item_price_history_id_seq', 44, true);
+
+
+--
+-- Name: kitchen_handoff_reconciliations_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.kitchen_handoff_reconciliations_id_seq', 1, false);
+
+
+--
+-- Name: kitchen_supply_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.kitchen_supply_items_id_seq', 390, true);
+
+
+--
+-- Name: kitchen_supply_movements_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.kitchen_supply_movements_id_seq', 1, false);
+
+
+--
+-- Name: payment_price_adjustments_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.payment_price_adjustments_id_seq', 1, false);
 
 
 --
@@ -2461,6 +2936,14 @@ SELECT pg_catalog.setval('public.takeout_movements_id_seq', 1, false);
 
 ALTER TABLE ONLY public.alerts
     ADD CONSTRAINT alerts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: approvals approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approvals
+    ADD CONSTRAINT approvals_pkey PRIMARY KEY (id);
 
 
 --
@@ -2656,6 +3139,46 @@ ALTER TABLE ONLY public.item_price_history
 
 
 --
+-- Name: kitchen_handoff_reconciliations kitchen_handoff_reconciliations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_handoff_reconciliations
+    ADD CONSTRAINT kitchen_handoff_reconciliations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: kitchen_supply_items kitchen_supply_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_supply_items
+    ADD CONSTRAINT kitchen_supply_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: kitchen_supply_movements kitchen_supply_movements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_supply_movements
+    ADD CONSTRAINT kitchen_supply_movements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payment_invoice_reads payment_invoice_reads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_invoice_reads
+    ADD CONSTRAINT payment_invoice_reads_pkey PRIMARY KEY (user_id, purchase_request_id);
+
+
+--
+-- Name: payment_price_adjustments payment_price_adjustments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_price_adjustments
+    ADD CONSTRAINT payment_price_adjustments_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: payments payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2717,6 +3240,14 @@ ALTER TABLE ONLY public.purchase_requests
 
 ALTER TABLE ONLY public.purchase_requests
     ADD CONSTRAINT purchase_requests_reference_key UNIQUE (reference);
+
+
+--
+-- Name: purchase_requests purchase_requests_status_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_requests
+    ADD CONSTRAINT purchase_requests_status_check CHECK ((status = ANY (ARRAY['PENDING_APPROVAL'::text, 'HELD'::text, 'DECLINED'::text, 'APPROVED'::text, 'PENDING_PAYMENT'::text, 'PARTIAL'::text, 'PAID'::text]))) NOT VALID;
 
 
 --
@@ -2840,6 +3371,13 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: approvals_pending_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX approvals_pending_recent ON public.approvals USING btree (created_at DESC, id DESC) WHERE (status = 'Pending'::text);
+
+
+--
 -- Name: invoice_items_stock; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2851,6 +3389,20 @@ CREATE INDEX invoice_items_stock ON public.purchase_invoice_items USING btree (s
 --
 
 CREATE INDEX item_price_history_item_effective ON public.item_price_history USING btree (stock_item_id, effective_date DESC, id DESC);
+
+
+--
+-- Name: kitchen_supply_items_name_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX kitchen_supply_items_name_unique ON public.kitchen_supply_items USING btree (lower(name));
+
+
+--
+-- Name: kitchen_supply_movements_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX kitchen_supply_movements_recent ON public.kitchen_supply_movements USING btree (created_at DESC, id DESC);
 
 
 --
@@ -2908,6 +3460,38 @@ CREATE TRIGGER immutable_eod_revisions BEFORE DELETE OR UPDATE OR TRUNCATE ON pu
 
 ALTER TABLE ONLY public.alerts
     ADD CONSTRAINT alerts_acknowledged_by_fkey FOREIGN KEY (acknowledged_by) REFERENCES public.users(id);
+
+
+--
+-- Name: approvals approvals_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approvals
+    ADD CONSTRAINT approvals_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES public.purchase_requests(id);
+
+
+--
+-- Name: approvals approvals_purchase_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approvals
+    ADD CONSTRAINT approvals_purchase_item_id_fkey FOREIGN KEY (purchase_item_id) REFERENCES public.purchase_items(id);
+
+
+--
+-- Name: approvals approvals_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approvals
+    ADD CONSTRAINT approvals_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
+
+
+--
+-- Name: approvals approvals_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.approvals
+    ADD CONSTRAINT approvals_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id);
 
 
 --
@@ -3151,6 +3735,86 @@ ALTER TABLE ONLY public.item_price_history
 
 
 --
+-- Name: kitchen_handoff_reconciliations kitchen_handoff_reconciliations_stock_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_handoff_reconciliations
+    ADD CONSTRAINT kitchen_handoff_reconciliations_stock_item_id_fkey FOREIGN KEY (stock_item_id) REFERENCES public.stock_items(id);
+
+
+--
+-- Name: kitchen_handoff_reconciliations kitchen_handoff_reconciliations_trigger_receipt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_handoff_reconciliations
+    ADD CONSTRAINT kitchen_handoff_reconciliations_trigger_receipt_id_fkey FOREIGN KEY (trigger_receipt_id) REFERENCES public.custody_receipts(id);
+
+
+--
+-- Name: kitchen_supply_movements kitchen_supply_movements_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_supply_movements
+    ADD CONSTRAINT kitchen_supply_movements_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: kitchen_supply_movements kitchen_supply_movements_supply_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.kitchen_supply_movements
+    ADD CONSTRAINT kitchen_supply_movements_supply_item_id_fkey FOREIGN KEY (supply_item_id) REFERENCES public.kitchen_supply_items(id);
+
+
+--
+-- Name: payment_invoice_reads payment_invoice_reads_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_invoice_reads
+    ADD CONSTRAINT payment_invoice_reads_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_requests(id) ON DELETE CASCADE;
+
+
+--
+-- Name: payment_invoice_reads payment_invoice_reads_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_invoice_reads
+    ADD CONSTRAINT payment_invoice_reads_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: payment_price_adjustments payment_price_adjustments_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_price_adjustments
+    ADD CONSTRAINT payment_price_adjustments_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: payment_price_adjustments payment_price_adjustments_payment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_price_adjustments
+    ADD CONSTRAINT payment_price_adjustments_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES public.payments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: payment_price_adjustments payment_price_adjustments_purchase_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_price_adjustments
+    ADD CONSTRAINT payment_price_adjustments_purchase_item_id_fkey FOREIGN KEY (purchase_item_id) REFERENCES public.purchase_items(id) ON DELETE SET NULL;
+
+
+--
+-- Name: payment_price_adjustments payment_price_adjustments_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_price_adjustments
+    ADD CONSTRAINT payment_price_adjustments_purchase_request_id_fkey FOREIGN KEY (purchase_request_id) REFERENCES public.purchase_requests(id) ON DELETE CASCADE;
+
+
+--
 -- Name: payments payments_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3386,5 +4050,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict HWHQBSPp84nfFNOQo6RNOiRqACiYO4UVDRvNUSH1effp00f4RzZuh4CVghUiZr2
+\unrestrict fbgWhZvRxbPT0Bi0QEQGggeIQKG0yCN5JSwCN2BAsBRAaDOAq0xobH89XL0fe1p
 
