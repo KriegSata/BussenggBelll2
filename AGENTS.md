@@ -1,5 +1,7 @@
 # Development dataset rules
 
+- For table-booking payments/SMS, read `docs/BOOKING-PAYMENTS.md`. New bookings for 4+ guests hold seats for 30 minutes and require a 50% deposit (weekday ₱549 / weekend ₱599 per guest); submitted payments require Accounting confirmation. Online collection is unconnected and SMS adapters need provider credentials.
+
 - The authoritative PostgreSQL development dataset is `snapshots/latest.sql` on `main`.
 - Only the designated source PC operated by @KriegSata may regenerate this tracked file. Do not switch another machine to source mode without explicit authorization.
 - Other machines may export only `.local-snapshot/latest.sql`, which must remain ignored by Git. Never commit local configuration, local snapshots, database credentials, or receipt/proof uploads.

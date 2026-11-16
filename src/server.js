@@ -255,6 +255,73 @@ async function route(req, res) {
   if (!pathname.startsWith("/api/")) return serveStatic(req, res, pathname);
 
   try {
+    if (pathname.startsWith('/api/public/booking-payment/') || pathname === '/api/booking-payments' || /^\/api\/booking-payments\/\d+(\/sms)?$/.test(pathname)) {
+      const payment=require('./booking-payment');
+      const publicAction=pathname.startsWith('/api/public/booking-payment/');
+      let user;
+      if(!publicAction) {
+        if(!req.headers['x-user-id'])return await json(res,401,{error:'Staff access required.'});
+        user=await requireUser(req,res,['ACCOUNTANT']);if(!user)return;
+      }
+      try {
+        if(req.method==='GET'&&pathname==='/api/booking-payments')return await json(res,200,await payment.inbox(db));
+        if(req.method!=='POST')return await json(res,405,{error:'Method not allowed.'});
+        const body=await parseJson(req);
+        await db.exec('BEGIN');
+        let result;
+        if(publicAction) {
+          const action=pathname.split('/').pop();
+          if(!['status','submit'].includes(action)){await db.exec('ROLLBACK');return await json(res,404,{error:'API route not found.'});}
+          result=await payment[action](db,body);
+        } else {
+          const id=Number(pathname.split('/')[3]);
+          if(pathname.endsWith('/sms'))result={queued:true};
+          else {
+            result=await payment.review(db,id,body,user);
+            if(result.changed)await audit(user,'BOOKING_PAYMENT_'+result.paymentState,'table_booking',id,{reference:result.reference});
+          }
+          if(pathname.endsWith('/sms')||result.paymentState==='CONFIRMED')res.once('finish',()=>{db.withSession(false,()=>require('./booking-sms').dispatch(db,id)).catch(()=>{});});
+        }
+        await db.exec('COMMIT');
+        return await json(res,200,result);
+      } catch(error) {
+        await db.exec('ROLLBACK');
+        if(!error.status)throw error;
+        return await json(res,error.status,{error:error.message});
+      }
+    }
+    if (pathname === '/api/public/table-bookings' || pathname === '/api/table-bookings' || /^\/api\/table-bookings\/\d+$/.test(pathname)) {
+      const booking = require('./table-bookings');
+      const isPublic = pathname === '/api/public/table-bookings';
+      let user;
+      if (!isPublic) {
+        if (!req.headers['x-user-id']) return await json(res,401,{error:'Choose a staff station to view booking details.'});
+        user = await requireUser(req,res,['WAITER','MANAGER','OWNER']);
+        if (!user) return;
+      }
+      try {
+        if (req.method === 'GET' && !/\/\d+$/.test(pathname)) return await json(res,200,await booking.list(db,url.searchParams.get('date'),url.searchParams.get('service'),!isPublic));
+        if (req.method === 'POST') {
+          const body = await parseJson(req);
+          if (isPublic || pathname === '/api/table-bookings') {
+            await db.exec('BEGIN');
+            const result = await booking.book(db,body);
+            await db.exec('COMMIT');
+            return await json(res,201,result);
+          }
+          await db.exec('BEGIN');
+          const result = await booking.change(db,Number(pathname.split('/').pop()),body?.status);
+          await audit(user,'TABLE_BOOKING_'+result.status,'table_booking',pathname.split('/').pop(),{reference:result.reference});
+          await db.exec('COMMIT');
+          return await json(res,200,result);
+        }
+        return await json(res,405,{error:'Method not allowed.'});
+      } catch (error) {
+        await db.exec('ROLLBACK');
+        if (!error.status) throw error;
+        return await json(res,error.status,{error:error.message});
+      }
+    }
     const currentActor = await getUser(req);
     if (currentActor?.role === 'ONLINE_MARKETING' && !(req.method === 'GET' && ['/api/bootstrap', '/api/takeout', '/api/exports/stock'].includes(pathname))) return await json(res, 403, { error: 'Online Marketing can view takeout availability only.' });
     if (req.method === "POST") {
@@ -1869,7 +1936,7 @@ function serveStatic(req, res, pathname) {
 
 const server = http.createServer(async (req, res) => {
   if (['POST', 'PUT', 'PATCH'].includes(req.method)) res.once('finish', () => {
-    if (res.statusCode >= 200 && res.statusCode < 300) require('../scripts/snapshot').recordChange();
+    if (res.statusCode >= 200 && res.statusCode < 300 && !req.url.startsWith('/api/public/booking-payment/status')) require('../scripts/snapshot').recordChange();
   });
   await ready.catch(() => {});
   db.withSession(["POST", "PUT", "PATCH"].includes(req.method), () => route(req, res)).catch(async (error) => {
@@ -1877,6 +1944,17 @@ const server = http.createServer(async (req, res) => {
     await json(res, 500, { error: "Unexpected server error." });
   });
 });
+
+let bookingExpiryTimer,bookingExpiryRunning=false;
+server.on('listening',()=>{
+  bookingExpiryTimer=setInterval(async()=>{
+    if(bookingExpiryRunning)return;bookingExpiryRunning=true;
+    try {await db.withSession(true,()=>require('./booking-payment').expire(db));}
+    catch(error){console.error('Booking hold cleanup failed:',error.message);}
+    finally{bookingExpiryRunning=false;}
+  },15000);bookingExpiryTimer.unref();
+});
+server.on('close',()=>clearInterval(bookingExpiryTimer));
 
 if (require.main === module) {
   if (process.env.TONG_SNAPSHOT_ACTIVE === '1') {

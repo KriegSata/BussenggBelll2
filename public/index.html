@@ -24,6 +24,7 @@
       <button data-task="request">Request stock</button>
       <button data-task="batch">Log cooking</button>
       <button data-task="service">Log service</button>
+      <button data-task="bookings" hidden>Table bookings</button>
       <button data-task="delivery">Receive delivery</button>
       <button data-task="takeout" hidden>For takeout</button>
       <button data-task="kitchenStock" hidden>Kitchen stock</button>
@@ -62,7 +63,9 @@
         <p id="approvals-status" role="status" class="muted"></p>
         <div id="approvals-list" class="stack"></div>
       </section>
+      <section class="view" data-panel="bookings"><div id="table-bookings-root"></div></section>
       <section class="view" data-panel="payments">
+        <section id="booking-payment-review" class="card" hidden></section>
         <div id="pending-invoices-home"></div>
         <div id="pending-invoices-card" class="card payment-table-card">
           <div class="section-heading payment-ledger-heading"><div><h3>All Pending Invoices</h3></div></div>
@@ -435,7 +438,10 @@
   <script src="/report-tables.js"></script>
   <script src="/report-charts.js"></script>
   <script src="/item-cost-chart.js"></script>
-  <script src="/app.js?v=kitchen-stock-20261115-1"></script>
+  <script src="/booking-plan.js"></script>
+  <script src="/table-bookings.js"></script>
+  <script src="/booking-payments.js"></script>
+  <script src="/app.js?v=table-bookings-20261116"></script>
 </body>
 </html>
 <!--

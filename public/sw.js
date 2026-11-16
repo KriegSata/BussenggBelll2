@@ -1,6 +1,8 @@
-const CACHE = 'tong-buffet-shell-v173';
+const CACHE = 'tong-buffet-shell-v179';
 const SHELL = ['/', '/index.html', '/styles.css', '/pending-sync.js', '/app.js', '/approval-inbox.js', '/procurement.js', '/item-cost-chart.js', '/takeout.js', '/kitchen-supplies.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
 SHELL.push('/delivery-orders.js','/vendor/echarts.min.js','/report-charts.js','/report-tables.js','/table-columns.js','/chart-interactions.js');
+SHELL.push('/booking-plan.js','/table-bookings.js','/book.html');
+SHELL.push('/booking-payments.js');
 self.addEventListener('install', (event) => event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (event) => event.waitUntil(Promise.all([
   caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('tong-buffet-shell-') && key !== CACHE).map((key) => caches.delete(key)))),

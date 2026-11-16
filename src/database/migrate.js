@@ -44,7 +44,9 @@ async function initialize() {
   await require('../replenishment').install(db);
   await require('../item-costs').install(db);
   await require('../kitchen-supplies').installCatalog(db);
+  await require('../table-bookings').install(db);
   if (process.env.TONG_SKIP_SEED === "1") {
+    if (await db.prepare('SELECT 1 FROM users LIMIT 1').get()) await require('../table-bookings').seed(db);
     if (await db.prepare("SELECT 1 FROM stock_items WHERE item_type='DISH' LIMIT 1").get()) await require('../dish-ingredients').seed(db);
     if (process.env.TONG_DEMO === '1') await installPaymentDemo();
     return;
@@ -52,6 +54,7 @@ async function initialize() {
   await db.exec(`UPDATE stock_items SET category = CASE WHEN category IN ('Seafood', 'Produce', 'Prepared', 'raw food') THEN 'raw food' ELSE 'grocery (food & non-food)' END WHERE category NOT IN ('raw food', 'grocery (food & non-food)')`);
   const users = [["owner-1","Tong Owner","OWNER","Owner PC"],["manager-1","Operations Manager","MANAGER","Manager PC"],["accountant-1","Receiving Accountant","ACCOUNTANT","Accountant PC"],["kitchen-1","Kitchen Lead","KITCHEN","Kitchen PC"],["waiter-1","Service Waiter","WAITER","Waiter PC"],["marketing-1","Online Marketing","ONLINE_MARKETING","Online Marketing"]];
   for (const user of users) await db.prepare("INSERT INTO users (id,name,role,station) VALUES (?,?,?,?) ON CONFLICT (id) DO NOTHING").run(...user);
+  await require('../table-bookings').seed(db);
   for (const setting of [["purchase_limit","5000"],["discount_limit","10"],["cutoff_time","20:00"],["approval_wait_minutes","30"],["escalation_minutes","30"]]) await db.prepare("INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT (key) DO NOTHING").run(...setting);
   for (const supplier of [[1,"Pasil Seafood Market","MARKET"],[2,"Carbon Vegetable Market","MARKET"],[3,"Main Grocery Supplier","SUPPLIER"],[4,"Back-up Supplier","SUPPLIER"]]) await db.prepare("INSERT INTO suppliers (id,name,source_type) VALUES (?,?,?) ON CONFLICT (id) DO NOTHING").run(...supplier);
   await db.prepare("UPDATE suppliers SET name = 'Back-up Supplier' WHERE id = 4 AND name = 'Backup Supplier'").run();

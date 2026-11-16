@@ -31,7 +31,7 @@ function harness() {
   const context = vm.createContext({
     state: { user: { id: 'accountant-1', role: 'ACCOUNTANT' } }, URLSearchParams,
     store: { get: key => stored.get(key), set: (key, value) => stored.set(key, value) }, key: (_kind, task) => task,
-    id: () => 'payment-test-key', updateSyncStatus() {},
+    id: () => 'payment-test-key', updateSyncStatus() {}, bookingPaymentReview: { load() {} },
     $: (selector, root) => root?.querySelector ? root.querySelector(selector) : node(selector), $$: (selector, root) => root?.querySelectorAll ? root.querySelectorAll(selector) : [], requestMoney: value => `\u20b1${Number(value).toFixed(2)}`, escapeHTML: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'), feedback() {},
     api: async (url, options) => {
       calls.push([url, options]);
