@@ -2001,13 +2001,17 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 .booking-visit-dialog .form-grid input,.booking-visit-dialog .form-grid select { font-size:1rem }
 .booking-visit-dialog .booking-calendar { margin:8px 0; padding:10px }
 .booking-visit-dialog .booking-calendar-day { min-height:44px; padding:4px 1px }
+.booking-visit-dialog .booking-calendar-days { grid-template-rows:repeat(6,44px); transition:opacity 120ms ease-out }
+.booking-visit-dialog .booking-calendar-days[aria-busy="true"] { opacity:.45 }
+.booking-visit-dialog [data-calendar-status] { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .booking-visit-dialog .booking-calendar-day span { display:none }
 .booking-visit-dialog .booking-calendar-week { margin:8px 0 6px }
 .booking-visit-dialog .booking-calendar-legend { gap:6px; margin-top:8px }
 .booking-visit-dialog [data-calendar-status]:empty,.booking-visit-dialog [data-visit-date]:empty { display:none }
 .booking-visit-dialog [data-visit-date] { margin:8px 0; font-size:.875rem }
 .booking-visit-dialog [type="submit"] { position:sticky; bottom:0; margin-top:12px; min-height:48px }
-@media(max-height:700px) { .booking-visit-dialog .booking-calendar-day { min-height:36px } .booking-visit-dialog .booking-calendar-heading button { min-height:40px } }
+@media(max-height:700px) { .booking-visit-dialog .booking-calendar-day { min-height:36px } .booking-visit-dialog .booking-calendar-days { grid-template-rows:repeat(6,36px) } .booking-visit-dialog .booking-calendar-heading button { min-height:40px } }
+@media(prefers-reduced-motion:reduce) { .booking-visit-dialog .booking-calendar-days { transition:none } }
 
 #reports-payment-history-home #payment-history-section { border:0; border-radius:0; box-shadow:none; background:#fff; padding:0; margin:0 }
 #reports-payment-history-home .payment-history-footer { padding:12px 20px }

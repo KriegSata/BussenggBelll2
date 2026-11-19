@@ -13,7 +13,7 @@ function createBookingVisit({root,request,date,service,guests,onApply}) {
   const summaryText=document.createElement('p'),edit=document.createElement('button');edit.type='button';edit.className='secondary';edit.textContent='Choose date & visit details';summary.append(summaryText,edit);
   root.querySelector('.booking-filters').hidden=true;
   root.querySelector('.booking-filters').after(summary);
-  let month=today().slice(0,7), selected='',data,version=0,ready=false,arrivalTime='';
+  let month=today().slice(0,7), selected='',data,version=0,ready=false,arrivalTime='',monthAnimation;
   const escape=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function error(message){$('[data-visit-error]').textContent=message;$('[data-visit-error]').classList.toggle('hidden',!message);}
   function earliest(){const value=new Date(today()+'T00:00:00Z');if(Number(form.elements.guests.value)>25)value.setUTCDate(value.getUTCDate()+3);return value.toISOString().slice(0,10);}
@@ -35,15 +35,15 @@ function createBookingVisit({root,request,date,service,guests,onApply}) {
       const state=day.open===false?'closed':day.level.toLowerCase();
       const label=day.open===false?'Closed':day.remaining===0?'Full':({LOW:'Less',MEDIUM:'Moderate',HIGH:'Busy'}[day.level]);
       return `<button type="button" class="booking-calendar-day calendar-${state}" data-visit-day="${escape(day.date)}" aria-pressed="${day.date===selected}" aria-label="${escape(day.date)} · ${escape(day.label)} · ${label} · ${day.remaining} of ${day.capacity} seats available" ${blocked?'disabled':''}><strong>${Number(day.date.slice(-2))}</strong><span>${label}</span></button>`;
-    }).join('');details();
+    }).join('')+'<span aria-hidden="true"></span>'.repeat(42-offset-data.days.length);details();
   }
-  async function load(){
-    const current=++version;data=null;days.innerHTML='';error('');$('[data-calendar-status]').textContent='Loading calendar…';form.querySelector('[type="submit"]').disabled=true;render();
-    try{const result=await request(`/api/public/booking-calendar?month=${month}&service=${form.elements.service.value}`);if(current!==version)return;data=result;render();$('[data-calendar-status]').textContent=result.configured?'':'Operating hours unavailable.';}
+  async function load(direction=0){
+    const current=++version;data=null;monthAnimation?.cancel();days.inert=true;days.setAttribute('aria-busy','true');error('');$('[data-calendar-status]').textContent='Loading calendar…';form.querySelector('[type="submit"]').disabled=true;render();
+    try{const result=await request(`/api/public/booking-calendar?month=${month}&service=${form.elements.service.value}`);if(current!==version)return;data=result;render();days.setAttribute('aria-busy','false');if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)monthAnimation=days.animate?.([{opacity:.4,transform:`translateX(${direction*8}px)`},{opacity:1,transform:'translateX(0)'}],{duration:180,easing:'ease-out'});$('[data-calendar-status]').textContent=result.configured?'':'Operating hours unavailable.';}
     catch(err){if(current===version){$('[data-calendar-status]').textContent='Calendar unavailable. Try another month or reopen the planner.';error(err.message);}}
-    finally{if(current===version)form.querySelector('[type="submit"]').disabled=!data;}
+    finally{if(current===version){days.setAttribute('aria-busy','false');days.inert=!data;form.querySelector('[type="submit"]').disabled=!data;}}
   }
-  function move(delta){const value=new Date(month+'-01T00:00:00Z');value.setUTCMonth(value.getUTCMonth()+delta);month=value.toISOString().slice(0,7);load();}
+  function move(delta){const value=new Date(month+'-01T00:00:00Z');value.setUTCMonth(value.getUTCMonth()+delta);month=value.toISOString().slice(0,7);load(delta);}
   $('[data-month-prev]').onclick=()=>move(-1);$('[data-month-next]').onclick=()=>move(1);
   form.elements.service.onchange=()=>load();form.elements.guests.oninput=()=>{render();error(Number(form.elements.guests.value)>25?'Groups of 26–112 require at least 3 days’ advance notice.':'');};
   days.onclick=event=>{const button=event.target.closest('[data-visit-day]');if(!button||button.disabled)return;selected=button.dataset.visitDay;error('');render();};
