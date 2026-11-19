@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict tCfDpS3RIUr50Oa076Ibffv7JUb4vXR7XW0tzJfVOVECDhZTLbrDQBC82A4mzl0
+\restrict wdPdjX7ZB6lngpifZRtIs6WkATQQLGTOeQN0cw81gICihXvs3EODcNqcEPhfEPL
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -57,6 +57,7 @@ ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF E
 ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF EXISTS payment_price_adjustments_actor_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.payment_invoice_reads DROP CONSTRAINT IF EXISTS payment_invoice_reads_user_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.payment_invoice_reads DROP CONSTRAINT IF EXISTS payment_invoice_reads_purchase_request_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.login_sessions DROP CONSTRAINT IF EXISTS login_sessions_account_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.kitchen_supply_movements DROP CONSTRAINT IF EXISTS kitchen_supply_movements_supply_item_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.kitchen_supply_movements DROP CONSTRAINT IF EXISTS kitchen_supply_movements_actor_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.kitchen_handoff_reconciliations DROP CONSTRAINT IF EXISTS kitchen_handoff_reconciliations_trigger_receipt_id_fkey;
@@ -122,6 +123,7 @@ ALTER TABLE IF EXISTS ONLY public.table_bookings DROP CONSTRAINT IF EXISTS table
 ALTER TABLE IF EXISTS ONLY public.suppliers DROP CONSTRAINT IF EXISTS suppliers_pkey;
 ALTER TABLE IF EXISTS ONLY public.stock_items DROP CONSTRAINT IF EXISTS stock_items_pkey;
 ALTER TABLE IF EXISTS ONLY public.stock_items DROP CONSTRAINT IF EXISTS stock_items_name_key;
+ALTER TABLE IF EXISTS ONLY public.station_account_migrations DROP CONSTRAINT IF EXISTS station_account_migrations_pkey;
 ALTER TABLE IF EXISTS ONLY public.settings DROP CONSTRAINT IF EXISTS settings_pkey;
 ALTER TABLE IF EXISTS ONLY public.service_logs DROP CONSTRAINT IF EXISTS service_logs_pkey;
 ALTER TABLE IF EXISTS ONLY public.saved_submissions DROP CONSTRAINT IF EXISTS saved_submissions_pkey;
@@ -142,6 +144,8 @@ ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_re
 ALTER TABLE IF EXISTS ONLY public.payments DROP CONSTRAINT IF EXISTS payments_pkey;
 ALTER TABLE IF EXISTS ONLY public.payment_price_adjustments DROP CONSTRAINT IF EXISTS payment_price_adjustments_pkey;
 ALTER TABLE IF EXISTS ONLY public.payment_invoice_reads DROP CONSTRAINT IF EXISTS payment_invoice_reads_pkey;
+ALTER TABLE IF EXISTS ONLY public.login_sessions DROP CONSTRAINT IF EXISTS login_sessions_pkey;
+ALTER TABLE IF EXISTS ONLY public.login_attempts DROP CONSTRAINT IF EXISTS login_attempts_pkey;
 ALTER TABLE IF EXISTS ONLY public.kitchen_supply_movements DROP CONSTRAINT IF EXISTS kitchen_supply_movements_pkey;
 ALTER TABLE IF EXISTS ONLY public.kitchen_supply_items DROP CONSTRAINT IF EXISTS kitchen_supply_items_pkey;
 ALTER TABLE IF EXISTS ONLY public.kitchen_handoff_reconciliations DROP CONSTRAINT IF EXISTS kitchen_handoff_reconciliations_pkey;
@@ -218,6 +222,7 @@ DROP SEQUENCE IF EXISTS public.suppliers_id_seq;
 DROP TABLE IF EXISTS public.suppliers;
 DROP SEQUENCE IF EXISTS public.stock_items_id_seq;
 DROP TABLE IF EXISTS public.stock_items;
+DROP TABLE IF EXISTS public.station_account_migrations;
 DROP TABLE IF EXISTS public.settings;
 DROP SEQUENCE IF EXISTS public.service_logs_id_seq;
 DROP TABLE IF EXISTS public.service_logs;
@@ -241,6 +246,8 @@ DROP TABLE IF EXISTS public.payments;
 DROP SEQUENCE IF EXISTS public.payment_price_adjustments_id_seq;
 DROP TABLE IF EXISTS public.payment_price_adjustments;
 DROP TABLE IF EXISTS public.payment_invoice_reads;
+DROP TABLE IF EXISTS public.login_sessions;
+DROP TABLE IF EXISTS public.login_attempts;
 DROP SEQUENCE IF EXISTS public.kitchen_supply_movements_id_seq;
 DROP TABLE IF EXISTS public.kitchen_supply_movements;
 DROP SEQUENCE IF EXISTS public.kitchen_supply_items_id_seq;
@@ -488,7 +495,11 @@ CREATE TABLE public.booking_sms (
     status text DEFAULT 'PENDING'::text NOT NULL,
     provider_id text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    sent_at timestamp with time zone
+    sent_at timestamp with time zone,
+    segments jsonb,
+    segments_sent integer DEFAULT 0 NOT NULL,
+    sms_provider text,
+    last_error text
 );
 
 
@@ -1090,6 +1101,29 @@ ALTER SEQUENCE public.kitchen_supply_movements_id_seq OWNED BY public.kitchen_su
 
 
 --
+-- Name: login_attempts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.login_attempts (
+    bucket text NOT NULL,
+    attempts integer NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+--
+-- Name: login_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.login_sessions (
+    token_hash text NOT NULL,
+    account_id integer NOT NULL,
+    password_hash text NOT NULL,
+    expires_at timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: payment_invoice_reads; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1201,6 +1235,7 @@ CREATE TABLE public.people_accounts (
     updated_at timestamp with time zone NOT NULL,
     user_id text GENERATED ALWAYS AS (('USR-'::text || (id)::text)) STORED,
     password_hash text,
+    must_change_password boolean DEFAULT false NOT NULL,
     CONSTRAINT people_accounts_role_check CHECK ((role = ANY (ARRAY['OWNER'::text, 'MANAGER'::text, 'ACCOUNTANT'::text, 'KITCHEN'::text, 'WAITER'::text, 'ONLINE_MARKETING'::text])))
 );
 
@@ -1256,8 +1291,8 @@ CREATE TABLE public.purchase_invoices (
     recorded_by text NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     invoice_date date,
-    adjustment numeric(16,2) DEFAULT 0 NOT NULL,
     invoice_time time without time zone,
+    adjustment numeric(16,2) DEFAULT 0 NOT NULL,
     CONSTRAINT purchase_invoices_amount_check CHECK ((amount > (0)::numeric))
 );
 
@@ -1495,6 +1530,19 @@ ALTER SEQUENCE public.service_logs_id_seq OWNED BY public.service_logs.id;
 CREATE TABLE public.settings (
     key text NOT NULL,
     value text NOT NULL
+);
+
+
+--
+-- Name: station_account_migrations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.station_account_migrations (
+    source_user_id text NOT NULL,
+    target_user_id text NOT NULL,
+    migrated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    moved_references integer DEFAULT 0 NOT NULL,
+    counts_json jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 
@@ -1963,12 +2011,11 @@ ALTER TABLE ONLY public.takeout_movements ALTER COLUMN id SET DEFAULT nextval('p
 --
 
 COPY public.alerts (id, type, message, target_role, source_reference, status, created_at, acknowledged_by, acknowledged_at) FROM stdin;
-1	PENDING APPROVAL	Purchase PR-20261015-C90718 is waiting for Manager approval.	MANAGER	PR-20261015-C90718	ACKNOWLEDGED	2026-10-16 03:03:43.739+08	manager-1	2026-10-18 09:27:44.221+08
-2	PENDING APPROVAL	Payment PAY-20261015-2B5F33 is waiting for approval.	MANAGER	PAY-20261015-2B5F33	ACKNOWLEDGED	2026-10-16 03:03:43.758+08	manager-1	2026-10-18 08:54:36.996+08
-3	PENDING APPROVAL	Purchase PR-20261015-8C5EAB is waiting for Manager approval.	MANAGER	PR-20261015-8C5EAB	ACKNOWLEDGED	2026-10-16 03:15:29.851+08	manager-1	2026-10-17 01:37:54.792+08
-4	PENDING APPROVAL	Payment PAY-20261015-99C9F2 is waiting for approval.	MANAGER	PAY-20261015-99C9F2	ACKNOWLEDGED	2026-10-16 03:15:29.862+08	manager-1	2026-10-17 01:37:25.351+08
-5	PENDING APPROVAL	Payment PAY-20261016-188D0A is waiting for approval.	MANAGER	PAY-20261016-188D0A	ACKNOWLEDGED	2026-10-17 01:37:00.301+08	manager-1	2026-10-17 01:37:11.971+08
-6	REPLENISHMENT APPROVAL	Shrimp: tentative two-week request requires admin approval.	MANAGER	AUTO-RF-1794788944541-fd1383b3	OPEN	2026-11-16 08:29:04.513013+08	\N	\N
+1	PENDING APPROVAL	Purchase PR-20261015-C90718 is waiting for Manager approval.	MANAGER	PR-20261015-C90718	ACKNOWLEDGED	2026-10-16 03:03:43.739+08	USR-3	2026-10-18 09:27:44.221+08
+2	PENDING APPROVAL	Payment PAY-20261015-2B5F33 is waiting for approval.	MANAGER	PAY-20261015-2B5F33	ACKNOWLEDGED	2026-10-16 03:03:43.758+08	USR-3	2026-10-18 08:54:36.996+08
+3	PENDING APPROVAL	Purchase PR-20261015-8C5EAB is waiting for Manager approval.	MANAGER	PR-20261015-8C5EAB	ACKNOWLEDGED	2026-10-16 03:15:29.851+08	USR-3	2026-10-17 01:37:54.792+08
+4	PENDING APPROVAL	Payment PAY-20261015-99C9F2 is waiting for approval.	MANAGER	PAY-20261015-99C9F2	ACKNOWLEDGED	2026-10-16 03:15:29.862+08	USR-3	2026-10-17 01:37:25.351+08
+5	PENDING APPROVAL	Payment PAY-20261016-188D0A is waiting for approval.	MANAGER	PAY-20261016-188D0A	ACKNOWLEDGED	2026-10-17 01:37:00.301+08	USR-3	2026-10-17 01:37:11.971+08
 \.
 
 
@@ -1985,212 +2032,157 @@ COPY public.approvals (id, invoice_id, requested_by, type, original_price, reque
 --
 
 COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_json, created_at) FROM stdin;
-1	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	1	{"receiptNumber":"ACK-20261015-C4128F","sourceReference":"DR-20261015-5E1A2E","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 02:47:32.098+08
-2	accountant-1	DELIVERY_RECEIVED	delivery	1	{"reference":"DR-20261015-5E1A2E"}	2026-10-16 02:47:32.099+08
-3	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	2	{"receiptNumber":"ACK-20261015-BEBD0E","sourceReference":"DR-20261015-E3B72D","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 02:49:48.318+08
-4	accountant-1	DELIVERY_RECEIVED	delivery	2	{"reference":"DR-20261015-E3B72D"}	2026-10-16 02:49:48.318+08
-5	kitchen-1	REQUEST_CREATED	request	1	{"reference":"RF-20261015-FD2104"}	2026-10-16 02:49:48.33+08
-6	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	3	{"receiptNumber":"ACK-20261015-506360","sourceReference":"DR-20261015-F34F99","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 03:03:43.708+08
-7	accountant-1	DELIVERY_RECEIVED	delivery	3	{"reference":"DR-20261015-F34F99"}	2026-10-16 03:03:43.708+08
-8	kitchen-1	REQUEST_CREATED	request	2	{"reference":"RF-20261015-E1D0A8"}	2026-10-16 03:03:43.724+08
-9	accountant-1	PURCHASE_REQUEST_CREATED	purchase_request	1	{"reference":"PR-20261015-C90718","totalEstimate":0}	2026-10-16 03:03:43.738+08
-10	accountant-1	ALERT_CREATED	alert	1	{"type":"PENDING APPROVAL","message":"Purchase PR-20261015-C90718 is waiting for Manager approval."}	2026-10-16 03:03:43.739+08
-11	manager-1	PURCHASE_APPROVE	purchase_request	1	{"reference":"PR-20261015-C90718"}	2026-10-16 03:03:43.746+08
-12	manager-1	CUSTODY_ACKNOWLEDGED	custody_receipt	4	{"receiptNumber":"ACK-20261015-1CDDEB","sourceReference":"PR-20261015-C90718","action":"PURCHASE_APPROVED","kilos":0}	2026-10-16 03:03:43.75+08
-13	accountant-1	PAYMENT_PREPARED	payment	1	{"reference":"PAY-20261015-2B5F33","amount":1050,"method":"GCASH"}	2026-10-16 03:03:43.757+08
-14	accountant-1	ALERT_CREATED	alert	2	{"type":"PENDING APPROVAL","message":"Payment PAY-20261015-2B5F33 is waiting for approval."}	2026-10-16 03:03:43.76+08
-15	manager-1	PAYMENT_APPROVED	payment	1	{"reference":"PAY-20261015-2B5F33"}	2026-10-16 03:03:43.765+08
-16	accountant-1	PAYMENT_RELEASED	payment	1	{"reference":"PAY-20261015-2B5F33"}	2026-10-16 03:03:43.771+08
-17	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	5	{"receiptNumber":"ACK-20261015-BF3B70","sourceReference":"PAY-20261015-2B5F33","action":"PAYMENT_RELEASED","kilos":0}	2026-10-16 03:03:43.774+08
-18	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	6	{"receiptNumber":"ACK-20261015-AD484C","sourceReference":"DR-20261015-444B84","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 03:15:29.836+08
-19	accountant-1	DELIVERY_RECEIVED	delivery	4	{"reference":"DR-20261015-444B84"}	2026-10-16 03:15:29.836+08
-20	kitchen-1	REQUEST_CREATED	request	3	{"reference":"RF-20261015-03F8D8"}	2026-10-16 03:15:29.844+08
-21	accountant-1	PURCHASE_REQUEST_CREATED	purchase_request	2	{"reference":"PR-20261015-8C5EAB","totalEstimate":0}	2026-10-16 03:15:29.851+08
-22	accountant-1	ALERT_CREATED	alert	3	{"type":"PENDING APPROVAL","message":"Purchase PR-20261015-8C5EAB is waiting for Manager approval."}	2026-10-16 03:15:29.851+08
-23	manager-1	PURCHASE_APPROVE	purchase_request	2	{"reference":"PR-20261015-8C5EAB"}	2026-10-16 03:15:29.855+08
-24	manager-1	CUSTODY_ACKNOWLEDGED	custody_receipt	7	{"receiptNumber":"ACK-20261015-694EAB","sourceReference":"PR-20261015-8C5EAB","action":"PURCHASE_APPROVED","kilos":0}	2026-10-16 03:15:29.857+08
-25	accountant-1	PAYMENT_PREPARED	payment	2	{"reference":"PAY-20261015-99C9F2","amount":1050,"method":"GCASH"}	2026-10-16 03:15:29.861+08
-26	accountant-1	ALERT_CREATED	alert	4	{"type":"PENDING APPROVAL","message":"Payment PAY-20261015-99C9F2 is waiting for approval."}	2026-10-16 03:15:29.863+08
-27	manager-1	PAYMENT_APPROVED	payment	2	{"reference":"PAY-20261015-99C9F2"}	2026-10-16 03:15:29.867+08
-28	accountant-1	PAYMENT_RELEASED	payment	2	{"reference":"PAY-20261015-99C9F2"}	2026-10-16 03:15:29.87+08
-29	accountant-1	CUSTODY_ACKNOWLEDGED	custody_receipt	8	{"receiptNumber":"ACK-20261015-CF0756","sourceReference":"PAY-20261015-99C9F2","action":"PAYMENT_RELEASED","kilos":0}	2026-10-16 03:15:29.871+08
-30	kitchen-1	REQUEST_CREATED	request	4	{"reference":"RF-20261016-C08997"}	2026-10-16 23:45:35.616+08
-31	manager-1	REQUEST_APPROVE	request	4	{"reference":"RF-20261016-C08997"}	2026-10-17 00:16:52.803+08
-32	manager-1	REQUEST_RESERVED	request	4	{"reference":"RF-20261016-C08997"}	2026-10-17 00:17:36.174+08
-33	accountant-1	PAYMENT_PREPARED	payment	3	{"reference":"PAY-20261016-188D0A","amount":6969,"method":"BANK"}	2026-10-17 01:37:00.3+08
-34	accountant-1	ALERT_CREATED	alert	5	{"type":"PENDING APPROVAL","message":"Payment PAY-20261016-188D0A is waiting for approval."}	2026-10-17 01:37:00.302+08
-35	manager-1	ALERT_ACKNOWLEDGED	alert	5	{}	2026-10-17 01:37:11.971+08
-36	manager-1	ALERT_ACKNOWLEDGED	alert	4	{}	2026-10-17 01:37:25.352+08
-37	manager-1	ALERT_ACKNOWLEDGED	alert	3	{}	2026-10-17 01:37:54.792+08
-38	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	9	{"receiptNumber":"ACK-20261016-E01A53","sourceReference":"BATCH-20261016-80624A","action":"RAW_RELEASED_TO_COOK","kilos":2}	2026-10-17 02:51:45.397+08
-39	kitchen-1	BATCH_CREATED	batch	1	{"reference":"BATCH-20261016-80624A"}	2026-10-17 02:51:45.397+08
-40	manager-1	ALERT_ACKNOWLEDGED	alert	2	{}	2026-10-18 08:54:36.997+08
-41	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	10	{"receiptNumber":"ACK-20261018-DFE8C2","sourceReference":"SERVICE-1","action":"DISPLAY","kilos":1}	2026-10-18 09:27:22.161+08
-42	kitchen-1	REQUEST_CREATED	request	5	{"reference":"RF-20261018-ADE929"}	2026-10-18 09:27:34.992+08
-43	manager-1	ALERT_ACKNOWLEDGED	alert	1	{}	2026-10-18 09:27:44.221+08
-44	kitchen-1	REQUEST_CREATED	request	6	{"reference":"RF-20261019-B36388"}	2026-10-19 13:48:07.725+08
-45	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	11	{"receiptNumber":"ACK-20261019-31611B","sourceReference":"BATCH-20261019-05C300","action":"RAW_RELEASED_TO_COOK","kilos":5}	2026-10-19 13:48:39.91+08
-46	kitchen-1	BATCH_CREATED	batch	2	{"reference":"BATCH-20261019-05C300"}	2026-10-19 13:48:39.91+08
-47	owner-1	INVENTORY_EDIT	stock_item	4	{"before":{"id":4,"name":"Humba Prepared","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4},"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reorderPoint":5,"usualPrice":240,"reason":"detail change"}	2026-10-21 11:34:06.329+08
-48	owner-1	INVENTORY_REORDERED	stock_item	3	{"direction":"up","ids":[1,3,2,4]}	2026-10-21 11:34:10.92+08
-49	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[1,3,4,2]}	2026-10-21 11:34:13.3+08
-50	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[1,4,3,2]}	2026-10-21 11:34:14.56+08
-51	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[4,1,3,2]}	2026-10-21 11:34:15.944+08
-52	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:36:56.492+08
-53	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:36:58.002+08
-54	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:37:01.883+08
-55	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:04.329+08
-56	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:05.292+08
-57	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:05.895+08
-58	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:06.583+08
-59	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:07.211+08
-60	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:07.765+08
-61	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:08.351+08
-62	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:08.889+08
-63	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:09.555+08
-64	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:10.072+08
-65	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:10.66+08
-66	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:11.169+08
-67	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:11.676+08
-68	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:12.235+08
-69	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:12.76+08
-70	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:13.266+08
-71	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:13.826+08
-72	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:14.307+08
-73	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:15.003+08
-74	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:25.597+08
-75	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:26.627+08
-76	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:30.182+08
-77	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:30.693+08
-78	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.215+08
-79	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.577+08
-80	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.917+08
-81	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:32.376+08
-82	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:33.243+08
-83	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:33.961+08
-84	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:34.61+08
-85	owner-1	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:35.392+08
-86	owner-1	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:37.242+08
-87	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:19.103+08
-88	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:19.461+08
-89	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:23.558+08
-90	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:24.034+08
-91	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:24.448+08
-92	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:24.595+08
-93	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:39:24.743+08
-94	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:25.308+08
-95	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:25.429+08
-96	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:25.574+08
-97	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:28.187+08
-98	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:28.569+08
-99	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:39:28.749+08
-100	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:29.019+08
-101	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:29.158+08
-102	owner-1	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:29.304+08
-103	owner-1	INVENTORY_ADD	stock_item	6	{"before":null,"name":"Champorado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.041+08
-104	owner-1	INVENTORY_ADD	stock_item	7	{"before":null,"name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.068+08
-105	owner-1	INVENTORY_ADD	stock_item	8	{"before":null,"name":"Corn Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.075+08
-106	owner-1	INVENTORY_ADD	stock_item	9	{"before":null,"name":"Fried Chicken","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.081+08
-107	owner-1	INVENTORY_ADD	stock_item	10	{"before":null,"name":"Fried Kangkong","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.087+08
-108	owner-1	INVENTORY_ADD	stock_item	11	{"before":null,"name":"Ginataang Kalabasa with Pork","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.092+08
-109	owner-1	INVENTORY_ADD	stock_item	12	{"before":null,"name":"Ginataang Nangka","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.1+08
-110	owner-1	INVENTORY_ADD	stock_item	13	{"before":null,"name":"Grilled Tuna Panga","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.11+08
-111	owner-1	INVENTORY_ADD	stock_item	14	{"before":null,"name":"Gulaman with Papaya","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.117+08
-112	owner-1	INVENTORY_ADD	stock_item	15	{"before":null,"name":"Guso Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.122+08
-113	owner-1	INVENTORY_ADD	stock_item	16	{"before":null,"name":"Kamote Tops Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.127+08
-114	owner-1	INVENTORY_ADD	stock_item	17	{"before":null,"name":"Native Biko","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.132+08
-115	owner-1	INVENTORY_ADD	stock_item	18	{"before":null,"name":"Maja Blanca","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.137+08
-116	owner-1	INVENTORY_ADD	stock_item	19	{"before":null,"name":"Monggo Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.143+08
-117	owner-1	INVENTORY_ADD	stock_item	20	{"before":null,"name":"Mongo Soup (1 Kilo)","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.148+08
-118	owner-1	INVENTORY_ADD	stock_item	21	{"before":null,"name":"Pancit Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.155+08
-119	owner-1	INVENTORY_ADD	stock_item	22	{"before":null,"name":"Pork Dinuguan","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.16+08
-120	owner-1	INVENTORY_ADD	stock_item	23	{"before":null,"name":"Pork Humba","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.169+08
-121	owner-1	INVENTORY_ADD	stock_item	24	{"before":null,"name":"Sinigang Bangus Belly","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.174+08
-122	owner-1	INVENTORY_ADD	stock_item	25	{"before":null,"name":"Tahong Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.179+08
-123	owner-1	INVENTORY_REMOVE	stock_item	4	{"name":"Humba men"}	2026-10-21 17:23:24.186+08
-124	owner-1	INVENTORY_REMOVE	stock_item	6	{"name":"Champorado"}	2026-10-21 17:31:03.212+08
-125	owner-1	INVENTORY_REMOVE	stock_item	7	{"name":"Chicharon Chicken Skin"}	2026-10-21 17:31:03.229+08
-126	owner-1	INVENTORY_REMOVE	stock_item	8	{"name":"Corn Soup"}	2026-10-21 17:31:03.234+08
-127	owner-1	INVENTORY_REMOVE	stock_item	9	{"name":"Fried Chicken"}	2026-10-21 17:31:03.24+08
-128	owner-1	INVENTORY_REMOVE	stock_item	10	{"name":"Fried Kangkong"}	2026-10-21 17:31:03.246+08
-129	owner-1	INVENTORY_REMOVE	stock_item	11	{"name":"Ginataang Kalabasa with Pork"}	2026-10-21 17:31:03.25+08
-130	owner-1	INVENTORY_REMOVE	stock_item	12	{"name":"Ginataang Nangka"}	2026-10-21 17:31:03.256+08
-131	owner-1	INVENTORY_REMOVE	stock_item	13	{"name":"Grilled Tuna Panga"}	2026-10-21 17:31:03.262+08
-132	owner-1	INVENTORY_REMOVE	stock_item	14	{"name":"Gulaman with Papaya"}	2026-10-21 17:31:03.267+08
-133	owner-1	INVENTORY_REMOVE	stock_item	15	{"name":"Guso Kinilaw"}	2026-10-21 17:31:03.271+08
-134	owner-1	INVENTORY_REMOVE	stock_item	16	{"name":"Kamote Tops Kinilaw"}	2026-10-21 17:31:03.275+08
-135	owner-1	INVENTORY_REMOVE	stock_item	17	{"name":"Native Biko"}	2026-10-21 17:31:03.28+08
-136	owner-1	INVENTORY_REMOVE	stock_item	18	{"name":"Maja Blanca"}	2026-10-21 17:31:03.285+08
-137	owner-1	INVENTORY_REMOVE	stock_item	19	{"name":"Monggo Soup"}	2026-10-21 17:31:03.291+08
-138	owner-1	INVENTORY_REMOVE	stock_item	20	{"name":"Mongo Soup (1 Kilo)"}	2026-10-21 17:31:03.296+08
-139	owner-1	INVENTORY_REMOVE	stock_item	21	{"name":"Pancit Guisado"}	2026-10-21 17:31:03.301+08
-140	owner-1	INVENTORY_REMOVE	stock_item	22	{"name":"Pork Dinuguan"}	2026-10-21 17:31:03.306+08
-141	owner-1	INVENTORY_REMOVE	stock_item	23	{"name":"Pork Humba"}	2026-10-21 17:31:03.311+08
-142	owner-1	INVENTORY_REMOVE	stock_item	24	{"name":"Sinigang Bangus Belly"}	2026-10-21 17:31:03.316+08
-143	owner-1	INVENTORY_REMOVE	stock_item	25	{"name":"Tahong Guisado"}	2026-10-21 17:31:03.322+08
-144	owner-1	PERSON_ADDED	people_account	1	{"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"passwordChanged":true}	2026-11-10 15:17:09.601+08
-145	owner-1	PERSON_UPDATED	people_account	1	{"before":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"MANAGER"},"passwordChanged":false}	2026-11-10 15:17:15.347+08
-146	owner-1	REQUEST_DECLINE	request	6	{"reference":"RF-20261019-B36388"}	2026-11-11 18:48:42.876+08
-147	owner-1	REQUEST_DECLINE	request	5	{"reference":"RF-20261018-ADE929"}	2026-11-11 18:48:43.034+08
-148	owner-1	REQUEST_DECLINE	request	3	{"reference":"RF-20261015-03F8D8"}	2026-11-11 18:48:43.04+08
-149	owner-1	REQUEST_DECLINE	request	2	{"reference":"RF-20261015-E1D0A8"}	2026-11-11 18:48:43.044+08
-150	owner-1	REQUEST_DECLINE	request	1	{"reference":"RF-20261015-FD2104"}	2026-11-11 18:48:43.048+08
-151	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	26	{"source":"Max-Main-Branch-3","name":"Chicken skin","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":125}	2026-11-15 16:01:40.439381+08
-152	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	27	{"source":"Max-Main-Branch-3","name":"CLQ","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":145}	2026-11-15 16:01:40.446951+08
-153	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	28	{"source":"Max-Main-Branch-3","name":"Pork adobo cut","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":230}	2026-11-15 16:01:40.447911+08
-154	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	29	{"source":"Max-Main-Branch-3","name":"Bangus belly","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":230}	2026-11-15 16:01:40.449277+08
-155	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	30	{"source":"Max-Main-Branch-3","name":"Crabs","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":285}	2026-11-15 16:01:40.450337+08
-156	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	31	{"source":"Max-Main-Branch-3","name":"Crabs (Medium)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":280}	2026-11-15 16:01:40.451221+08
-157	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	32	{"source":"Max-Main-Branch-3","name":"Guso","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":55}	2026-11-15 16:01:40.45221+08
-158	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	33	{"source":"Max-Main-Branch-3","name":"Litob","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-15 16:01:40.453061+08
-159	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	34	{"source":"Max-Main-Branch-3","name":"Scallop whole","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":80}	2026-11-15 16:01:40.4539+08
-160	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	1	{"source":"Max-Main-Branch-3","name":"Shrimp","unit":"kg","created":false,"previousUsualPrice":350,"previousCurrentPrice":350,"price":350}	2026-11-15 16:01:40.455025+08
-161	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	35	{"source":"Max-Main-Branch-3","name":"Tahong (mussels)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":120}	2026-11-15 16:01:40.456105+08
-162	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	36	{"source":"Max-Main-Branch-3","name":"Talaba","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":52.5}	2026-11-15 16:01:40.457601+08
-163	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	37	{"source":"Max-Main-Branch-3","name":"Tuna panga (Medium)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":190}	2026-11-15 16:01:40.458629+08
-164	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	38	{"source":"Max-Main-Branch-3","name":"Tuna panga (Small)","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":165}	2026-11-15 16:01:40.459788+08
-165	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	39	{"source":"Max-Main-Branch-3","name":"Butter","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":49.5}	2026-11-15 16:01:40.46077+08
-166	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	40	{"source":"Max-Main-Branch-3","name":"Cheese","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":148}	2026-11-15 16:01:40.462089+08
-167	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	41	{"source":"Max-Main-Branch-3","name":"Gulaman (Green)","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":18}	2026-11-15 16:01:40.463055+08
-168	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	42	{"source":"Max-Main-Branch-3","name":"Gulaman (White)","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":18}	2026-11-15 16:01:40.464201+08
-169	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	43	{"source":"Max-Main-Branch-3","name":"Tanghon","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":94.5}	2026-11-15 16:01:40.464957+08
-170	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	44	{"source":"Max-Main-Branch-3","name":"Brown sugar","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":86.9}	2026-11-15 16:01:40.4659+08
-171	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	45	{"source":"Max-Main-Branch-3","name":"White sugar","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":40.2}	2026-11-15 16:01:40.466895+08
-172	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	46	{"source":"Max-Main-Branch-3","name":"Condensed milk","unit":"can","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":41.3}	2026-11-15 16:01:40.468475+08
-173	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	47	{"source":"Max-Main-Branch-3","name":"Evaporated milk","unit":"can","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":31}	2026-11-15 16:01:40.469333+08
-174	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	48	{"source":"Max-Main-Branch-3","name":"Nestle iced tea","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":19.3}	2026-11-15 16:01:40.470337+08
-175	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	49	{"source":"Max-Main-Branch-3","name":"Whole kernel corn","unit":"can","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":41.2}	2026-11-15 16:01:40.471273+08
-176	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	50	{"source":"Max-Main-Branch-3","name":"Ketchup","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":72.5}	2026-11-15 16:01:40.472484+08
-177	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	51	{"source":"Max-Main-Branch-3","name":"Oyster sauce","unit":"bottle","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":385}	2026-11-15 16:01:40.473731+08
-178	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	52	{"source":"Max-Main-Branch-3","name":"Soy sauce","unit":"gal","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":205}	2026-11-15 16:01:40.474568+08
-179	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	53	{"source":"Max-Main-Branch-3","name":"Vinegar","unit":"gal","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":167}	2026-11-15 16:01:40.475618+08
-180	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	54	{"source":"Max-Main-Branch-3","name":"Chicken cubes","unit":"box","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":72.3}	2026-11-15 16:01:40.47695+08
-181	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	55	{"source":"Max-Main-Branch-3","name":"Ginisang mix","unit":"box","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":67.2}	2026-11-15 16:01:40.477776+08
-182	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	56	{"source":"Max-Main-Branch-3","name":"Magic sarap","unit":"box","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":77.8}	2026-11-15 16:01:40.478534+08
-183	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	57	{"source":"Max-Main-Branch-3","name":"Salt","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":21.5}	2026-11-15 16:01:40.479305+08
-184	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	58	{"source":"Max-Main-Branch-3","name":"Vitsin","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":236}	2026-11-15 16:01:40.480679+08
-185	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	59	{"source":"Max-Main-Branch-3","name":"Sesame oil","unit":"bottle","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":330}	2026-11-15 16:01:40.482018+08
-186	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	60	{"source":"Max-Main-Branch-3","name":"Alcohol","unit":"gal","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":435}	2026-11-15 16:01:40.483104+08
-187	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	61	{"source":"Max-Main-Branch-3","name":"Dish liquid","unit":"bottle","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":99.5}	2026-11-15 16:01:40.484178+08
-188	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	62	{"source":"Max-Main-Branch-3","name":"Downy","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":69.5}	2026-11-15 16:01:40.484972+08
-189	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	63	{"source":"Max-Main-Branch-3","name":"Garbage bag","unit":"roll","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":124}	2026-11-15 16:01:40.485909+08
-190	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	64	{"source":"Max-Main-Branch-3","name":"Gasul","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":50}	2026-11-15 16:01:40.486849+08
-191	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	65	{"source":"Max-Main-Branch-3","name":"Plastic bag (L)","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":246}	2026-11-15 16:01:40.487952+08
-192	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	66	{"source":"Max-Main-Branch-3","name":"Plastic gloves","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":71.1}	2026-11-15 16:01:40.489061+08
-193	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	67	{"source":"Max-Main-Branch-3","name":"Powder","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":40.4}	2026-11-15 16:01:40.489892+08
-194	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	68	{"source":"Max-Main-Branch-3","name":"Uling","unit":"sack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":450}	2026-11-15 16:01:40.490636+08
-195	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	12	{"receiptNumber":"ACK-20261116-79746F","sourceReference":"BATCH-20261019-05C300","action":"CORRECTION","kilos":0}	2026-11-16 08:15:28.118+08
-196	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	13	{"receiptNumber":"ACK-20261116-224D4F","sourceReference":"BATCH-20261019-05C300","action":"CORRECTION","kilos":0}	2026-11-16 08:16:52.131+08
-197	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	14	{"receiptNumber":"ACK-20261116-DEA358","sourceReference":"SERVICE-1","action":"CORRECTION","kilos":0}	2026-11-16 08:16:58.301+08
-198	owner-1	CUSTODY_ACKNOWLEDGED	custody_receipt	15	{"receiptNumber":"ACK-20261116-3CA6D1","sourceReference":"BATCH-20261016-80624A","action":"CORRECTION","kilos":0}	2026-11-16 08:18:11.381+08
-199	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	16	{"receiptNumber":"ACK-20261116-1BD56A","sourceReference":"BATCH-20261116-02BDF2","action":"RAW_RELEASED_TO_COOK","kilos":10}	2026-11-16 08:28:53.906+08
-200	kitchen-1	BATCH_CREATED	batch	3	{"reference":"BATCH-20261116-02BDF2"}	2026-11-16 08:28:53.909+08
-201	kitchen-1	CUSTODY_ACKNOWLEDGED	custody_receipt	17	{"receiptNumber":"ACK-20261116-B4036C","sourceReference":"BATCH-20261116-7ADD42","action":"RAW_RELEASED_TO_COOK","kilos":18}	2026-11-16 08:29:04.52+08
-202	kitchen-1	BATCH_CREATED	batch	4	{"reference":"BATCH-20261116-7ADD42"}	2026-11-16 08:29:04.527+08
-203	kitchen-1	REPLENISHMENT_PROPOSED	request	7	{"days":30,"bufferDays":14,"consumed":28,"averageDaily":0.9333333333333333,"target":13.066666666666666,"available":2,"onOrder":6,"suggested":6}	2026-11-16 08:29:04.549+08
-204	accountant-1	BOOKING_PAYMENT_CONFIRMED	table_booking	2	{"reference":"TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F"}	2026-11-16 11:12:03.441+08
-205	waiter-1	TABLE_BOOKING_SEATED	table_booking	2	{"reference":"TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F"}	2026-11-16 11:20:16.884+08
-206	accountant-1	BOOKING_PAYMENT_CONFIRMED	table_booking	4	{"reference":"TB-50B4A76E-D6E5-40E2-8352-E6311294E45C"}	2026-11-16 11:48:39.925+08
+151	owner-1	PERSON_ADDED	people_account	8	{"after":{"id":8,"userId":"USR-8","fullName":"Michael Angelo Ardeño Bejona","username":"mike","role":"OWNER"},"passwordChanged":true}	2026-11-19 12:11:27.611+08
+56	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:05.292+08
+47	USR-2	INVENTORY_EDIT	stock_item	4	{"before":{"id":4,"name":"Humba Prepared","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4},"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reorderPoint":5,"usualPrice":240,"reason":"detail change"}	2026-10-21 11:34:06.329+08
+48	USR-2	INVENTORY_REORDERED	stock_item	3	{"direction":"up","ids":[1,3,2,4]}	2026-10-21 11:34:10.92+08
+49	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[1,3,4,2]}	2026-10-21 11:34:13.3+08
+50	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[1,4,3,2]}	2026-10-21 11:34:14.56+08
+51	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[4,1,3,2]}	2026-10-21 11:34:15.944+08
+52	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:36:56.492+08
+53	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:36:58.002+08
+54	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:37:01.883+08
+55	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:04.329+08
+57	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:05.895+08
+58	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:06.583+08
+59	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:07.211+08
+60	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:07.765+08
+61	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:08.351+08
+62	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:08.889+08
+63	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:09.555+08
+64	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:10.072+08
+65	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:10.66+08
+66	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:11.169+08
+67	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:11.676+08
+68	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:12.235+08
+69	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:12.76+08
+70	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:13.266+08
+71	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:13.826+08
+72	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:14.307+08
+73	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:15.003+08
+74	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:25.597+08
+75	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:26.627+08
+76	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:30.182+08
+77	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:30.693+08
+78	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.215+08
+79	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.577+08
+80	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:31.917+08
+81	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:32.376+08
+82	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:33.243+08
+83	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:33.961+08
+84	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:34.61+08
+85	USR-2	INVENTORY_HIDE	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:35.392+08
+86	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:37.242+08
+87	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:19.103+08
+88	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:19.461+08
+89	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:23.558+08
+90	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:24.034+08
+91	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:24.448+08
+92	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:24.595+08
+93	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:39:24.743+08
+94	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:25.308+08
+95	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:25.429+08
+96	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:25.574+08
+97	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:28.187+08
+98	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:28.569+08
+99	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,2,4]}	2026-10-21 11:39:28.749+08
+100	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,3,4,2]}	2026-10-21 11:39:29.019+08
+101	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[1,4,3,2]}	2026-10-21 11:39:29.158+08
+102	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"move","ids":[4,1,3,2]}	2026-10-21 11:39:29.304+08
+103	USR-2	INVENTORY_ADD	stock_item	6	{"before":null,"name":"Champorado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.041+08
+104	USR-2	INVENTORY_ADD	stock_item	7	{"before":null,"name":"Chicharon Chicken Skin","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.068+08
+105	USR-2	INVENTORY_ADD	stock_item	8	{"before":null,"name":"Corn Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.075+08
+106	USR-2	INVENTORY_ADD	stock_item	9	{"before":null,"name":"Fried Chicken","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.081+08
+107	USR-2	INVENTORY_ADD	stock_item	10	{"before":null,"name":"Fried Kangkong","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.087+08
+108	USR-2	INVENTORY_ADD	stock_item	11	{"before":null,"name":"Ginataang Kalabasa with Pork","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.092+08
+109	USR-2	INVENTORY_ADD	stock_item	12	{"before":null,"name":"Ginataang Nangka","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.1+08
+110	USR-2	INVENTORY_ADD	stock_item	13	{"before":null,"name":"Grilled Tuna Panga","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.11+08
+111	USR-2	INVENTORY_ADD	stock_item	14	{"before":null,"name":"Gulaman with Papaya","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.117+08
+112	USR-2	INVENTORY_ADD	stock_item	15	{"before":null,"name":"Guso Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.122+08
+113	USR-2	INVENTORY_ADD	stock_item	16	{"before":null,"name":"Kamote Tops Kinilaw","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.127+08
+114	USR-2	INVENTORY_ADD	stock_item	17	{"before":null,"name":"Native Biko","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.132+08
+115	USR-2	INVENTORY_ADD	stock_item	18	{"before":null,"name":"Maja Blanca","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.137+08
+116	USR-2	INVENTORY_ADD	stock_item	19	{"before":null,"name":"Monggo Soup","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.143+08
+117	USR-2	INVENTORY_ADD	stock_item	20	{"before":null,"name":"Mongo Soup (1 Kilo)","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.148+08
+118	USR-2	INVENTORY_ADD	stock_item	21	{"before":null,"name":"Pancit Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.155+08
+119	USR-2	INVENTORY_ADD	stock_item	22	{"before":null,"name":"Pork Dinuguan","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.16+08
+120	USR-2	INVENTORY_ADD	stock_item	23	{"before":null,"name":"Pork Humba","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.169+08
+121	USR-2	INVENTORY_ADD	stock_item	24	{"before":null,"name":"Sinigang Bangus Belly","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.174+08
+122	USR-2	INVENTORY_ADD	stock_item	25	{"before":null,"name":"Tahong Guisado","category":"raw food","unit":"kg","onHand":0,"reorderPoint":0,"usualPrice":0,"reason":""}	2026-10-21 17:23:24.179+08
+123	USR-2	INVENTORY_REMOVE	stock_item	4	{"name":"Humba men"}	2026-10-21 17:23:24.186+08
+124	USR-2	INVENTORY_REMOVE	stock_item	6	{"name":"Champorado"}	2026-10-21 17:31:03.212+08
+125	USR-2	INVENTORY_REMOVE	stock_item	7	{"name":"Chicharon Chicken Skin"}	2026-10-21 17:31:03.229+08
+126	USR-2	INVENTORY_REMOVE	stock_item	8	{"name":"Corn Soup"}	2026-10-21 17:31:03.234+08
+127	USR-2	INVENTORY_REMOVE	stock_item	9	{"name":"Fried Chicken"}	2026-10-21 17:31:03.24+08
+128	USR-2	INVENTORY_REMOVE	stock_item	10	{"name":"Fried Kangkong"}	2026-10-21 17:31:03.246+08
+129	USR-2	INVENTORY_REMOVE	stock_item	11	{"name":"Ginataang Kalabasa with Pork"}	2026-10-21 17:31:03.25+08
+130	USR-2	INVENTORY_REMOVE	stock_item	12	{"name":"Ginataang Nangka"}	2026-10-21 17:31:03.256+08
+131	USR-2	INVENTORY_REMOVE	stock_item	13	{"name":"Grilled Tuna Panga"}	2026-10-21 17:31:03.262+08
+132	USR-2	INVENTORY_REMOVE	stock_item	14	{"name":"Gulaman with Papaya"}	2026-10-21 17:31:03.267+08
+133	USR-2	INVENTORY_REMOVE	stock_item	15	{"name":"Guso Kinilaw"}	2026-10-21 17:31:03.271+08
+134	USR-2	INVENTORY_REMOVE	stock_item	16	{"name":"Kamote Tops Kinilaw"}	2026-10-21 17:31:03.275+08
+135	USR-2	INVENTORY_REMOVE	stock_item	17	{"name":"Native Biko"}	2026-10-21 17:31:03.28+08
+136	USR-2	INVENTORY_REMOVE	stock_item	18	{"name":"Maja Blanca"}	2026-10-21 17:31:03.285+08
+137	USR-2	INVENTORY_REMOVE	stock_item	19	{"name":"Monggo Soup"}	2026-10-21 17:31:03.291+08
+138	USR-2	INVENTORY_REMOVE	stock_item	20	{"name":"Mongo Soup (1 Kilo)"}	2026-10-21 17:31:03.296+08
+139	USR-2	INVENTORY_REMOVE	stock_item	21	{"name":"Pancit Guisado"}	2026-10-21 17:31:03.301+08
+140	USR-2	INVENTORY_REMOVE	stock_item	22	{"name":"Pork Dinuguan"}	2026-10-21 17:31:03.306+08
+141	USR-2	INVENTORY_REMOVE	stock_item	23	{"name":"Pork Humba"}	2026-10-21 17:31:03.311+08
+142	USR-2	INVENTORY_REMOVE	stock_item	24	{"name":"Sinigang Bangus Belly"}	2026-10-21 17:31:03.316+08
+143	USR-2	INVENTORY_REMOVE	stock_item	25	{"name":"Tahong Guisado"}	2026-10-21 17:31:03.322+08
+144	USR-2	PERSON_ADDED	people_account	1	{"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"passwordChanged":true}	2026-11-10 15:17:09.601+08
+145	USR-2	PERSON_UPDATED	people_account	1	{"before":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"OWNER"},"after":{"id":1,"userId":"USR-1","fullName":"Kael pogi","username":"kael123","role":"MANAGER"},"passwordChanged":false}	2026-11-10 15:17:15.347+08
+146	USR-2	REQUEST_DECLINE	request	6	{"reference":"RF-20261019-B36388"}	2026-11-11 18:48:42.876+08
+147	USR-2	REQUEST_DECLINE	request	5	{"reference":"RF-20261018-ADE929"}	2026-11-11 18:48:43.034+08
+148	USR-2	REQUEST_DECLINE	request	3	{"reference":"RF-20261015-03F8D8"}	2026-11-11 18:48:43.04+08
+149	USR-2	REQUEST_DECLINE	request	2	{"reference":"RF-20261015-E1D0A8"}	2026-11-11 18:48:43.044+08
+150	USR-2	REQUEST_DECLINE	request	1	{"reference":"RF-20261015-FD2104"}	2026-11-11 18:48:43.048+08
+11	USR-3	PURCHASE_APPROVE	purchase_request	1	{"reference":"PR-20261015-C90718"}	2026-10-16 03:03:43.746+08
+12	USR-3	CUSTODY_ACKNOWLEDGED	custody_receipt	4	{"receiptNumber":"ACK-20261015-1CDDEB","sourceReference":"PR-20261015-C90718","action":"PURCHASE_APPROVED","kilos":0}	2026-10-16 03:03:43.75+08
+15	USR-3	PAYMENT_APPROVED	payment	1	{"reference":"PAY-20261015-2B5F33"}	2026-10-16 03:03:43.765+08
+23	USR-3	PURCHASE_APPROVE	purchase_request	2	{"reference":"PR-20261015-8C5EAB"}	2026-10-16 03:15:29.855+08
+24	USR-3	CUSTODY_ACKNOWLEDGED	custody_receipt	7	{"receiptNumber":"ACK-20261015-694EAB","sourceReference":"PR-20261015-8C5EAB","action":"PURCHASE_APPROVED","kilos":0}	2026-10-16 03:15:29.857+08
+27	USR-3	PAYMENT_APPROVED	payment	2	{"reference":"PAY-20261015-99C9F2"}	2026-10-16 03:15:29.867+08
+31	USR-3	REQUEST_APPROVE	request	4	{"reference":"RF-20261016-C08997"}	2026-10-17 00:16:52.803+08
+32	USR-3	REQUEST_RESERVED	request	4	{"reference":"RF-20261016-C08997"}	2026-10-17 00:17:36.174+08
+35	USR-3	ALERT_ACKNOWLEDGED	alert	5	{}	2026-10-17 01:37:11.971+08
+36	USR-3	ALERT_ACKNOWLEDGED	alert	4	{}	2026-10-17 01:37:25.352+08
+37	USR-3	ALERT_ACKNOWLEDGED	alert	3	{}	2026-10-17 01:37:54.792+08
+40	USR-3	ALERT_ACKNOWLEDGED	alert	2	{}	2026-10-18 08:54:36.997+08
+43	USR-3	ALERT_ACKNOWLEDGED	alert	1	{}	2026-10-18 09:27:44.221+08
+1	USR-4	CUSTODY_ACKNOWLEDGED	custody_receipt	1	{"receiptNumber":"ACK-20261015-C4128F","sourceReference":"DR-20261015-5E1A2E","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 02:47:32.098+08
+2	USR-4	DELIVERY_RECEIVED	delivery	1	{"reference":"DR-20261015-5E1A2E"}	2026-10-16 02:47:32.099+08
+3	USR-4	CUSTODY_ACKNOWLEDGED	custody_receipt	2	{"receiptNumber":"ACK-20261015-BEBD0E","sourceReference":"DR-20261015-E3B72D","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 02:49:48.318+08
+4	USR-4	DELIVERY_RECEIVED	delivery	2	{"reference":"DR-20261015-E3B72D"}	2026-10-16 02:49:48.318+08
+6	USR-4	CUSTODY_ACKNOWLEDGED	custody_receipt	3	{"receiptNumber":"ACK-20261015-506360","sourceReference":"DR-20261015-F34F99","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 03:03:43.708+08
+7	USR-4	DELIVERY_RECEIVED	delivery	3	{"reference":"DR-20261015-F34F99"}	2026-10-16 03:03:43.708+08
+9	USR-4	PURCHASE_REQUEST_CREATED	purchase_request	1	{"reference":"PR-20261015-C90718","totalEstimate":0}	2026-10-16 03:03:43.738+08
+10	USR-4	ALERT_CREATED	alert	1	{"type":"PENDING APPROVAL","message":"Purchase PR-20261015-C90718 is waiting for Manager approval."}	2026-10-16 03:03:43.739+08
+13	USR-4	PAYMENT_PREPARED	payment	1	{"reference":"PAY-20261015-2B5F33","amount":1050,"method":"GCASH"}	2026-10-16 03:03:43.757+08
+14	USR-4	ALERT_CREATED	alert	2	{"type":"PENDING APPROVAL","message":"Payment PAY-20261015-2B5F33 is waiting for approval."}	2026-10-16 03:03:43.76+08
+16	USR-4	PAYMENT_RELEASED	payment	1	{"reference":"PAY-20261015-2B5F33"}	2026-10-16 03:03:43.771+08
+17	USR-4	CUSTODY_ACKNOWLEDGED	custody_receipt	5	{"receiptNumber":"ACK-20261015-BF3B70","sourceReference":"PAY-20261015-2B5F33","action":"PAYMENT_RELEASED","kilos":0}	2026-10-16 03:03:43.774+08
+18	USR-4	CUSTODY_ACKNOWLEDGED	custody_receipt	6	{"receiptNumber":"ACK-20261015-AD484C","sourceReference":"DR-20261015-444B84","action":"DELIVERY_RECEIVED","kilos":4}	2026-10-16 03:15:29.836+08
+19	USR-4	DELIVERY_RECEIVED	delivery	4	{"reference":"DR-20261015-444B84"}	2026-10-16 03:15:29.836+08
+21	USR-4	PURCHASE_REQUEST_CREATED	purchase_request	2	{"reference":"PR-20261015-8C5EAB","totalEstimate":0}	2026-10-16 03:15:29.851+08
+22	USR-4	ALERT_CREATED	alert	3	{"type":"PENDING APPROVAL","message":"Purchase PR-20261015-8C5EAB is waiting for Manager approval."}	2026-10-16 03:15:29.851+08
+25	USR-4	PAYMENT_PREPARED	payment	2	{"reference":"PAY-20261015-99C9F2","amount":1050,"method":"GCASH"}	2026-10-16 03:15:29.861+08
+26	USR-4	ALERT_CREATED	alert	4	{"type":"PENDING APPROVAL","message":"Payment PAY-20261015-99C9F2 is waiting for approval."}	2026-10-16 03:15:29.863+08
+28	USR-4	PAYMENT_RELEASED	payment	2	{"reference":"PAY-20261015-99C9F2"}	2026-10-16 03:15:29.87+08
+29	USR-4	CUSTODY_ACKNOWLEDGED	custody_receipt	8	{"receiptNumber":"ACK-20261015-CF0756","sourceReference":"PAY-20261015-99C9F2","action":"PAYMENT_RELEASED","kilos":0}	2026-10-16 03:15:29.871+08
+33	USR-4	PAYMENT_PREPARED	payment	3	{"reference":"PAY-20261016-188D0A","amount":6969,"method":"BANK"}	2026-10-17 01:37:00.3+08
+34	USR-4	ALERT_CREATED	alert	5	{"type":"PENDING APPROVAL","message":"Payment PAY-20261016-188D0A is waiting for approval."}	2026-10-17 01:37:00.302+08
+5	USR-5	REQUEST_CREATED	request	1	{"reference":"RF-20261015-FD2104"}	2026-10-16 02:49:48.33+08
+8	USR-5	REQUEST_CREATED	request	2	{"reference":"RF-20261015-E1D0A8"}	2026-10-16 03:03:43.724+08
+20	USR-5	REQUEST_CREATED	request	3	{"reference":"RF-20261015-03F8D8"}	2026-10-16 03:15:29.844+08
+30	USR-5	REQUEST_CREATED	request	4	{"reference":"RF-20261016-C08997"}	2026-10-16 23:45:35.616+08
+38	USR-5	CUSTODY_ACKNOWLEDGED	custody_receipt	9	{"receiptNumber":"ACK-20261016-E01A53","sourceReference":"BATCH-20261016-80624A","action":"RAW_RELEASED_TO_COOK","kilos":2}	2026-10-17 02:51:45.397+08
+39	USR-5	BATCH_CREATED	batch	1	{"reference":"BATCH-20261016-80624A"}	2026-10-17 02:51:45.397+08
+41	USR-5	CUSTODY_ACKNOWLEDGED	custody_receipt	10	{"receiptNumber":"ACK-20261018-DFE8C2","sourceReference":"SERVICE-1","action":"DISPLAY","kilos":1}	2026-10-18 09:27:22.161+08
+42	USR-5	REQUEST_CREATED	request	5	{"reference":"RF-20261018-ADE929"}	2026-10-18 09:27:34.992+08
+44	USR-5	REQUEST_CREATED	request	6	{"reference":"RF-20261019-B36388"}	2026-10-19 13:48:07.725+08
+45	USR-5	CUSTODY_ACKNOWLEDGED	custody_receipt	11	{"receiptNumber":"ACK-20261019-31611B","sourceReference":"BATCH-20261019-05C300","action":"RAW_RELEASED_TO_COOK","kilos":5}	2026-10-19 13:48:39.91+08
+46	USR-5	BATCH_CREATED	batch	2	{"reference":"BATCH-20261019-05C300"}	2026-10-19 13:48:39.91+08
 \.
 
 
@@ -2199,10 +2191,8 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 --
 
 COPY public.batches (id, reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at, dish_id) FROM stdin;
-1	BATCH-20261016-80624A	2	2	2	0	LUNCH	kitchen-1	2026-10-17 02:51:45.395+08	\N
-2	BATCH-20261019-05C300	2	5	5	0	LUNCH	kitchen-1	2026-10-19 13:48:39.904+08	\N
-3	BATCH-20261116-02BDF2	1	10	10	0	LUNCH	kitchen-1	2026-11-16 08:28:53.892+08	6
-4	BATCH-20261116-7ADD42	1	18	18	0	LUNCH	kitchen-1	2026-11-16 08:29:04.517+08	6
+1	BATCH-20261016-80624A	2	2	2	0	LUNCH	USR-5	2026-10-17 02:51:45.395+08	\N
+2	BATCH-20261019-05C300	2	5	5	0	LUNCH	USR-5	2026-10-19 13:48:39.904+08	\N
 \.
 
 
@@ -2210,9 +2200,7 @@ COPY public.batches (id, reference, stock_item_id, raw_kilos, cooked_kilos, free
 -- Data for Name: booking_sms; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.booking_sms (booking_id, phone, message, status, provider_id, created_at, sent_at) FROM stdin;
-2	9560352983	Thank you Kail for booking November 16, 2026, Lunch at Tong Seafood Buffet. Your booking for 4 guests is confirmed: Table 2 (4 seats). Total: 4 seats. Reference: TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F.	NOT_CONFIGURED	\N	2026-11-16 11:12:03.432022+08	\N
-4	9560352983	Thank you yaoming for booking November 16, 2026, Lunch at 12:50 PM at Tong Seafood Buffet. Your booking for 10 guests is confirmed: Air-conditioned room · 15 guests (10 reserved seats of 15). Total: 10 seats. Reference: TB-50B4A76E-D6E5-40E2-8352-E6311294E45C.	SENDING	\N	2026-11-16 11:48:39.921861+08	\N
+COPY public.booking_sms (booking_id, phone, message, status, provider_id, created_at, sent_at, segments, segments_sent, sms_provider, last_error) FROM stdin;
 \.
 
 
@@ -2229,23 +2217,17 @@ COPY public.bookings (id, reference, customer_name, headcount, service_date, dis
 --
 
 COPY public.custody_receipts (id, receipt_number, source_type, source_reference, action, actor_id, actor_role, station, device_id, items_json, kilos, condition, photo_path, correction_of, created_at) FROM stdin;
-1	ACK-20261015-C4128F	DELIVERY	DR-20261015-5E1A2E	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 02:47:32.098+08
-2	ACK-20261015-BEBD0E	DELIVERY	DR-20261015-E3B72D	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 02:49:48.318+08
-3	ACK-20261015-506360	DELIVERY	DR-20261015-F34F99	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 03:03:43.708+08
-4	ACK-20261015-1CDDEB	PURCHASE_REQUEST	PR-20261015-C90718	PURCHASE_APPROVED	manager-1	MANAGER	Manager PC	browser-station	[]	0	APPROVED	\N	\N	2026-10-16 03:03:43.748+08
-5	ACK-20261015-BF3B70	PAYMENT	PAY-20261015-2B5F33	PAYMENT_RELEASED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[]	0	GCASH	\N	\N	2026-10-16 03:03:43.773+08
-6	ACK-20261015-AD484C	DELIVERY	DR-20261015-444B84	DELIVERY_RECEIVED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 03:15:29.836+08
-7	ACK-20261015-694EAB	PURCHASE_REQUEST	PR-20261015-8C5EAB	PURCHASE_APPROVED	manager-1	MANAGER	Manager PC	browser-station	[]	0	APPROVED	\N	\N	2026-10-16 03:15:29.856+08
-8	ACK-20261015-CF0756	PAYMENT	PAY-20261015-99C9F2	PAYMENT_RELEASED	accountant-1	ACCOUNTANT	Accountant PC	browser-station	[]	0	GCASH	\N	\N	2026-10-16 03:15:29.871+08
-9	ACK-20261016-E01A53	BATCH	BATCH-20261016-80624A	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":2,"cookedKilos":2,"freezerKilos":0}]	2	COOKING_STARTED	\N	\N	2026-10-17 02:51:45.397+08
-10	ACK-20261018-DFE8C2	SERVICE_LOG	SERVICE-1	DISPLAY	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"kilos":1}]	1	RECORDED	\N	\N	2026-10-18 09:27:22.16+08
-11	ACK-20261019-31611B	BATCH	BATCH-20261019-05C300	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":5,"cookedKilos":5,"freezerKilos":0}]	5	COOKING_STARTED	\N	\N	2026-10-19 13:48:39.909+08
-12	ACK-20261116-79746F	BATCH	BATCH-20261019-05C300	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	11	2026-11-16 08:15:28.109+08
-13	ACK-20261116-224D4F	BATCH	BATCH-20261019-05C300	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	11	2026-11-16 08:16:52.13+08
-14	ACK-20261116-DEA358	SERVICE_LOG	SERVICE-1	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	10	2026-11-16 08:16:58.3+08
-15	ACK-20261116-3CA6D1	BATCH	BATCH-20261016-80624A	CORRECTION	owner-1	OWNER	Owner PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[]	0	sa	\N	9	2026-11-16 08:18:11.379+08
-16	ACK-20261116-1BD56A	BATCH	BATCH-20261116-02BDF2	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	eed6695f-f5a3-4c33-9700-e4f24a8bd5b5	[{"stockItemId":1,"dishId":6,"rawKilos":10,"cookedKilos":10,"freezerKilos":0}]	10	COOKING_STARTED	\N	\N	2026-11-16 08:28:53.905+08
-17	ACK-20261116-B4036C	BATCH	BATCH-20261116-7ADD42	RAW_RELEASED_TO_COOK	kitchen-1	KITCHEN	Kitchen PC	eed6695f-f5a3-4c33-9700-e4f24a8bd5b5	[{"stockItemId":1,"dishId":6,"rawKilos":18,"cookedKilos":18,"freezerKilos":0}]	18	COOKING_STARTED	\N	\N	2026-11-16 08:29:04.519+08
+4	ACK-20261015-1CDDEB	PURCHASE_REQUEST	PR-20261015-C90718	PURCHASE_APPROVED	USR-3	MANAGER	Manager PC	browser-station	[]	0	APPROVED	\N	\N	2026-10-16 03:03:43.748+08
+7	ACK-20261015-694EAB	PURCHASE_REQUEST	PR-20261015-8C5EAB	PURCHASE_APPROVED	USR-3	MANAGER	Manager PC	browser-station	[]	0	APPROVED	\N	\N	2026-10-16 03:15:29.856+08
+1	ACK-20261015-C4128F	DELIVERY	DR-20261015-5E1A2E	DELIVERY_RECEIVED	USR-4	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 02:47:32.098+08
+2	ACK-20261015-BEBD0E	DELIVERY	DR-20261015-E3B72D	DELIVERY_RECEIVED	USR-4	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 02:49:48.318+08
+3	ACK-20261015-506360	DELIVERY	DR-20261015-F34F99	DELIVERY_RECEIVED	USR-4	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 03:03:43.708+08
+5	ACK-20261015-BF3B70	PAYMENT	PAY-20261015-2B5F33	PAYMENT_RELEASED	USR-4	ACCOUNTANT	Accountant PC	browser-station	[]	0	GCASH	\N	\N	2026-10-16 03:03:43.773+08
+6	ACK-20261015-AD484C	DELIVERY	DR-20261015-444B84	DELIVERY_RECEIVED	USR-4	ACCOUNTANT	Accountant PC	browser-station	[{"stockItemId":5,"orderedKilos":4,"acceptedKilos":4,"rejectedKilos":0}]	4	ACCEPTED	receipt.jpg	\N	2026-10-16 03:15:29.836+08
+8	ACK-20261015-CF0756	PAYMENT	PAY-20261015-99C9F2	PAYMENT_RELEASED	USR-4	ACCOUNTANT	Accountant PC	browser-station	[]	0	GCASH	\N	\N	2026-10-16 03:15:29.871+08
+9	ACK-20261016-E01A53	BATCH	BATCH-20261016-80624A	RAW_RELEASED_TO_COOK	USR-5	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":2,"cookedKilos":2,"freezerKilos":0}]	2	COOKING_STARTED	\N	\N	2026-10-17 02:51:45.397+08
+10	ACK-20261018-DFE8C2	SERVICE_LOG	SERVICE-1	DISPLAY	USR-5	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"kilos":1}]	1	RECORDED	\N	\N	2026-10-18 09:27:22.16+08
+11	ACK-20261019-31611B	BATCH	BATCH-20261019-05C300	RAW_RELEASED_TO_COOK	USR-5	KITCHEN	Kitchen PC	e8fc2c3e-96b7-4314-9de6-bdf7e71171de	[{"stockItemId":2,"rawKilos":5,"cookedKilos":5,"freezerKilos":0}]	5	COOKING_STARTED	\N	\N	2026-10-19 13:48:39.909+08
 \.
 
 
@@ -2254,10 +2236,10 @@ COPY public.custody_receipts (id, receipt_number, source_type, source_reference,
 --
 
 COPY public.deliveries (id, reference, purchase_request_id, supplier_name, status, eta, receipt_photo, notes, received_by, quality_confirmed_by, created_at, received_at) FROM stdin;
-1	DR-20261015-5E1A2E	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 02:47:32.096+08	\N
-2	DR-20261015-E3B72D	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 02:49:48.318+08	\N
-3	DR-20261015-F34F99	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 03:03:43.707+08	\N
-4	DR-20261015-444B84	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	accountant-1	\N	2026-10-16 03:15:29.835+08	\N
+1	DR-20261015-5E1A2E	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	USR-4	\N	2026-10-16 02:47:32.096+08	\N
+2	DR-20261015-E3B72D	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	USR-4	\N	2026-10-16 02:49:48.318+08	\N
+3	DR-20261015-F34F99	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	USR-4	\N	2026-10-16 03:03:43.707+08	\N
+4	DR-20261015-444B84	\N	Pasil Seafood Market	RECEIVED	\N	receipt.jpg	\N	USR-4	\N	2026-10-16 03:15:29.835+08	\N
 \.
 
 
@@ -2300,13 +2282,6 @@ COPY public.dining_tables (id, name, capacity, kind) FROM stdin;
 --
 
 COPY public.dish_ingredient_links (dish_id, ingredient_id) FROM stdin;
-9	27
-9	26
-7	26
-8	49
-15	32
-24	29
-25	35
 \.
 
 
@@ -2355,10 +2330,10 @@ COPY public.hermes_purchase_orders (id, purchase_request_id, status, payload, cr
 --
 
 COPY public.inventory_ledger (id, stock_item_id, action, kilos, reference, actor_id, created_at) FROM stdin;
-1	5	RECEIPT_ACCEPTED	4	DR-20261015-5E1A2E	accountant-1	2026-10-16 02:47:32.097+08
-2	5	RECEIPT_ACCEPTED	4	DR-20261015-E3B72D	accountant-1	2026-10-16 02:49:48.318+08
-3	5	RECEIPT_ACCEPTED	4	DR-20261015-F34F99	accountant-1	2026-10-16 03:03:43.707+08
-4	5	RECEIPT_ACCEPTED	4	DR-20261015-444B84	accountant-1	2026-10-16 03:15:29.836+08
+1	5	RECEIPT_ACCEPTED	4	DR-20261015-5E1A2E	USR-4	2026-10-16 02:47:32.097+08
+2	5	RECEIPT_ACCEPTED	4	DR-20261015-E3B72D	USR-4	2026-10-16 02:49:48.318+08
+3	5	RECEIPT_ACCEPTED	4	DR-20261015-F34F99	USR-4	2026-10-16 03:03:43.707+08
+4	5	RECEIPT_ACCEPTED	4	DR-20261015-444B84	USR-4	2026-10-16 03:15:29.836+08
 \.
 
 
@@ -2399,50 +2374,6 @@ COPY public.inventory_preferences (stock_item_id, visible, removed, sort_order) 
 --
 
 COPY public.item_price_history (id, stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at) FROM stdin;
-1	26	125	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.43686+08
-2	27	145	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.446731+08
-3	28	230	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.447722+08
-4	29	230	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.449034+08
-5	30	285	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.450149+08
-6	31	280	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.451048+08
-7	32	55	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.452041+08
-8	33	250	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.452921+08
-9	34	80	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.453763+08
-10	1	350	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.454765+08
-11	35	120	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.455937+08
-12	36	52.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.457348+08
-13	37	190	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.458456+08
-14	38	165	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.459601+08
-15	39	49.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.46063+08
-16	40	148	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.461908+08
-17	41	18	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.462908+08
-18	42	18	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.464059+08
-19	43	94.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.46483+08
-20	44	86.9	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.465698+08
-21	45	40.2	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.466744+08
-22	46	41.3	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.468234+08
-23	47	31	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.469201+08
-24	48	19.3	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.470172+08
-25	49	41.2	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.471128+08
-26	50	72.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.472303+08
-27	51	385	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.473547+08
-28	52	205	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.47442+08
-29	53	167	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.47542+08
-30	54	72.3	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.476766+08
-31	55	67.2	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.477644+08
-32	56	77.8	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.4784+08
-33	57	21.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.479172+08
-34	58	236	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.480256+08
-35	59	330	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.481812+08
-36	60	435	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.482891+08
-37	61	99.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.484025+08
-38	62	69.5	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.484837+08
-39	63	124	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.485751+08
-40	64	50	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.48668+08
-41	65	246	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.48777+08
-42	66	71.1	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.488836+08
-43	67	40.4	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.489759+08
-44	68	450	2026-11-15	MANUAL	\N	owner-1	Max-Main-Branch-3 ingredient price import	2026-11-15 16:01:40.490508+08
 \.
 
 
@@ -2459,84 +2390,84 @@ COPY public.kitchen_handoff_reconciliations (id, report_date, service, stock_ite
 --
 
 COPY public.kitchen_supply_items (id, name, category, unit, usual_price, reorder_point, storeroom_on_hand, kitchen_on_hand, created_at) FROM stdin;
-1	Alcohol	OTHER	gal	435.00	0.000	0.000	0.000	2026-11-16 03:02:31.008996+08
-2	Dish liquid	CLEANING	bottle	99.50	0.000	0.000	0.000	2026-11-16 03:02:31.014753+08
-3	Downy	CLEANING	pack	69.50	0.000	0.000	0.000	2026-11-16 03:02:31.015621+08
-4	Garbage bag	PACKAGING	roll	124.00	0.000	0.000	0.000	2026-11-16 03:02:31.016416+08
-5	Gasul	FUEL	kg	50.00	0.000	0.000	0.000	2026-11-16 03:02:31.017317+08
-6	Plastic bag (L)	PACKAGING	pack	246.00	0.000	0.000	0.000	2026-11-16 03:02:31.018209+08
-7	Plastic gloves	PACKAGING	pack	71.10	0.000	0.000	0.000	2026-11-16 03:02:31.019012+08
-8	Plastic bag (M)	PACKAGING	unit	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.01979+08
-9	Powder	OTHER	pack	40.40	0.000	0.000	0.000	2026-11-16 03:02:31.020416+08
-10	Zonrox	CLEANING	unit	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.02101+08
-11	Uling	FUEL	sack	450.00	0.000	0.000	0.000	2026-11-16 03:02:31.02164+08
-12	All-purpose cream (Nestle cream)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.022281+08
-13	B.B. twin pack	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.022971+08
-14	Boiled eggs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.023646+08
-15	Eggs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.024186+08
-16	All-purpose flour	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.024677+08
-17	Baking powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.02524+08
-18	Banana blossoms (dried)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.025872+08
-19	Bread crumbs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.026542+08
-20	Chicharon	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.027124+08
-21	Cornstarch	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.027634+08
-22	Crispy fry	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.028352+08
-23	Glutinous rice	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.029039+08
-24	Mongo beans	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.029745+08
-25	Pancit canton	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.030416+08
-26	Peanut	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.031102+08
-27	Pilit	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.031704+08
-28	Kinugay	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.032299+08
-29	Vanilla	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.032961+08
-30	Coco mama	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.033572+08
-31	Coconut	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.03419+08
-32	Coconut cream	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.034952+08
-33	Coconut milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.035514+08
-34	Cream style corn	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.03606+08
-35	Pineapple juice / softdrink	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.036776+08
-36	BBQ powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.037735+08
-37	Coconut vinegar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.038483+08
-38	Fish sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.039146+08
-39	Garlic mayo dip	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.039834+08
-40	Patis	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.040476+08
-41	Spicy vinegar dip	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.041008+08
-42	Tausi	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.042244+08
-43	Tomato paste	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.042801+08
-44	Tomato sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.043374+08
-45	Bay leaves	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.044822+08
-46	Black pepper	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.045307+08
-47	Cheese powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.045771+08
-48	Chicken powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.046548+08
-49	Food coloring	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.047218+08
-50	Garlic powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.04788+08
-51	Paprika	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.048613+08
-52	Sinigang mix	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.049275+08
-53	White pepper	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.049915+08
-54	Cooking oil	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.051108+08
-55	Chicken stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.051857+08
-56	Pork stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.052586+08
-57	Seafood stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.053328+08
-58	Butter	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.054017+08
-59	Cheese	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.054579+08
-60	Gulaman (Green)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.055198+08
-61	Gulaman (White)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.055809+08
-62	Tanghon	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.05681+08
-63	Brown sugar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.057429+08
-64	White sugar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.058298+08
-65	Condensed milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.059051+08
-66	Evaporated milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.059677+08
-67	Nestle iced tea	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.060371+08
-68	Whole kernel corn	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.061063+08
-69	Ketchup	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.061623+08
-70	Oyster sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.062123+08
-71	Soy sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.063144+08
-72	Vinegar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.063717+08
-73	Chicken cubes	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.064337+08
-74	Ginisang mix	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.064858+08
-75	Magic sarap	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.065372+08
-76	Salt	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.06595+08
-77	Vitsin	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.066571+08
-78	Sesame oil	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-16 03:02:31.067136+08
+1	Alcohol	OTHER	gal	435.00	0.000	0.000	0.000	2026-11-19 11:47:11.651064+08
+2	Dish liquid	CLEANING	bottle	99.50	0.000	0.000	0.000	2026-11-19 11:47:11.658797+08
+3	Downy	CLEANING	pack	69.50	0.000	0.000	0.000	2026-11-19 11:47:11.660192+08
+4	Garbage bag	PACKAGING	roll	124.00	0.000	0.000	0.000	2026-11-19 11:47:11.661233+08
+5	Gasul	FUEL	kg	50.00	0.000	0.000	0.000	2026-11-19 11:47:11.662974+08
+6	Plastic bag (L)	PACKAGING	pack	246.00	0.000	0.000	0.000	2026-11-19 11:47:11.664215+08
+7	Plastic gloves	PACKAGING	pack	71.10	0.000	0.000	0.000	2026-11-19 11:47:11.665543+08
+8	Plastic bag (M)	PACKAGING	unit	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.666967+08
+9	Powder	OTHER	pack	40.40	0.000	0.000	0.000	2026-11-19 11:47:11.668321+08
+10	Zonrox	CLEANING	unit	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.669686+08
+11	Uling	FUEL	sack	450.00	0.000	0.000	0.000	2026-11-19 11:47:11.670852+08
+12	All-purpose cream (Nestle cream)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.671944+08
+13	B.B. twin pack	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.67315+08
+14	Boiled eggs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.674119+08
+15	Eggs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.675276+08
+16	All-purpose flour	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.676318+08
+17	Baking powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.677259+08
+18	Banana blossoms (dried)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.678456+08
+19	Bread crumbs	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.679562+08
+20	Chicharon	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.680659+08
+21	Cornstarch	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.681601+08
+22	Crispy fry	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.682623+08
+23	Glutinous rice	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.683815+08
+24	Mongo beans	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.684927+08
+25	Pancit canton	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.68599+08
+26	Peanut	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.687007+08
+27	Pilit	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.687983+08
+28	Kinugay	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.689098+08
+29	Vanilla	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.690208+08
+30	Coco mama	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.691544+08
+31	Coconut	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.693041+08
+32	Coconut cream	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.694118+08
+33	Coconut milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.695134+08
+34	Cream style corn	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.696159+08
+35	Pineapple juice / softdrink	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.697167+08
+36	BBQ powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.698249+08
+37	Coconut vinegar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.699264+08
+38	Fish sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.700256+08
+39	Garlic mayo dip	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.701204+08
+40	Patis	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.702207+08
+41	Spicy vinegar dip	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.70317+08
+42	Tausi	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.704329+08
+43	Tomato paste	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.705317+08
+44	Tomato sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.70616+08
+45	Bay leaves	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.707237+08
+46	Black pepper	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.708247+08
+47	Cheese powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.709052+08
+48	Chicken powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.710314+08
+49	Food coloring	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.711161+08
+50	Garlic powder	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.712001+08
+51	Paprika	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.713063+08
+52	Sinigang mix	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.714012+08
+53	White pepper	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.714976+08
+54	Cooking oil	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.71721+08
+55	Chicken stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.718238+08
+56	Pork stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.719251+08
+57	Seafood stock	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.720294+08
+58	Butter	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.721264+08
+59	Cheese	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.722267+08
+60	Gulaman (Green)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.723492+08
+61	Gulaman (White)	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.724613+08
+62	Tanghon	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.725858+08
+63	Brown sugar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.726857+08
+64	White sugar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.727918+08
+65	Condensed milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.728877+08
+66	Evaporated milk	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.729958+08
+67	Nestle iced tea	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.731121+08
+68	Whole kernel corn	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.732132+08
+69	Ketchup	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.733174+08
+70	Oyster sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.734372+08
+71	Soy sauce	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.735361+08
+72	Vinegar	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.736346+08
+73	Chicken cubes	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.73721+08
+74	Ginisang mix	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.738273+08
+75	Magic sarap	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.739348+08
+76	Salt	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.740478+08
+77	Vitsin	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.741516+08
+78	Sesame oil	OTHER	unit*	0.00	0.000	0.000	0.000	2026-11-19 11:47:11.742595+08
 \.
 
 
@@ -2545,6 +2476,26 @@ COPY public.kitchen_supply_items (id, name, category, unit, usual_price, reorder
 --
 
 COPY public.kitchen_supply_movements (id, supply_item_id, action, quantity, unit, storeroom_delta, kitchen_delta, actor_id, note, batch_reference, created_at) FROM stdin;
+\.
+
+
+--
+-- Data for Name: login_attempts; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.login_attempts (bucket, attempts, expires_at) FROM stdin;
+account:8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918	3	2026-11-19 12:14:11.25649+08
+ip:eff8e7ca506627fe15dda5e0e512fcaad70b6d520f37cc76597fdb4f2d83a1a3	3	2026-11-19 12:14:11.25649+08
+account:4c1029697ee358715d3a14a2add817c4b01651440de808371f78165ac90dc581	0	2026-11-19 12:17:15.145535+08
+\.
+
+
+--
+-- Data for Name: login_sessions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.login_sessions (token_hash, account_id, password_hash, expires_at) FROM stdin;
+eb8cc026df26bd344ad03d58d33d7eadf27dd2b7642aa26ddf4101440465edc1	2	scrypt$ea9ceabeadeabf85b7b289889f788b04$e24fb19ffc5c0d82d2e54f448dcc2b0be7c1fb0e278b0bfb66bf9c51540eb95c71b7965a2e25cf4f8f1bb7c02215ad53475baf6f0b1391d76365e7dd55310754	2026-11-20 00:02:15.24827+08
 \.
 
 
@@ -2569,9 +2520,9 @@ COPY public.payment_price_adjustments (id, payment_id, purchase_request_id, purc
 --
 
 COPY public.payments (id, reference, purchase_request_id, amount, method, status, prepared_by, approved_by, released_by, proof_photo, created_at, approved_at, released_at, payment_purpose, due_date, paid_amount) FROM stdin;
-1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08	LEGACY	\N	1050
-2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	accountant-1	manager-1	accountant-1	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08	LEGACY	\N	1050
-3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	accountant-1	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N	LEGACY	\N	0
+3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	USR-4	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N	LEGACY	\N	0
+1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	USR-4	USR-3	USR-4	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08	LEGACY	\N	1050
+2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	USR-4	USR-3	USR-4	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08	LEGACY	\N	1050
 \.
 
 
@@ -2579,8 +2530,15 @@ COPY public.payments (id, reference, purchase_request_id, amount, method, status
 -- Data for Name: people_accounts; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.people_accounts (id, full_name, username, role, created_by, created_at, updated_at, password_hash) FROM stdin;
-1	Kael pogi	kael123	MANAGER	owner-1	2026-11-10 15:17:09.59+08	2026-11-10 15:17:15.314+08	scrypt$e15b9335d8ea01429eb3abb681c3f3bd$caf537fc83bfa6d300ee24968c9e3366fcd2b7591057358c8482ed0524cf6375174fe43b9c7c58a3a53a3d2606e942e8ae0d3d1f4eba5c26ae9787b655513ba9
+COPY public.people_accounts (id, full_name, username, role, created_by, created_at, updated_at, password_hash, must_change_password) FROM stdin;
+1	Kael pogi	kael123	MANAGER	USR-2	2026-11-10 15:17:09.59+08	2026-11-10 15:17:15.314+08	scrypt$e15b9335d8ea01429eb3abb681c3f3bd$caf537fc83bfa6d300ee24968c9e3366fcd2b7591057358c8482ed0524cf6375174fe43b9c7c58a3a53a3d2606e942e8ae0d3d1f4eba5c26ae9787b655513ba9	f
+2	Tong Owner	owner	OWNER	USR-2	2026-11-19 11:45:26.591+08	2026-11-19 11:45:26.593+08	scrypt$ea9ceabeadeabf85b7b289889f788b04$e24fb19ffc5c0d82d2e54f448dcc2b0be7c1fb0e278b0bfb66bf9c51540eb95c71b7965a2e25cf4f8f1bb7c02215ad53475baf6f0b1391d76365e7dd55310754	f
+3	Operations Manager	manager	MANAGER	USR-2	2026-11-19 11:45:26.724+08	2026-11-19 11:45:26.724+08	scrypt$fcd0d4cd9a3590f81a241aa0bdb5fa70$150b83513408ad77e79952a3e62067703ada78c69d755c9e739a19ce64e1f8aa01a33c70dbfcba09ce5e46a8e09dee6244b5e128aea55f17d4d8e2afb16162b0	f
+4	Receiving Accountant	accountant	ACCOUNTANT	USR-2	2026-11-19 11:45:26.877+08	2026-11-19 11:45:26.877+08	scrypt$4fbe5ac179041e970c1160c7227f9494$4b6d06797b7fbd80259630e81c0fd8b7de75b8d9dd4970ecd8f4d022569217ada181f2e32880b7d8c7f2aa079f9d6d856bca421127b869bef0e5c42247cd980c	f
+5	Kitchen Lead	kitchen	KITCHEN	USR-2	2026-11-19 11:45:27.024+08	2026-11-19 11:45:27.024+08	scrypt$8c81e487f21234101a35cf82717ae4d4$2c8aa6f2279448f4719e35e8e4d6e1e12863ead19211bfb6214bf667ac5cca0acae05754a04adad80e0898840baffe675e33cbf48a4ce7464510b32946c85cd1	f
+6	Service Waiter	waiter	WAITER	USR-2	2026-11-19 11:45:27.158+08	2026-11-19 11:45:27.158+08	scrypt$f139cd9de647f296532a4c60d76d5ad2$8a31b2779f699010ed062873f86a2303b20c3d85e1007cb7e62297c8036c91a02c23fff9da8257f6811764380af88d4e9dc47ed18b0642582ac0d0403b6cb50b	f
+7	Online Marketing	online_marketing	ONLINE_MARKETING	USR-2	2026-11-19 11:45:27.362+08	2026-11-19 11:45:27.362+08	scrypt$f288335b0f1218c1bfdbaabf82118df8$e6dffe050479168f47d63a869d1181e1854d1e55a296491b6e52a278e5946b16d80cf9e65ffccf44dc899de88012e2a90b97c20116866ea008f1452a94d09655	f
+8	Michael Angelo Ardeño Bejona	mike	OWNER	owner-1	2026-11-19 12:11:27.608+08	2026-11-19 12:11:27.608+08	scrypt$aaee3f4fe2147d7f5b68814035531781$05d968eb951fd9b8d13f35fb6584e3f59ef90e26337db72ec9113ec664b4f002ba8e9ce77bd42211ec50b828fe3f0d00816392323fbc3903340c17b865518bb9	f
 \.
 
 
@@ -2596,7 +2554,7 @@ COPY public.purchase_invoice_items (purchase_request_id, stock_item_id, unit, qu
 -- Data for Name: purchase_invoices; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-COPY public.purchase_invoices (purchase_request_id, reference, amount, due_date, file, filename, recorded_by, updated_at, invoice_date, adjustment, invoice_time) FROM stdin;
+COPY public.purchase_invoices (purchase_request_id, reference, amount, due_date, file, filename, recorded_by, updated_at, invoice_date, invoice_time, adjustment) FROM stdin;
 \.
 
 
@@ -2615,8 +2573,8 @@ COPY public.purchase_items (id, purchase_request_id, stock_item_id, kilos, estim
 --
 
 COPY public.purchase_requests (id, reference, request_id, supplier_id, status, total_estimate, prepared_by, approved_by, created_at, approved_at, due_date, invoice_description) FROM stdin;
-1	PR-20261015-C90718	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:03:43.738+08	2026-10-16 03:03:43.745+08	\N	
-2	PR-20261015-8C5EAB	\N	1	APPROVED	0	accountant-1	manager-1	2026-10-16 03:15:29.851+08	2026-10-16 03:15:29.854+08	\N	
+1	PR-20261015-C90718	\N	1	APPROVED	0	USR-4	USR-3	2026-10-16 03:03:43.738+08	2026-10-16 03:03:43.745+08	\N	
+2	PR-20261015-8C5EAB	\N	1	APPROVED	0	USR-4	USR-3	2026-10-16 03:15:29.851+08	2026-10-16 03:15:29.854+08	\N	
 \.
 
 
@@ -2631,7 +2589,6 @@ COPY public.request_items (id, request_id, stock_item_id, kilos, unit_price, des
 4	4	2	10	\N		\N
 5	5	2	20	\N		\N
 6	6	1	12	\N		\N
-7	7	1	6	350.00	Shrimp	kg
 \.
 
 
@@ -2640,13 +2597,12 @@ COPY public.request_items (id, request_id, stock_item_id, kilos, unit_price, des
 --
 
 COPY public.requests (id, reference, service, requested_by, approved_by, status, notes, created_at, approved_at, received_by, received_at, replenishment_stock_item_id, forecast_basis) FROM stdin;
-4	RF-20261016-C08997	LUNCH	kitchen-1	manager-1	PENDING_FULFILLMENT	\N	2026-10-16 23:45:35.615+08	2026-10-17 00:16:52.803+08	\N	\N	\N	\N
-6	RF-20261019-B36388	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-19 13:48:07.722+08	\N	\N	\N	\N	\N
-5	RF-20261018-ADE929	LUNCH	kitchen-1	\N	DECLINED	\N	2026-10-18 09:27:34.99+08	\N	\N	\N	\N	\N
-3	RF-20261015-03F8D8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:15:29.844+08	\N	\N	\N	\N	\N
-2	RF-20261015-E1D0A8	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 03:03:43.724+08	\N	\N	\N	\N	\N
-1	RF-20261015-FD2104	DINNER	kitchen-1	\N	DECLINED	\N	2026-10-16 02:49:48.33+08	\N	\N	\N	\N	\N
-7	AUTO-RF-1794788944541-fd1383b3	REPLENISHMENT	kitchen-1	\N	DRAFT	Automatic two-week replenishment proposal. Admin approval required.	2026-11-16 08:29:04.513013+08	\N	\N	\N	1	{"days": 30, "target": 13.066666666666666, "onOrder": 6, "consumed": 28, "available": 2, "suggested": 6, "bufferDays": 14, "averageDaily": 0.9333333333333333}
+6	RF-20261019-B36388	LUNCH	USR-5	\N	DECLINED	\N	2026-10-19 13:48:07.722+08	\N	\N	\N	\N	\N
+5	RF-20261018-ADE929	LUNCH	USR-5	\N	DECLINED	\N	2026-10-18 09:27:34.99+08	\N	\N	\N	\N	\N
+3	RF-20261015-03F8D8	DINNER	USR-5	\N	DECLINED	\N	2026-10-16 03:15:29.844+08	\N	\N	\N	\N	\N
+2	RF-20261015-E1D0A8	DINNER	USR-5	\N	DECLINED	\N	2026-10-16 03:03:43.724+08	\N	\N	\N	\N	\N
+1	RF-20261015-FD2104	DINNER	USR-5	\N	DECLINED	\N	2026-10-16 02:49:48.33+08	\N	\N	\N	\N	\N
+4	RF-20261016-C08997	LUNCH	USR-5	USR-3	PENDING_FULFILLMENT	\N	2026-10-16 23:45:35.615+08	2026-10-17 00:16:52.803+08	\N	\N	\N	\N
 \.
 
 
@@ -2666,8 +2622,6 @@ COPY public.reversible_entries (receipt_id, source_type, source_reference) FROM 
 9	BATCH	BATCH-20261016-80624A
 10	SERVICE_LOG	SERVICE-1
 11	BATCH	BATCH-20261019-05C300
-16	BATCH	BATCH-20261116-02BDF2
-17	BATCH	BATCH-20261116-7ADD42
 \.
 
 
@@ -2793,12 +2747,7 @@ b971a34e-5321-47fa-8978-ea33d8cef1cd	["owner-1","/api/requests/5/decline",{}]	20
 e5a69be9-f52b-40db-9570-b96f7ec0c1f2	["owner-1","/api/requests/3/decline",{}]	200	{"request":{"id":3,"reference":"RF-20261015-03F8D8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:15:29.844Z","approved_at":null,"received_by":null,"received_at":null}}
 a7c52e15-9d42-401e-8bfa-10d096b327e3	["owner-1","/api/requests/2/decline",{}]	200	{"request":{"id":2,"reference":"RF-20261015-E1D0A8","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T19:03:43.724Z","approved_at":null,"received_by":null,"received_at":null}}
 507a95b1-ae5c-46e8-bc15-f16adc604856	["owner-1","/api/requests/1/decline",{}]	200	{"request":{"id":1,"reference":"RF-20261015-FD2104","service":"DINNER","requested_by":"kitchen-1","approved_by":null,"status":"DECLINED","notes":null,"created_at":"2026-10-15T18:49:48.330Z","approved_at":null,"received_by":null,"received_at":null}}
-55f711d4-490d-4136-a425-e93803682fa3	["owner-1","/api/custody/11/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":12,"receipt_number":"ACK-20261116-79746F","source_type":"BATCH","source_reference":"BATCH-20261019-05C300","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":11,"created_at":"2026-11-16T00:15:28.109Z"}}
-f5111883-45c7-40c9-a134-74a4b452b7f3	["owner-1","/api/custody/11/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":13,"receipt_number":"ACK-20261116-224D4F","source_type":"BATCH","source_reference":"BATCH-20261019-05C300","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":11,"created_at":"2026-11-16T00:16:52.130Z"}}
-e1860bc4-915a-4c2d-bdc8-896a04e1595c	["owner-1","/api/custody/10/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":14,"receipt_number":"ACK-20261116-DEA358","source_type":"SERVICE_LOG","source_reference":"SERVICE-1","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":10,"created_at":"2026-11-16T00:16:58.300Z"}}
-ace826f9-3fd7-4a40-9ba5-352ac0ad8e42	["owner-1","/api/custody/9/correct",{"condition":"sa","deviceId":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de"}]	201	{"receipt":{"id":15,"receipt_number":"ACK-20261116-3CA6D1","source_type":"BATCH","source_reference":"BATCH-20261016-80624A","action":"CORRECTION","actor_id":"owner-1","actor_role":"OWNER","station":"Owner PC","device_id":"e8fc2c3e-96b7-4314-9de6-bdf7e71171de","items_json":"[]","kilos":0,"condition":"sa","photo_path":null,"correction_of":9,"created_at":"2026-11-16T00:18:11.379Z"}}
-30dad2d0-788e-4c24-bd1a-d4ae6fbfd253	["kitchen-1","/api/batches",{"stockItemId":1,"dishId":6,"rawKilos":10,"cookedKilos":10,"freezerKilos":0,"service":"LUNCH","deviceId":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5"}]	201	{"batch":{"id":3,"reference":"BATCH-20261116-02BDF2","stock_item_id":1,"raw_kilos":10,"cooked_kilos":10,"freezer_kilos":0,"service":"LUNCH","created_by":"kitchen-1","created_at":"2026-11-16T00:28:53.892Z","dish_id":6},"receipt":{"id":16,"receipt_number":"ACK-20261116-1BD56A","source_type":"BATCH","source_reference":"BATCH-20261116-02BDF2","action":"RAW_RELEASED_TO_COOK","actor_id":"kitchen-1","actor_role":"KITCHEN","station":"Kitchen PC","device_id":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5","items_json":"[{\\"stockItemId\\":1,\\"dishId\\":6,\\"rawKilos\\":10,\\"cookedKilos\\":10,\\"freezerKilos\\":0}]","kilos":10,"condition":"COOKING_STARTED","photo_path":null,"correction_of":null,"created_at":"2026-11-16T00:28:53.905Z"}}
-f255f6a6-70cc-4e43-a39e-d0a33c1c6753	["kitchen-1","/api/batches",{"stockItemId":1,"dishId":6,"rawKilos":18,"cookedKilos":18,"freezerKilos":0,"service":"LUNCH","deviceId":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5"}]	201	{"batch":{"id":4,"reference":"BATCH-20261116-7ADD42","stock_item_id":1,"raw_kilos":18,"cooked_kilos":18,"freezer_kilos":0,"service":"LUNCH","created_by":"kitchen-1","created_at":"2026-11-16T00:29:04.517Z","dish_id":6},"receipt":{"id":17,"receipt_number":"ACK-20261116-B4036C","source_type":"BATCH","source_reference":"BATCH-20261116-7ADD42","action":"RAW_RELEASED_TO_COOK","actor_id":"kitchen-1","actor_role":"KITCHEN","station":"Kitchen PC","device_id":"eed6695f-f5a3-4c33-9700-e4f24a8bd5b5","items_json":"[{\\"stockItemId\\":1,\\"dishId\\":6,\\"rawKilos\\":18,\\"cookedKilos\\":18,\\"freezerKilos\\":0}]","kilos":18,"condition":"COOKING_STARTED","photo_path":null,"correction_of":null,"created_at":"2026-11-16T00:29:04.519Z"}}
+57e0e5ba-f5cf-4be6-bbda-b2121fc8b2f6	1b43db50d443e5be005b670942ad853cf23d284e8a855f57e39b03cb4009e4dc	201	{"person":{"id":8,"userId":"USR-8","fullName":"Michael Angelo Ardeño Bejona","username":"mike","role":"OWNER"}}
 \.
 
 
@@ -2807,7 +2756,7 @@ f255f6a6-70cc-4e43-a39e-d0a33c1c6753	["kitchen-1","/api/batches",{"stockItemId":
 --
 
 COPY public.service_logs (id, kind, stock_item_id, kilos, service, decision, reason, actor_id, created_at, batch_id) FROM stdin;
-1	DISPLAY	2	1	LUNCH	\N	\N	kitchen-1	2026-10-18 09:27:22.147+08	\N
+1	DISPLAY	2	1	LUNCH	\N	\N	USR-5	2026-10-18 09:27:22.147+08	\N
 \.
 
 
@@ -2827,13 +2776,24 @@ dish_ingredient_links_v1	installed
 
 
 --
+-- Data for Name: station_account_migrations; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.station_account_migrations (source_user_id, target_user_id, migrated_at, moved_references, counts_json) FROM stdin;
+owner-1	USR-2	2026-11-19 11:45:27.371106+08	111	{"audit_log.actor_id": 104, "people_accounts.created_by": 7}
+manager-1	USR-3	2026-11-19 11:45:27.371106+08	25	{"audit_log.actor_id": 13, "payments.approved_by": 2, "requests.approved_by": 1, "alerts.acknowledged_by": 5, "custody_receipts.actor_id": 2, "purchase_requests.approved_by": 2}
+accountant-1	USR-4	2026-11-19 11:45:27.371106+08	43	{"audit_log.actor_id": 22, "payments.prepared_by": 3, "payments.released_by": 2, "deliveries.received_by": 4, "custody_receipts.actor_id": 6, "inventory_ledger.actor_id": 4, "purchase_requests.prepared_by": 2}
+kitchen-1	USR-5	2026-11-19 11:45:27.371106+08	23	{"audit_log.actor_id": 11, "batches.created_by": 2, "requests.requested_by": 6, "service_logs.actor_id": 1, "custody_receipts.actor_id": 3}
+waiter-1	USR-6	2026-11-19 11:45:27.371106+08	0	{}
+marketing-1	USR-7	2026-11-19 11:45:27.371106+08	0	{}
+\.
+
+
+--
 -- Data for Name: stock_items; Type: TABLE DATA; Schema: public; Owner: -
 --
 
 COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, reorder_point, usual_price, item_type, current_price, price_updated_at) FROM stdin;
-31	Crabs (Medium)	raw food	kg	0	0	0	0	280	RAW	280	2026-11-15 16:01:40.45092+08
-32	Guso	raw food	kg	0	0	0	0	55	RAW	55	2026-11-15 16:01:40.451906+08
-33	Litob	raw food	kg	0	0	0	0	250	RAW	250	2026-11-15 16:01:40.452788+08
 6	Champorado	raw food	kg	0	0	0	0	0	DISH	0	\N
 7	Chicharon Chicken Skin	raw food	kg	0	0	0	0	0	DISH	0	\N
 8	Corn Soup	raw food	kg	0	0	0	0	0	DISH	0	\N
@@ -2854,51 +2814,11 @@ COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, r
 23	Pork Humba	raw food	kg	0	0	0	0	0	DISH	0	\N
 24	Sinigang Bangus Belly	raw food	kg	0	0	0	0	0	DISH	0	\N
 25	Tahong Guisado	raw food	kg	0	0	0	0	0	DISH	0	\N
+1	Shrimp	raw food	kg	30	0	0	10	350	RAW	350	\N
 2	Fish	raw food	kg	15	10	0	8	280	RAW	280	\N
 3	Vegetables	raw food	kg	25	0	0	8	120	RAW	120	\N
 5	Ice	grocery (food & non-food)	kg	56	0	0	10	25	RAW	25	\N
 4	Humba men	raw food	kg	18	0	12	5	240	DISH	240	\N
-26	Chicken skin	raw food	kg	0	0	0	0	125	RAW	125	2026-11-15 16:01:40.436457+08
-27	CLQ	raw food	kg	0	0	0	0	145	RAW	145	2026-11-15 16:01:40.446546+08
-28	Pork adobo cut	raw food	kg	0	0	0	0	230	RAW	230	2026-11-15 16:01:40.447586+08
-29	Bangus belly	raw food	kg	0	0	0	0	230	RAW	230	2026-11-15 16:01:40.448848+08
-30	Crabs	raw food	kg	0	0	0	0	285	RAW	285	2026-11-15 16:01:40.450005+08
-34	Scallop whole	raw food	kg	0	0	0	0	80	RAW	80	2026-11-15 16:01:40.453638+08
-35	Tahong (mussels)	raw food	kg	0	0	0	0	120	RAW	120	2026-11-15 16:01:40.455791+08
-36	Talaba	raw food	kg	0	0	0	0	52.5	RAW	52.5	2026-11-15 16:01:40.457114+08
-37	Tuna panga (Medium)	raw food	kg	0	0	0	0	190	RAW	190	2026-11-15 16:01:40.458294+08
-38	Tuna panga (Small)	raw food	kg	0	0	0	0	165	RAW	165	2026-11-15 16:01:40.459389+08
-39	Butter	raw food	pack	0	0	0	0	49.5	RAW	49.5	2026-11-15 16:01:40.460504+08
-40	Cheese	raw food	pack	0	0	0	0	148	RAW	148	2026-11-15 16:01:40.461716+08
-41	Gulaman (Green)	raw food	pc	0	0	0	0	18	RAW	18	2026-11-15 16:01:40.462762+08
-42	Gulaman (White)	raw food	pc	0	0	0	0	18	RAW	18	2026-11-15 16:01:40.463931+08
-43	Tanghon	raw food	pack	0	0	0	0	94.5	RAW	94.5	2026-11-15 16:01:40.464716+08
-44	Brown sugar	raw food	kg	0	0	0	0	86.9	RAW	86.9	2026-11-15 16:01:40.465499+08
-45	White sugar	raw food	pack	0	0	0	0	40.2	RAW	40.2	2026-11-15 16:01:40.466609+08
-46	Condensed milk	raw food	can	0	0	0	0	41.3	RAW	41.3	2026-11-15 16:01:40.467491+08
-47	Evaporated milk	raw food	can	0	0	0	0	31	RAW	31	2026-11-15 16:01:40.469082+08
-48	Nestle iced tea	raw food	pc	0	0	0	0	19.3	RAW	19.3	2026-11-15 16:01:40.470012+08
-49	Whole kernel corn	raw food	can	0	0	0	0	41.2	RAW	41.2	2026-11-15 16:01:40.470996+08
-50	Ketchup	raw food	kg	0	0	0	0	72.5	RAW	72.5	2026-11-15 16:01:40.472154+08
-51	Oyster sauce	raw food	bottle	0	0	0	0	385	RAW	385	2026-11-15 16:01:40.473368+08
-52	Soy sauce	raw food	gal	0	0	0	0	205	RAW	205	2026-11-15 16:01:40.474304+08
-53	Vinegar	raw food	gal	0	0	0	0	167	RAW	167	2026-11-15 16:01:40.47523+08
-54	Chicken cubes	raw food	box	0	0	0	0	72.3	RAW	72.3	2026-11-15 16:01:40.476575+08
-55	Ginisang mix	raw food	box	0	0	0	0	67.2	RAW	67.2	2026-11-15 16:01:40.477524+08
-56	Magic sarap	raw food	box	0	0	0	0	77.8	RAW	77.8	2026-11-15 16:01:40.47829+08
-57	Salt	raw food	kg	0	0	0	0	21.5	RAW	21.5	2026-11-15 16:01:40.479058+08
-58	Vitsin	raw food	kg	0	0	0	0	236	RAW	236	2026-11-15 16:01:40.480111+08
-59	Sesame oil	raw food	bottle	0	0	0	0	330	RAW	330	2026-11-15 16:01:40.481535+08
-60	Alcohol	grocery (food & non-food)	gal	0	0	0	0	435	RAW	435	2026-11-15 16:01:40.482712+08
-61	Dish liquid	grocery (food & non-food)	bottle	0	0	0	0	99.5	RAW	99.5	2026-11-15 16:01:40.483897+08
-62	Downy	grocery (food & non-food)	pack	0	0	0	0	69.5	RAW	69.5	2026-11-15 16:01:40.48472+08
-63	Garbage bag	grocery (food & non-food)	roll	0	0	0	0	124	RAW	124	2026-11-15 16:01:40.485598+08
-64	Gasul	grocery (food & non-food)	kg	0	0	0	0	50	RAW	50	2026-11-15 16:01:40.486498+08
-65	Plastic bag (L)	grocery (food & non-food)	pack	0	0	0	0	246	RAW	246	2026-11-15 16:01:40.487569+08
-66	Plastic gloves	grocery (food & non-food)	pack	0	0	0	0	71.1	RAW	71.1	2026-11-15 16:01:40.488698+08
-67	Powder	grocery (food & non-food)	pack	0	0	0	0	40.4	RAW	40.4	2026-11-15 16:01:40.489639+08
-68	Uling	grocery (food & non-food)	sack	0	0	0	0	450	RAW	450	2026-11-15 16:01:40.490399+08
-1	Shrimp	raw food	kg	2	0	0	10	350	RAW	350	2026-11-15 16:01:40.454498+08
 \.
 
 
@@ -2919,10 +2839,6 @@ COPY public.suppliers (id, name, source_type, active, bank_name, category, accou
 --
 
 COPY public.table_bookings (id, reference, table_id, service_date, service, customer_name, phone, guests, status, submission_key, fingerprint, created_at, updated_at, bundle_id, payment_state, hold_expires_at, payment_reference, payment_amount, payment_submitted_at, payment_reviewed_by, payment_reviewed_at, price_per_guest, booking_total, down_payment, arrival_time, reserved_seats) FROM stdin;
-1	TB-FA413058-EDF8-4207-BBE6-10F5993573E6	2	2026-11-16	LUNCH	Kaleb	9560352983	1	BOOKED	b78a8e97a1a504084c877f7f7dfb95956c62	d1177dced57e9ef1257653fd66f941322cb7b4271c2112da453d15009e748e41	2026-11-16 11:02:53.442508+08	2026-11-16 11:02:53.442508+08	\N	NONE	\N	\N	\N	\N	\N	\N	549.00	549.00	0.00	\N	1
-2	TB-AD34F926-7FEA-4A9D-8D1F-4264F49EE85F	4	2026-11-16	LUNCH	Kail	9560352983	4	SEATED	02896f691435997e5d99a0f3d67e6f0e5b44	049095f02a0036d01ebc4969392352d3d9471d3a6544d207490bc39e4b2f0fcf	2026-11-16 11:03:15.764743+08	2026-11-16 11:20:16.879867+08	\N	CONFIRMED	2026-11-16 11:33:15.764+08	123123123123123123123	1098.00	2026-11-16 11:11:12.765339+08	accountant-1	2026-11-16 11:12:03.432022+08	549.00	2196.00	1098.00	\N	4
-3	TB-669FD04A-D523-488D-9E3E-8CE49EE30D1A	2	2026-11-16	LUNCH	Kaleb	9560352983	1	BOOKED	d6f6bb70a2510333775af72c7c923f2e54ef	4987bd6105f1f06b2db69c40d41ad3e7384149f785476194efac09e1d0120261	2026-11-16 11:42:15.589767+08	2026-11-16 11:42:15.589767+08	\N	NONE	\N	\N	\N	\N	\N	\N	549.00	549.00	0.00	17:30	1
-4	TB-50B4A76E-D6E5-40E2-8352-E6311294E45C	13	2026-11-16	LUNCH	yaoming	9560352983	10	BOOKED	1bea4f9bfb9076c464de0b8739c2fab6473e	9c1833f91282e5e957b55c1e628a747876b3774f927179e057379f07071acdfd	2026-11-16 11:48:11.380275+08	2026-11-16 11:48:39.921861+08	\N	CONFIRMED	2026-11-16 12:18:11.38+08	12312312312312312	3000.00	2026-11-16 11:48:26.852675+08	accountant-1	2026-11-16 11:48:39.921861+08	549.00	5490.00	2745.00	12:50	10
 \.
 
 
@@ -2953,6 +2869,10 @@ accountant-1	Receiving Accountant	ACCOUNTANT	Accountant PC
 kitchen-1	Kitchen Lead	KITCHEN	Kitchen PC
 waiter-1	Service Waiter	WAITER	Waiter PC
 marketing-1	Online Marketing	ONLINE_MARKETING	Online Marketing
+USR-3	Operations Manager	MANAGER	MANAGER
+USR-4	Receiving Accountant	ACCOUNTANT	ACCOUNTANT
+USR-5	Kitchen Lead	KITCHEN	KITCHEN
+USR-2	Tong Owner	OWNER	OWNER
 \.
 
 
@@ -2960,7 +2880,7 @@ marketing-1	Online Marketing	ONLINE_MARKETING	Online Marketing
 -- Name: alerts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.alerts_id_seq', 6, true);
+SELECT pg_catalog.setval('public.alerts_id_seq', 5, true);
 
 
 --
@@ -2974,14 +2894,14 @@ SELECT pg_catalog.setval('public.approvals_id_seq', 1, false);
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 206, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 151, true);
 
 
 --
 -- Name: batches_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.batches_id_seq', 4, true);
+SELECT pg_catalog.setval('public.batches_id_seq', 2, true);
 
 
 --
@@ -2995,7 +2915,7 @@ SELECT pg_catalog.setval('public.bookings_id_seq', 1, false);
 -- Name: custody_receipts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.custody_receipts_id_seq', 17, true);
+SELECT pg_catalog.setval('public.custody_receipts_id_seq', 11, true);
 
 
 --
@@ -3016,7 +2936,7 @@ SELECT pg_catalog.setval('public.delivery_items_id_seq', 4, true);
 -- Name: dining_tables_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.dining_tables_id_seq', 168, true);
+SELECT pg_catalog.setval('public.dining_tables_id_seq', 14, true);
 
 
 --
@@ -3065,7 +2985,7 @@ SELECT pg_catalog.setval('public.inventory_ledger_id_seq', 4, true);
 -- Name: item_price_history_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.item_price_history_id_seq', 44, true);
+SELECT pg_catalog.setval('public.item_price_history_id_seq', 1, false);
 
 
 --
@@ -3079,7 +2999,7 @@ SELECT pg_catalog.setval('public.kitchen_handoff_reconciliations_id_seq', 1, fal
 -- Name: kitchen_supply_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.kitchen_supply_items_id_seq', 1794, true);
+SELECT pg_catalog.setval('public.kitchen_supply_items_id_seq', 78, true);
 
 
 --
@@ -3107,7 +3027,7 @@ SELECT pg_catalog.setval('public.payments_id_seq', 3, true);
 -- Name: people_accounts_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.people_accounts_id_seq', 1, true);
+SELECT pg_catalog.setval('public.people_accounts_id_seq', 8, true);
 
 
 --
@@ -3128,14 +3048,14 @@ SELECT pg_catalog.setval('public.purchase_requests_id_seq', 2, true);
 -- Name: request_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.request_items_id_seq', 7, true);
+SELECT pg_catalog.setval('public.request_items_id_seq', 6, true);
 
 
 --
 -- Name: requests_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.requests_id_seq', 7, true);
+SELECT pg_catalog.setval('public.requests_id_seq', 6, true);
 
 
 --
@@ -3149,7 +3069,7 @@ SELECT pg_catalog.setval('public.service_logs_id_seq', 1, true);
 -- Name: stock_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.stock_items_id_seq', 68, true);
+SELECT pg_catalog.setval('public.stock_items_id_seq', 25, true);
 
 
 --
@@ -3163,7 +3083,7 @@ SELECT pg_catalog.setval('public.suppliers_id_seq', 4, true);
 -- Name: table_bookings_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.table_bookings_id_seq', 4, true);
+SELECT pg_catalog.setval('public.table_bookings_id_seq', 1, false);
 
 
 --
@@ -3445,6 +3365,22 @@ ALTER TABLE ONLY public.kitchen_supply_movements
 
 
 --
+-- Name: login_attempts login_attempts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.login_attempts
+    ADD CONSTRAINT login_attempts_pkey PRIMARY KEY (bucket);
+
+
+--
+-- Name: login_sessions login_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.login_sessions
+    ADD CONSTRAINT login_sessions_pkey PRIMARY KEY (token_hash);
+
+
+--
 -- Name: payment_invoice_reads payment_invoice_reads_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3602,6 +3538,14 @@ ALTER TABLE ONLY public.service_logs
 
 ALTER TABLE ONLY public.settings
     ADD CONSTRAINT settings_pkey PRIMARY KEY (key);
+
+
+--
+-- Name: station_account_migrations station_account_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.station_account_migrations
+    ADD CONSTRAINT station_account_migrations_pkey PRIMARY KEY (source_user_id);
 
 
 --
@@ -4111,6 +4055,14 @@ ALTER TABLE ONLY public.kitchen_supply_movements
 
 
 --
+-- Name: login_sessions login_sessions_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.login_sessions
+    ADD CONSTRAINT login_sessions_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.people_accounts(id) ON DELETE CASCADE;
+
+
+--
 -- Name: payment_invoice_reads payment_invoice_reads_purchase_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4418,5 +4370,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict tCfDpS3RIUr50Oa076Ibffv7JUb4vXR7XW0tzJfVOVECDhZTLbrDQBC82A4mzl0
+\unrestrict wdPdjX7ZB6lngpifZRtIs6WkATQQLGTOeQN0cw81gICihXvs3EODcNqcEPhfEPL
 

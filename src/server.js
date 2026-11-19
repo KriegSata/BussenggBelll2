@@ -290,6 +290,20 @@ async function route(req, res) {
         return await json(res,error.status,{error:error.message});
       }
     }
+    if (pathname === '/api/booking-schedule') {
+      if(!req.headers['x-user-id'])return await json(res,401,{error:'Staff access required.'});
+      const user=await requireUser(req,res,['OWNER','MANAGER']);if(!user)return;
+      const schedule=require('./booking-calendar');
+      if(req.method==='GET')return await json(res,200,await schedule.schedule(db));
+      if(req.method!=='POST')return await json(res,405,{error:'Method not allowed.'});
+      try{await db.exec('BEGIN');const result=await schedule.save(db,await parseJson(req));await audit(user,'BOOKING_SCHEDULE_UPDATED','booking_settings',1,{revision:result.revision});await db.exec('COMMIT');return await json(res,200,result);}
+      catch(error){await db.exec('ROLLBACK');if(!error.status)throw error;return await json(res,error.status,{error:error.message});}
+    }
+    if (pathname === '/api/public/booking-calendar') {
+      if(req.method!=='GET')return await json(res,405,{error:'Method not allowed.'});
+      try {return await json(res,200,await require('./booking-calendar').calendar(db,url.searchParams.get('month'),url.searchParams.get('service')));}
+      catch(error){if(!error.status)throw error;return await json(res,error.status,{error:error.message});}
+    }
     if (pathname === '/api/public/table-bookings' || pathname === '/api/table-bookings' || /^\/api\/table-bookings\/\d+$/.test(pathname)) {
       const booking = require('./table-bookings');
       const isPublic = pathname === '/api/public/table-bookings';

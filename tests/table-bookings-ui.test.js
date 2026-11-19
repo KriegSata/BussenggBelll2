@@ -5,6 +5,18 @@ const vm=require('node:vm');
 const {planTableBundle}=require('../public/booking-plan');
 const source=fs.readFileSync(require.resolve('../public/table-bookings.js'),'utf8');
 const render=source.slice(source.indexOf('  function render()'),source.indexOf('  async function load()'));
+test('guest page asks for confirmation before refresh or navigation',()=>{
+  let beforeUnload;
+  vm.runInNewContext(source.slice(source.indexOf("if (document.querySelector('#guest-booking-root'))")),{
+    document:{querySelector:()=>({})},
+    window:{addEventListener(name,handler){if(name==='beforeunload')beforeUnload=handler;}},
+    createTableBookings:()=>({load(){}})
+  });
+  const event={preventDefault(){this.prevented=true;}};
+  beforeUnload(event);
+  assert.equal(event.prevented,true);
+  assert.equal(event.returnValue,'');
+});
 function show(count,staff=false,unavailable=[],remaining={}) {
   const tables=[4,4,8,15,25].map((capacity,index)=>({id:index+1,name:'Seat '+(index+1),capacity,available_seats:remaining[index+1]??(unavailable.includes(index+1)?0:capacity),kind:capacity>=15?'ROOM':capacity===8?'LONG':'STANDARD',status:unavailable.includes(index+1)?'BOOKED':'AVAILABLE'}));
   const context={tables,planTableBundle,bundleDate:()=> '2026-11-19',guests:{value:String(count)},staff,date:{value:'2026-11-19'},service:{value:'LUNCH',selectedIndex:0,options:[{text:'Lunch'}]},grid:{},status:{},labels:{AVAILABLE:'Available',BOOKED:'Booked'},escape:String,today:()=> '2026-11-16'};

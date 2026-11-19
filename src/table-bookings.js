@@ -2,6 +2,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { planTableBundle } = require('../public/booking-plan');
 
 async function install(db) {
+  await require('./booking-calendar').install(db);
   await db.exec(`CREATE TABLE IF NOT EXISTS dining_tables (
     id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE, capacity INTEGER NOT NULL CHECK (capacity > 0),
     kind TEXT NOT NULL CHECK (kind IN ('LONG','STANDARD','ROOM')));
@@ -101,6 +102,7 @@ async function book(db, body) {
     return { reference:previous.reference,paymentState:previous.payment_state,expiresAt:previous.hold_expires_at,status:previous.status };
   }
   if (date < today()) fail('Choose today or a future date.');
+  await require('./booking-calendar').validateVisit(db,date,service,arrivalTime);
   // Every creation runs in a transaction; lock capacities before counting seats across server processes.
   await db.prepare('SELECT id FROM dining_tables ORDER BY id FOR UPDATE').all();
   const available=(await list(db,date,service)).tables;

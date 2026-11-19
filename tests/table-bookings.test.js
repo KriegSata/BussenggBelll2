@@ -42,7 +42,7 @@ test('guest booking is retry safe and competing reservations cannot double book 
   assert.equal(publicTable.status,'AVAILABLE');assert.equal(publicTable.available_seats,3);assert.equal(publicTable.phone,undefined);assert.equal(publicTable.customer_name,undefined);
   const staff=(await call(`/api/table-bookings?date=${today}&service=LUNCH`,null,'waiter-1')).body.tables.find(t=>t.id===body.tableId);
   assert.equal(staff.bookings[0].phone,body.phone);assert.equal(staff.bookings[0].booking_id,booked.id);assert.equal(staff.bookings[0].arrival_time,'12:30');
-  assert.equal((await call('/api/public/table-bookings',{...body,service:'DINNER',key:randomUUID()})).status,201);
+  assert.equal((await call('/api/public/table-bookings',{...body,service:'DINNER',arrivalTime:'18:30',key:randomUUID()})).status,201);
 });
 
 test('validate capacities, dates, service, name and phone before booking',async()=>{

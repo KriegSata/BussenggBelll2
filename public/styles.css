@@ -1947,3 +1947,68 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 .booking-payment-submit { width:100% }
 .booking-payment-footer { display:flex; justify-content:flex-end; margin-top:16px; padding-top:16px; border-top:1px solid var(--border) }
 @media(max-width:480px) { .booking-payment-dialog .form-grid { grid-template-columns:1fr } .booking-payment-summary { padding:16px } }
+
+.booking-guide { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:16px 0 }
+.booking-guide p { flex:1; min-width:180px; margin:0; color:var(--text-muted); font-size:.875rem }
+.booking-saved-list { display:grid; gap:8px; margin-top:16px }
+.booking-saved-item { text-align:left; overflow-wrap:anywhere; font-size:.875rem }
+.booking-payment-card .section-heading { flex-wrap:wrap; gap:12px }
+.booking-visit-summary { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; margin:20px 0 }
+.booking-visit-summary p { margin:0; flex:1; min-width:180px }
+.booking-visit-dialog { width:min(640px,calc(100vw - 24px)); border:1px solid var(--border); border-radius:var(--radius); background:var(--surface) }
+.booking-visit-dialog::backdrop { background:var(--overlay) }
+.booking-visit-dialog h2 { margin:0 }
+.booking-visit-dialog label { font-size:.875rem }
+.booking-visit-dialog .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+.booking-visit-dialog input,.booking-visit-dialog select { width:100%; min-width:0 }
+.booking-visit-dialog [type="submit"] { width:100%; margin-top:16px }
+.booking-calendar { margin:16px 0; padding:12px; border:1px solid var(--border); border-radius:var(--control-radius); min-width:0 }
+.booking-calendar-heading { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.booking-calendar-heading strong { text-align:center; font-size:1rem }
+.booking-calendar-heading button { padding:8px; font-size:.875rem }
+.booking-calendar-week,.booking-calendar-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px }
+.booking-calendar-week { text-align:center; margin:12px 0 8px; font-size:.875rem; color:var(--text-muted) }
+.booking-calendar-day { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:6px 1px; min-height:64px; border:1px solid var(--border); border-radius:6px; font-weight:400 }
+.booking-calendar-day strong { font-size:1rem }
+.booking-calendar-day span { font-size:.75rem }
+.calendar-low { background:#e3f4e8; color:#175534 }
+.calendar-medium { background:#fff4cc; color:#6c5000 }
+.calendar-high { background:#ffe3df; color:#8b211b }
+.calendar-closed { background:#e9edf2; color:#4e5a6b }
+.booking-calendar-day[aria-pressed="true"] { outline:3px solid var(--text); outline-offset:1px }
+.booking-calendar-day:disabled { opacity:.5 }
+.booking-calendar-legend { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; font-size:.875rem }
+.booking-calendar-legend span { padding:3px 7px; border-radius:5px }
+.booking-calendar-note { color:var(--text-muted); font-size:.875rem }
+.booking-schedule-week { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px }
+.booking-schedule-day { border:1px solid var(--border); border-radius:var(--radius); padding:16px; min-width:0 }
+.booking-schedule-day h4 { margin:0 0 12px }
+.booking-schedule-day fieldset { min-width:0; padding:12px; border:1px solid var(--border); border-radius:var(--control-radius) }
+.booking-schedule-day .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.booking-schedule-day input[type="time"] { width:100%; min-width:0 }
+.booking-schedule-open { display:flex; align-items:center; gap:8px }
+.booking-schedule-open input { width:20px; min-height:24px }
+.booking-schedule-date { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:12px 0 }
+#booking-schedule-root form>fieldset { border:1px solid var(--border); border-radius:var(--radius); padding:16px; margin:20px 0; min-width:0 }
+@media(max-width:420px) { .booking-calendar { padding:8px } .booking-calendar-days { gap:3px } .booking-calendar-day span { font-size:.65rem } .booking-visit-dialog { padding:16px } }
+
+.booking-visit-dialog { padding:18px; max-height:calc(100dvh - 24px) }
+.booking-visit-dialog .approval-dialog-heading { margin-bottom:8px; align-items:center }
+.booking-visit-dialog h2 { font-size:1.25rem }
+.booking-visit-dialog form { margin:0 }
+.booking-visit-dialog .form-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px }
+.booking-visit-dialog .form-grid label { min-width:0; margin:0 }
+.booking-visit-dialog .form-grid input,.booking-visit-dialog .form-grid select { font-size:1rem }
+.booking-visit-dialog .booking-calendar { margin:8px 0; padding:10px }
+.booking-visit-dialog .booking-calendar-day { min-height:44px; padding:4px 1px }
+.booking-visit-dialog .booking-calendar-day span { display:none }
+.booking-visit-dialog .booking-calendar-week { margin:8px 0 6px }
+.booking-visit-dialog .booking-calendar-legend { gap:6px; margin-top:8px }
+.booking-visit-dialog [data-calendar-status]:empty,.booking-visit-dialog [data-visit-date]:empty { display:none }
+.booking-visit-dialog [data-visit-date] { margin:8px 0; font-size:.875rem }
+.booking-visit-dialog [type="submit"] { position:sticky; bottom:0; margin-top:12px; min-height:48px }
+@media(max-height:700px) { .booking-visit-dialog .booking-calendar-day { min-height:36px } .booking-visit-dialog .booking-calendar-heading button { min-height:40px } }
+
+#reports-payment-history-home #payment-history-section { border:0; border-radius:0; box-shadow:none; background:#fff; padding:0; margin:0 }
+#reports-payment-history-home .payment-history-footer { padding:12px 20px }
+#reports-payment-history-home #payment-history-section > h3 { display:none }

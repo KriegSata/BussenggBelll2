@@ -1,0 +1,14 @@
+{
+  "configured": true,
+  "weekly": {
+    "0": {"LUNCH":{"start":"11:00","end":"14:00"},"DINNER":{"start":"17:00","end":"21:00"}},
+    "1": {"LUNCH":{"start":"11:00","end":"14:00"},"DINNER":{"start":"17:00","end":"21:00"}},
+    "2": {"LUNCH":{"start":"11:00","end":"14:00"},"DINNER":{"start":"17:00","end":"21:00"}},
+    "3": {"LUNCH":{"start":"11:00","end":"14:00"},"DINNER":{"start":"17:00","end":"21:00"}},
+    "4": {"LUNCH":{"start":"11:00","end":"14:00"},"DINNER":{"start":"17:00","end":"21:00"}},
+    "5": {"LUNCH":{"start":"11:00","end":"14:00"},"DINNER":{"start":"17:00","end":"21:00"}},
+    "6": {"LUNCH":{"start":"11:00","end":"14:00"},"DINNER":{"start":"17:00","end":"21:00"}}
+  },
+  "closedDates": [],
+  "annualClosedDates": ["12-25", "01-01"]
+}

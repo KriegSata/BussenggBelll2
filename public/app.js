@@ -6,7 +6,8 @@ const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delive
 const oversightRoles = ['MANAGER', 'OWNER'];
 titles.bookings = 'Table bookings';
 tasks.WAITER.push('bookings');
-const oversightTasks = tasks.MANAGER;
+const oversightTasks = [...tasks.MANAGER, 'bookings', 'bookingSchedule'];
+titles.bookingSchedule='Booking schedule';
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
 const store = {
   memory: new Map(),
@@ -493,6 +494,7 @@ function updateSummary(task) {
 async function setTask(task, focus = true) {
   if (state.busy) return;
   if (task === 'bookingPayments' && state.user.role !== 'ACCOUNTANT') return;
+  if (task === 'bookingSchedule' && !oversightRoles.includes(state.user.role)) return;
   if (task === 'bookings' && !['WAITER','MANAGER','OWNER'].includes(state.user.role)) return;
   if (state.user.role === 'ONLINE_MARKETING' && task !== 'overview') return;
   if (['pendingInvoices','editPrices','paymentHistory'].includes(task) && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
@@ -516,10 +518,11 @@ async function setTask(task, focus = true) {
     $(task === 'editPrices' ? '#edit-prices-page-content' : '#edit-prices-home').append($('#edit-prices-card'));
     updateEditPricePage();
   }
-  if (task === 'payments' || task === 'paymentHistory') {
-    $(task === 'paymentHistory' ? '#payment-history-page-content' : '#payment-history-home').append($('#payment-history-section'));
-    $('#payment-history-see-all').hidden = task === 'paymentHistory';
-    $('#payment-history-pagination').hidden = task !== 'paymentHistory';
+  if (task === 'payments' || task === 'paymentHistory' || task === 'reports') {
+    const historyHome = task === 'paymentHistory' ? '#payment-history-page-content' : task === 'reports' ? '#reports-payment-history-home' : '#payment-history-home';
+    $(historyHome).append($('#payment-history-section'));
+    $('#payment-history-see-all').hidden = task !== 'payments';
+    $('#payment-history-pagination').hidden = task === 'payments';
     if (previousTask !== task) paymentPage = 1;
   }
   $('#task-title').textContent = titles[task];
@@ -542,6 +545,7 @@ async function setTask(task, focus = true) {
     if (task === 'delivery') await deliveryOrders.load();
     if (task === 'bookings') await tableBookings.load();
     if (task === 'bookingPayments') await bookingPaymentReview.load();
+    if (task === 'bookingSchedule') await bookingSchedule.load();
     if (task === 'overview') { await loadOverview(); await loadKitchenMovementWidgets(); }
     if (task === 'inventory') await loadInventoryManager();
     if (task === 'dishes') await loadDishStatus();
@@ -549,7 +553,7 @@ async function setTask(task, focus = true) {
     if (task === 'editPrices' && (paymentDataUser !== state.user.id || !['payments','editPrices'].includes(previousTask))) await loadPayments();
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
-    if (task === 'reports') { await loadReports(); await loadKitchenMovementWidgets(); }
+    if (task === 'reports') { await loadReports(); await loadKitchenMovementWidgets(); await loadPayments(); }
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
     if (task === 'takeout') await takeout.load();
@@ -1024,7 +1028,7 @@ async function loadPayments(page = paymentPage) {
   $('#payments').innerHTML = '';
   $('#payments-page').textContent = 'Loading…';
   const query = new URLSearchParams({ page: String(page) });
-  if (state.task === 'paymentHistory') query.set('pageSize','8');
+  if (['paymentHistory', 'reports'].includes(state.task)) query.set('pageSize','8');
   const [{ payments, page: currentPage, totalPages, total }, { purchases }] = await Promise.all([api(`/api/payments?${query}`), api('/api/purchases?status=PENDING_PAYMENT')]);
   if (state.user.id !== userId || load !== paymentLoad) return;
   paymentDataUser = userId;
@@ -2025,6 +2029,7 @@ function useStation(user, initial = false) {
   deliveryOrders.reset();
   tableBookings.reset();
   bookingPaymentReview.reset();
+  bookingSchedule.reset();
   $('input[name="event-kind"][value="REFILL"]').nextElementSibling.textContent = user.role === 'WAITER' ? 'Received from Kitchen' : user.role === 'KITCHEN' ? 'Kitchen Out' : 'Refill';
   state.activityPeople = [];
   resetPersonForm();
@@ -2047,7 +2052,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
+  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people', 'bookingSchedule'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   if (hasOversightTab) allowed.push('bookings');
   $('#inventory-management').hidden = !hasOversightTab;
@@ -2646,6 +2651,7 @@ const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, c
 const deliveryOrders = createDeliveryOrders({api,state,$,$$,escapeHTML,renderDeliveryRows,deliveryRows,saveDraft,updateSummary,confirmAction,feedback,store,key});
 const tableBookings = createTableBookings({root:$('#table-bookings-root'),request:api,staff:true,active:()=>state.task==='bookings'&&['WAITER','MANAGER','OWNER'].includes(state.user?.role)});
 const bookingPaymentReview=createBookingPaymentReview({root:$('#booking-payment-review'),api,state,escapeHTML,feedback,confirmAction});
+const bookingSchedule=createBookingSchedule({root:$('#booking-schedule-root'),api,state});
 const kitchenSupplies = createKitchenSuppliesUI({ api, state, $, $$, escapeHTML, id });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 start();

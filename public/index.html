@@ -52,6 +52,9 @@
             <select id="override-task" aria-label="Override area">
               <option value="" selected disabled>Choose an area</option>
               <option value="request">Request stock</option>
+              <option value="payments">Pending invoices</option>
+              <option value="bookings">Table bookings</option>
+              <option value="bookingSchedule">Booking schedule</option>
               <option value="delivery">Receive delivery</option>
               <option value="batch">Log cooking</option>
               <option value="service">Log service</option>
@@ -65,6 +68,7 @@
         <div id="approvals-list" class="stack"></div>
       </section>
       <section class="view" data-panel="bookings"><div id="table-bookings-root"></div></section>
+      <section class="view" data-panel="bookingSchedule"><div id="booking-schedule-root"></div></section>
       <section class="view" data-panel="bookingPayments">
         <section id="booking-payment-review" class="card" hidden></section>
       </section>
@@ -321,6 +325,7 @@
             <details class="card table-card report-section"><summary><span>Request fulfillment times</span><span class="report-summary-value" id="fulfillment-averages"></span></summary><div id="fulfillment-table"></div></details>
             <details class="card table-card report-section"><summary><span>Service food-cost estimate</span><span class="report-summary-value" id="service-cost-summary"></span></summary><div id="service-cost-table"></div></details>
             <details class="card table-card report-section"><summary><span>Demand forecast</span><span class="report-summary-value" id="forecast-summary">Next 2 weeks · Based on 30 days</span></summary><div id="forecast-table"></div></details>
+            <details class="card table-card report-section" id="reports-payment-history"><summary><span>Payment history</span></summary><div id="reports-payment-history-home"></div></details>
           </div>
         </div>
       </section>
@@ -444,6 +449,7 @@
   <script src="/booking-plan.js"></script>
   <script src="/table-bookings.js"></script>
   <script src="/booking-payments.js"></script>
+  <script src="/booking-schedule.js"></script>
   <script src="/app.js?v=table-bookings-20261116"></script>
 </body>
 </html>
