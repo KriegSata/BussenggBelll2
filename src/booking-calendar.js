@@ -7,17 +7,18 @@ async function install(db) {
   await db.exec('CREATE TABLE IF NOT EXISTS booking_settings (id INTEGER PRIMARY KEY CHECK(id=1), config JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 0)');
   await db.prepare('INSERT INTO booking_settings(id,config) VALUES (1,?::jsonb) ON CONFLICT DO NOTHING').run(JSON.stringify(defaults()));
 }
-async function schedule(db) { const row=await db.prepare('SELECT config,revision FROM booking_settings WHERE id=1').get();return {...row.config,revision:row.revision}; }
+async function schedule(db) { const row=await db.prepare('SELECT config,revision FROM booking_settings WHERE id=1').get();return {depositPercentage:50,...row.config,revision:row.revision}; }
 function operating(date, service, config = defaults()) {
   if ((config.closedDates||[]).includes(date) || (config.annualClosedDates||[]).includes(date.slice(5))) return {open:false, label:'Closed'};
   if (!config.configured) return {open:null, label:'Hours unconfirmed'};
   const hours = config.weekly[new Date(date+'T00:00:00Z').getUTCDay()]?.[service];
   return hours ? {open:true, label:'Open', start:hours.start, end:hours.end} : {open:false, label:'Closed'};
 }
-async function validateVisit(db,date, service, time) {
+async function validateVisit(db,date, service, time, now=new Date()) {
   const day = operating(date, service,await schedule(db));
   if (day.open === false) fail('The restaurant is closed for this service on your selected date. Choose another date or service.');
   if (day.start && (time < day.start || time > day.end)) fail(`Choose an arrival time between ${day.start} and ${day.end} for this service.`);
+  if(require('../public/booking-visit').bookingArrivalIsPast(date,time,now))fail('That arrival time has passed. Choose a later time or a future date.');
 }
 function level(reserved, capacity) {
   const ratio = capacity ? reserved / capacity : 1;
@@ -43,6 +44,8 @@ async function calendar(db, month, service) {
 }
 function validateConfig(body) {
   if(!body||!Number.isSafeInteger(body.revision)||body.revision<0)fail('Reload the schedule before saving.');
+  const depositPercentage=body.depositPercentage??50;
+  if(!Number.isInteger(depositPercentage)||depositPercentage<0||depositPercentage>100)fail('Enter a whole down-payment percentage from 0 to 100.');
   const weekly={};
   for(let day=0;day<7;day++) {
     if(!body.weekly?.[day]||typeof body.weekly[day]!=='object')fail('Set operating hours for each day.');
@@ -62,7 +65,7 @@ function validateConfig(body) {
       return value;
     }))].sort();
   }
-  return {configured:true,weekly,closedDates:dates(body.closedDates,false),annualClosedDates:dates(body.annualClosedDates,true)};
+  return {configured:true,depositPercentage,weekly,closedDates:dates(body.closedDates,false),annualClosedDates:dates(body.annualClosedDates,true)};
 }
 async function save(db,body) {
   const config=validateConfig(body);

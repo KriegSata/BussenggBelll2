@@ -10,8 +10,15 @@ function priceList() {
   return rows;
 }
 
-async function applyPrices(client) {
-  const prices = priceList();
+async function applyPrices(client, prices = priceList(), source = 'Max-Main-Branch-3') {
+  const keys = new Set();
+  for (const row of prices) {
+    const key = String(row.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!key || keys.has(key) || !['raw food', 'grocery (food & non-food)'].includes(row.category) ||
+        typeof row.unit !== 'string' || !row.unit.trim() || row.unit.length > 20 ||
+        !Number.isFinite(row.price) || row.price < 0 || !require('../src/inventory').tracksStock(row.name)) throw Error('Invalid or duplicate ingredient price entry.');
+    keys.add(key);
+  }
   await client.query('BEGIN');
   try {
     await client.query('SELECT pg_advisory_xact_lock(85421001)');
@@ -34,9 +41,9 @@ async function applyPrices(client) {
       }
       await client.query('UPDATE stock_items SET usual_price=$1,current_price=$1,price_updated_at=statement_timestamp() WHERE id=$2', [row.price,item.id]);
       await client.query(`INSERT INTO item_price_history (stock_item_id,price,effective_date,source,changed_by,note,created_at)
-        VALUES ($1,$2,(statement_timestamp() AT TIME ZONE 'Asia/Manila')::date,'MANUAL',$3,'Max-Main-Branch-3 ingredient price import',statement_timestamp())`, [item.id,row.price,actor.id]);
+        VALUES ($1,$2,(statement_timestamp() AT TIME ZONE 'Asia/Manila')::date,'MANUAL',$3,$4,statement_timestamp())`, [item.id,row.price,actor.id,`${source} ingredient price import`]);
       await client.query(`INSERT INTO audit_log (actor_id,action,entity_type,entity_id,details_json,created_at)
-        VALUES ($1,'INGREDIENT_PRICE_IMPORTED','stock_item',$2,$3,statement_timestamp())`, [actor.id,String(item.id),JSON.stringify({source:'Max-Main-Branch-3',name:row.name,unit:row.unit,created,previousUsualPrice:item.usual_price,previousCurrentPrice:item.current_price,price:row.price})]);
+        VALUES ($1,'INGREDIENT_PRICE_IMPORTED','stock_item',$2,$3,statement_timestamp())`, [actor.id,String(item.id),JSON.stringify({source,name:row.name,unit:row.unit,created,previousUsualPrice:item.usual_price,previousCurrentPrice:item.current_price,price:row.price})]);
       summary[created ? 'created' : 'updated'].push(row.name);
     }
     await client.query('COMMIT'); return summary;

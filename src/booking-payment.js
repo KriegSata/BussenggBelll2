@@ -1,9 +1,9 @@
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
-function price(date,guests) {
+function price(date,guests,percentage=50) {
   const day=new Date(date+'T00:00:00Z').getUTCDay();
   const pricePerGuest=[0,6].includes(day)?599:549;
   const total=pricePerGuest*guests;
-  return {pricePerGuest,total,downPayment:guests>=4?total/2:0};
+  return {pricePerGuest,total,downPayment:guests>=4?Math.round(total*percentage)/100:0};
 }
 async function expire(db) {
   await db.prepare("UPDATE table_bookings SET status='CANCELLED',payment_state='EXPIRED',updated_at=CURRENT_TIMESTAMP WHERE status='BOOKED' AND payment_state='AWAITING' AND hold_expires_at<=CURRENT_TIMESTAMP").run();
@@ -28,7 +28,7 @@ async function submit(db,body) {
   if(b.payment_state==='SUBMITTED'&&b.payment_reference===reference&&Number(b.payment_amount)===amount)return status(db,body);
   if(b.status!=='BOOKED'||b.payment_state!=='AWAITING')fail('This hold expired or payment has already been submitted.',409);
   if(b.down_payment===null)fail('The booking price needs review before payment can be submitted.',409);
-  if(amount<Number(b.down_payment))fail(`The required 50% down payment is ₱${Number(b.down_payment).toFixed(2)}.`);
+  if(amount<Number(b.down_payment))fail(`The required down payment is ₱${Number(b.down_payment).toFixed(2)}.`);
   if(amount>Number(b.booking_total))fail('The payment cannot exceed the booking total.');
   if(await db.prepare('SELECT id FROM table_bookings WHERE bundle_id IS NULL AND LOWER(payment_reference)=LOWER(?) AND id<>?').get(reference,b.id))fail('This payment reference has already been submitted.',409);
   await db.prepare("UPDATE table_bookings SET payment_state='SUBMITTED',payment_reference=?,payment_amount=?,payment_submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE (id=? OR bundle_id=?) AND status='BOOKED' AND payment_state='AWAITING'").run(reference,amount,b.id,b.id);

@@ -7,7 +7,7 @@ const oversightRoles = ['MANAGER', 'OWNER'];
 titles.bookings = 'Table bookings';
 tasks.WAITER.push('bookings');
 const oversightTasks = [...tasks.MANAGER, 'bookings', 'bookingSchedule'];
-titles.bookingSchedule='Booking schedule';
+titles.bookingSchedule='Booking settings';
 const forms = { request: 'request-form', delivery: 'delivery-form', batch: 'batch-form', service: 'service-form', display: 'display-form' };
 const store = {
   memory: new Map(),
@@ -2096,6 +2096,20 @@ async function start() {
   try {
     state.bootstrap = await api('/api/bootstrap', { headers: { 'x-user-id': store.get('station', 'kitchen-1') } });
     state.bootstrap.items = normalizeStockItems(state.bootstrap.items);
+    // Prefer normally capitalized station labels over legacy uppercase duplicates.
+    const stationLabel = user => user.station.replace(' PC', '').trim();
+    const stationReplacements = new Map();
+    for (const user of state.bootstrap.users) {
+      const label = stationLabel(user);
+      if (!/[A-Z]/.test(label) || label !== label.toUpperCase()) continue;
+      const preferred = state.bootstrap.users.find(candidate => candidate.role === user.role
+        && stationLabel(candidate).toLowerCase() === label.toLowerCase()
+        && stationLabel(candidate) !== stationLabel(candidate).toUpperCase());
+      if (preferred) stationReplacements.set(user.id, preferred.id);
+    }
+    const preferredStation = stationReplacements.get(store.get('station'));
+    if (preferredStation) store.set('station', preferredStation);
+    state.bootstrap.users = state.bootstrap.users.filter(user => !stationReplacements.has(user.id));
     $('#station-select').innerHTML = state.bootstrap.users.map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
     populateStockOptions();
     $('#suppliers').innerHTML = state.bootstrap.suppliers.map((supplier) => `<option value="${escapeHTML(supplier.name)}"></option>`).join('');
@@ -2311,6 +2325,8 @@ const personRoleDescriptions = {
   WAITER: 'Dish displays, service logs and end-of-day reports.'
 };
 let peopleRecords = [];
+let peoplePage = 1;
+const peoplePageSize = 5;
 let peopleAvailable = false;
 let peopleAttempt = null;
 function resetPersonForm() {
@@ -2330,6 +2346,17 @@ function resetPersonForm() {
 function lockPeople(saving) {
   $$('#person-form input, #person-form select, #person-form button, #people-list button, #refresh-people').forEach(control => { control.disabled = saving || !peopleAvailable || Boolean(peopleAttempt && !['person-save', 'refresh-people'].includes(control.id)); });
 }
+function renderPeople() {
+  const pages = Math.max(1, Math.ceil(peopleRecords.length / peoplePageSize));
+  peoplePage = Math.min(Math.max(1, peoplePage), pages);
+  const start = (peoplePage - 1) * peoplePageSize;
+  const visiblePeople = peopleRecords.slice(start, start + peoplePageSize);
+    $('#people-list').innerHTML = peopleRecords.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${visiblePeople.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
+  $('#people-pagination').hidden = !peopleRecords.length;
+  $('#people-page-status').textContent = peopleRecords.length ? `${start + 1}–${Math.min(start + peoplePageSize, peopleRecords.length)} of ${peopleRecords.length} · Page ${peoplePage} of ${pages}` : 'No people';
+  $('#people-previous').disabled = peoplePage === 1;
+  $('#people-next').disabled = peoplePage === pages;
+}
 async function loadPeople() {
   if (!oversightRoles.includes(state.user.role)) return;
   const actorId = state.user.id;
@@ -2344,7 +2371,7 @@ async function loadPeople() {
     $('#people-count').textContent = people.length;
     const role = $('#person-role input:checked')?.value;
     $('#person-role').innerHTML = roles.map(value => `<label class="people-role-card"><input type="radio" name="role" value="${escapeHTML(value)}" required ${value === role ? 'checked' : ''} aria-describedby="person-role-${value.toLowerCase()}-description"><span><strong>${personRoleNames[value]}</strong><small id="person-role-${value.toLowerCase()}-description">${personRoleDescriptions[value]}</small></span></label>`).join('');
-    $('#people-list').innerHTML = people.length ? `<table><thead><tr><th scope="col">UserID</th><th scope="col">Full name</th><th scope="col">Username</th><th scope="col">Access</th><th scope="col">Actions</th></tr></thead><tbody>${people.map(person => `<tr><td class="people-user-id">${escapeHTML(person.userId)}</td><td>${escapeHTML(person.fullName)}</td><td>${escapeHTML(person.username)}</td><td>${personRoleNames[person.role]}</td><td class="people-actions">${person.canManage ? `<button type="button" class="secondary" data-person-edit="${person.id}" aria-label="Edit ${escapeHTML(person.fullName)}">Edit</button>` : '<span class="muted">Owner only</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="people-empty"><strong>No people yet</strong><p>Fill in the form to add your first person.</p></div>';
+    renderPeople();
     peopleAvailable = true;
     $('#people-message').textContent = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} added` : 'No one added yet';
   } catch (error) {
@@ -2399,6 +2426,13 @@ $('#person-toggle-password').addEventListener('click', () => {
   $('#person-toggle-password').setAttribute('aria-pressed', String(visible));
 });
 $('#person-cancel').addEventListener('click', () => { if (!state.busy && !peopleAttempt) resetPersonForm(); });
+for (const [selector, step] of [['#people-previous', -1], ['#people-next', 1]]) {
+  $(selector).addEventListener('click', () => {
+    if (state.busy || peopleAttempt || !peopleAvailable) return;
+    peoplePage += step;
+    renderPeople();
+  });
+}
 $('#refresh-people').addEventListener('click', () => { if (!state.busy) loadPeople(); });
 $('#people-list').addEventListener('click', async event => {
   if (state.busy || peopleAttempt) return;

@@ -54,7 +54,7 @@
               <option value="request">Request stock</option>
               <option value="payments">Pending invoices</option>
               <option value="bookings">Table bookings</option>
-              <option value="bookingSchedule">Booking schedule</option>
+              <option value="bookingSchedule">Booking settings</option>
               <option value="delivery">Receive delivery</option>
               <option value="batch">Log cooking</option>
               <option value="service">Log service</option>
@@ -344,7 +344,7 @@
               <div class="form-actions"><button type="button" id="person-delete" class="secondary" hidden>Delete User</button><button type="button" id="person-cancel" class="secondary">Clear form</button><button type="submit" id="person-save" class="primary">Add person</button></div>
             </form>
           </article>
-          <article class="card people-list-card"><div class="section-heading"><h3>People <span id="people-count" class="people-count">0</span></h3><button type="button" id="refresh-people" class="secondary">Refresh</button></div><div id="people-list" class="table-card"></div></article>
+          <article class="card people-list-card"><div class="section-heading"><h3>People <span id="people-count" class="people-count">0</span></h3><button type="button" id="refresh-people" class="secondary">Refresh</button></div><div id="people-list" class="table-card"></div><nav id="people-pagination" class="people-pagination" aria-label="People pages" hidden><span id="people-page-status" role="status" aria-live="polite"></span><div><button type="button" id="people-previous" class="secondary">Previous</button><button type="button" id="people-next" class="secondary">Next</button></div></nav></article>
         </div>
       </section>
       <section class="view" data-panel="backup">

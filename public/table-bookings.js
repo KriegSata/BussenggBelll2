@@ -6,7 +6,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   root.innerHTML = `<div class="card booking-board">
     <div class="section-heading"><h3>Tables &amp; rooms</h3><div class="booking-actions">${staff ? '<a class="secondary booking-guest-link" href="/book.html" target="_blank" rel="noopener">Guest booking page</a>' : ''}<button type="button" class="secondary" data-booking-refresh>Refresh availability</button></div></div>
     <div class="booking-filters"><label>Date<input data-booking-date type="date" required value="${today()}" ${staff?'':`min="${today()}"`}></label><label>Service<select data-booking-service><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option></select></label><label>Guests<input data-booking-guests type="number" min="1" max="112" value="1" inputmode="numeric"></label></div>
-    <div class="booking-guide"><p>Seats are shared by availability. Each party reserves only the seats it needs.</p><button type="button" class="secondary" data-booking-bundle>Planning a group of 26–112?</button></div>
+    <div class="booking-guide"><button type="button" class="secondary" data-booking-bundle>Group booking · 26–112 guests</button></div>
     <p data-booking-confirmation class="booking-confirmation" role="status" hidden></p><button type="button" class="primary" data-booking-another hidden>Book another visit</button><p data-booking-status role="status" aria-live="polite"></p><div data-booking-grid class="booking-grid"></div>
     </div><dialog class="booking-dialog" aria-label="Table booking"><div class="approval-dialog-heading"><h2 data-booking-title></h2><button type="button" class="secondary" data-booking-close aria-label="Close booking">✕</button></div><div data-booking-details></div>
     <form data-booking-form><div class="form-grid"><label>Name<input name="name" autocomplete="name" maxlength="100" required></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" maxlength="30" required></label><label>Choose arrival time<input name="arrivalTime" type="time" step="60" required></label><label>Guests<input name="guests" type="number" min="1" required inputmode="numeric"></label></div><p data-booking-payment hidden>Bookings for 4 or more guests require a down payment. Seats are held for 30 minutes while you pay and submit your payment reference.</p><p class="form-error hidden" role="alert" data-booking-error></p><div class="booking-actions"><button type="submit" class="primary">Book now</button></div></form><div data-booking-controls class="booking-actions"></div></dialog>
@@ -15,12 +15,12 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   const date = $('[data-booking-date]'), service = $('[data-booking-service]'), guests = $('[data-booking-guests]');
   const grid = $('[data-booking-grid]'), status = $('[data-booking-status]'), dialog = $('dialog'), form = $('form');
   if(staff)dialog.insertBefore($('[data-booking-controls]'),form);
-  let tables = [], selected, selectionSlot, attempt, generation=0, stationVersion=0, busy=false, timer, swipe;
+  let tables = [], selected, selectionSlot, attempt, generation=0, stationVersion=0, busy=false, timer, swipe,depositPercentage=50;
   const endpoint = staff ? '/api/table-bookings' : '/api/public/table-bookings';
   const labels = {AVAILABLE:'Available',BOOKED:'Booked',SEATED:'Seated',HELD:'Held · awaiting payment',REVIEW:'Payment under review'};
-  const checkout=createGuestBookingPayment({root,request,staff,active});
+  const checkout=createGuestBookingPayment({root,request,staff,active,onBookAnother:()=>visit?.open()});
   const visit=staff?null:createBookingVisit({root,request,date,service,guests,onApply:()=>load()});
-  if(!staff){checkout.resume(false);grid.hidden=true;visit.open();}
+  if(!staff){$('[data-booking-bundle]').hidden=true;checkout.resume(false);grid.hidden=true;visit.open();}
   function notice(message) {
     const toast=$('.booking-toast');clearTimeout(timer);toast.hidden=false;
     toast.querySelector('span').textContent=message;timer=setTimeout(()=>{toast.hidden=true;},4000);
@@ -30,6 +30,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   $('.booking-toast').addEventListener('pointerup',event=>{if(swipe&&Math.abs(event.clientX-swipe.x)>=60&&Math.abs(event.clientX-swipe.x)>Math.abs(event.clientY-swipe.y)*1.5)$('.booking-toast button').click();swipe=null;});
   $('.booking-toast').addEventListener('pointercancel',()=>{swipe=null;});
   function render() {
+    const moreOpen=grid.querySelector?.('.booking-more-options')?.open;
     const count = Number(guests.value);
     const validCount = Number.isInteger(count)&&count>0&&count<=112;
     const bundle = validCount&&count>25;
@@ -39,11 +40,15 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     const matches = available.filter(t=>seats(t)===closestCapacity);
     const visible = staff ? [...tables].sort((a,b)=>Number(matches.includes(b))-Number(matches.includes(a))) : available.sort((a,b)=>seats(a)-seats(b));
     status.textContent = !validCount ? 'Enter between 1 and 112 guests.' : bundle ? `Bundle booking · ${count} guests · Book at least 3 days in advance (from ${bundleDate()}).` : `${matches.length} closest-fit ${matches.length===1?'option':'options'} available${matches.length?` · ${closestCapacity} seats available`:''} · ${date.value} · ${service.options[service.selectedIndex].text}`;
-    grid.innerHTML = visible.map(table=>{
+    if(!staff&&validCount&&!bundle)status.textContent=visible.length?'Choose a table or room':'No matching tables or rooms';
+    const tileMarkup = visible.map(table=>{
       const fits = Number.isInteger(count)&&count>0&&count<=seats(table);
       const disabled = !staff && (!fits||date.value<today());
       return `<button type="button" class="booking-tile booking-${table.status.toLowerCase()}" data-booking-table="${table.id}" ${disabled?'disabled':''}>${table.kind==='ROOM'?'<span class="booking-kind">Air-conditioned room</span>':''}<strong>${escape(table.name)}</strong><span class="booking-capacity">Good for ${table.capacity} pax</span><span>${seats(table)} of ${table.capacity} seats available</span><span class="booking-badge">${labels[table.status]}</span>${matches.includes(table)?'<span class="booking-kind">Closest fit</span>':''}${staff?(table.bookings||[]).map(b=>`<span>${escape(b.customer_name)} · ${b.reserved_seats} seats · ${escape(b.arrival_time||'Time not provided')}</span>`).join(''):''}${!fits?'<span class="booking-fit">Too small for this party</span>':''}</button>`;
-    }).join('');
+    });
+    grid.innerHTML=!staff&&!bundle&&matches.length&&visible.length>matches.length
+      ?tileMarkup.slice(0,matches.length).join('')+`<details class="booking-more-options" ${moreOpen?'open':''}><summary>More tables &amp; rooms (${visible.length-matches.length})</summary><div class="booking-grid">${tileMarkup.slice(matches.length).join('')}</div></details>`
+      :tileMarkup.join('');
     if(bundle) {
       const plan=planTableBundle(tables,count), capacity=plan.reduce((sum,t)=>sum+seats(t),0);
       grid.innerHTML=`<button type="button" class="booking-tile booking-available" data-booking-table="bundle" ${!plan.length||date.value<bundleDate()?'disabled':''}><strong>Bundle booking</strong><span class="booking-capacity">${plan.length?`Good for ${capacity} pax`:`${count} guests`}</span><span>${count} guests</span><span>${plan.length?`${plan.length} tables & rooms · ${capacity} seats`:'Not enough capacity available'}</span><span class="booking-kind">${plan.map(t=>escape(t.name)).join(' · ')}</span><span class="booking-badge">${date.value<bundleDate()?'Requires 3 days’ advance notice':plan.length?'Available':'Unavailable'}</span></button>`+grid.innerHTML;
@@ -55,7 +60,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     try {
       const result=await request(`${endpoint}?date=${encodeURIComponent(date.value)}&service=${service.value}`);
       if(current!==generation||!active())return;
-      tables=result.tables;render();
+      tables=result.tables;depositPercentage=result.depositPercentage??50;render();
       if(visit)grid.hidden=!visit.ready;
     } catch(error) {
       if(current!==generation||!active())return;
@@ -71,7 +76,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   guests.addEventListener('input',()=>{if(!staff)date.min=Number(guests.value)>25?bundleDate():today();render();});
   function updatePaymentRequirement() {
     const count=Number(form.elements.guests.value),field=form.elements.guests;
-    const required=count>=4;
+    const required=count>=4&&depositPercentage>0;
     if(selected.bundle) {
       const plan=planTableBundle(tables,count);
       field.setCustomValidity(Number.isInteger(count)&&count>=26&&!plan.length?'Not enough seats are available for this group. Choose another date or service.':'');
@@ -82,7 +87,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     $('[data-booking-payment]').hidden=!required;
     const rate=[0,6].includes(new Date(selectionSlot.date+'T00:00:00Z').getUTCDay())?599:549;
     const total=rate*Number(form.elements.guests.value);
-    $('[data-booking-payment]').textContent=`₱${rate} per guest · Total ₱${total.toLocaleString()} · Required down payment (50%): ₱${(total/2).toLocaleString(undefined,{minimumFractionDigits:2})}. Your seats are held for 30 minutes while you pay and submit the payment reference.`;
+    $('[data-booking-payment]').textContent=`₱${rate} per guest · Total ₱${total.toLocaleString()} · Required down payment (${depositPercentage}%): ₱${(Math.round(total*depositPercentage)/100).toLocaleString(undefined,{minimumFractionDigits:2})}. Your seats are held for 30 minutes while you pay and submit the payment reference.`;
     form.querySelector('[type="submit"]').textContent=required?'Hold seats for 30 minutes':'Book now';
   }
   form.elements.guests.addEventListener('input',updatePaymentRequirement);
@@ -92,7 +97,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     const button=event.target.closest('[data-booking-table]');if(!button||busy)return;
     selected=button.dataset.bookingTable==='bundle'?{id:0,bundle:true,name:'Bundle booking',status:'AVAILABLE',capacity:planTableBundle(tables,Number(guests.value)).reduce((sum,t)=>sum+t.capacity,0),available_seats:planTableBundle(tables,Number(guests.value)).reduce((sum,t)=>sum+t.available_seats,0)}:tables.find(t=>String(t.id)===button.dataset.bookingTable);if(!selected)return;
     selectionSlot={date:date.value,service:service.value};attempt=null;form.reset();error('');
-    if(!staff&&typeof visit!=='undefined'&&visit?.arrivalTime){form.elements.arrivalTime.value=visit.arrivalTime;form.elements.arrivalTime.min=visit.hours?.start||'';form.elements.arrivalTime.max=visit.hours?.end||'';}
+    if(!staff&&typeof visit!=='undefined'&&visit?.arrivalTime){form.elements.arrivalTime.value=visit.arrivalTime;form.elements.arrivalTime.min=visit.hours?.start||'';form.elements.arrivalTime.max=visit.hours?.end||'';form.elements.arrivalTime.readOnly=true;}
     $('[data-booking-title]').textContent=selected.name;
     $('[data-booking-details]').innerHTML=`<p>${escape(date.value)} · ${service.options[service.selectedIndex].text} · ${selected.available_seats} seats available${selected.bundle?'':` of ${selected.capacity}`}</p>`;
     $('[data-booking-controls]').innerHTML='';

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict wdPdjX7ZB6lngpifZRtIs6WkATQQLGTOeQN0cw81gICihXvs3EODcNqcEPhfEPL
+\restrict 5ETUIqUmPVfioLVZrPxQaRBDFMgmafmHxVUOSJKuV3mbicVekoGb6FNhcJq7uTB
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -174,6 +174,7 @@ ALTER TABLE IF EXISTS ONLY public.custody_receipts DROP CONSTRAINT IF EXISTS cus
 ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_reference_key;
 ALTER TABLE IF EXISTS ONLY public.bookings DROP CONSTRAINT IF EXISTS bookings_pkey;
 ALTER TABLE IF EXISTS ONLY public.booking_sms DROP CONSTRAINT IF EXISTS booking_sms_pkey;
+ALTER TABLE IF EXISTS ONLY public.booking_settings DROP CONSTRAINT IF EXISTS booking_settings_pkey;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_reference_key;
 ALTER TABLE IF EXISTS ONLY public.batches DROP CONSTRAINT IF EXISTS batches_pkey;
 ALTER TABLE IF EXISTS ONLY public.audit_log DROP CONSTRAINT IF EXISTS audit_log_pkey;
@@ -281,6 +282,7 @@ DROP TABLE IF EXISTS public.custody_receipts;
 DROP SEQUENCE IF EXISTS public.bookings_id_seq;
 DROP TABLE IF EXISTS public.bookings;
 DROP TABLE IF EXISTS public.booking_sms;
+DROP TABLE IF EXISTS public.booking_settings;
 DROP SEQUENCE IF EXISTS public.batches_id_seq;
 DROP TABLE IF EXISTS public.batches;
 DROP SEQUENCE IF EXISTS public.audit_log_id_seq;
@@ -482,6 +484,18 @@ CREATE SEQUENCE public.batches_id_seq
 --
 
 ALTER SEQUENCE public.batches_id_seq OWNED BY public.batches.id;
+
+
+--
+-- Name: booking_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.booking_settings (
+    id integer NOT NULL,
+    config jsonb NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    CONSTRAINT booking_settings_id_check CHECK ((id = 1))
+);
 
 
 --
@@ -2033,7 +2047,58 @@ COPY public.approvals (id, invoice_id, requested_by, type, original_price, reque
 
 COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_json, created_at) FROM stdin;
 151	owner-1	PERSON_ADDED	people_account	8	{"after":{"id":8,"userId":"USR-8","fullName":"Michael Angelo Ardeño Bejona","username":"mike","role":"OWNER"},"passwordChanged":true}	2026-11-19 12:11:27.611+08
+230	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	104	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Plastic bag (M)","unit":"1pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":245}	2026-11-19 14:34:23.418127+08
+231	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	105	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Zonrox","unit":"450ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":46.7}	2026-11-19 14:34:23.41983+08
+152	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	26	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Chicken","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":175}	2026-11-19 14:34:23.135215+08
+153	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	27	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Chicken breast","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":220}	2026-11-19 14:34:23.162615+08
+154	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	28	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Pork","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":230}	2026-11-19 14:34:23.165859+08
+155	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	29	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Pork belly","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":300}	2026-11-19 14:34:23.169331+08
+156	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	30	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Pork blood","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.172508+08
+157	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	31	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Pork liver","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-19 14:34:23.177295+08
+158	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	32	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Baguio beans","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.180784+08
+159	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	33	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Cabbage","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":130}	2026-11-19 14:34:23.183406+08
+160	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	34	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Carrots","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.185676+08
+161	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	35	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Celery","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-19 14:34:23.188487+08
+162	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	36	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Chili","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.191424+08
+163	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	37	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Chili finger","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.195548+08
+164	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	38	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Cucumber","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":80}	2026-11-19 14:34:23.199051+08
+165	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	39	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Eggplant","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.202085+08
+166	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	40	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Green chili","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.205434+08
+167	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	41	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Kalabasa","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":60}	2026-11-19 14:34:23.20797+08
+168	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	42	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Kamote tops","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.21177+08
+169	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	43	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Kangkong","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.215182+08
+170	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	44	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Malunggay leaves","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":80}	2026-11-19 14:34:23.218117+08
+171	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	45	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Mushrooms","unit":"284g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":50}	2026-11-19 14:34:23.221395+08
+172	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	46	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Parsley","unit":"80g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":302.25}	2026-11-19 14:34:23.223953+08
+173	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	47	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Radish","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":80}	2026-11-19 14:34:23.228603+08
+174	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	48	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Red bell pepper","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-19 14:34:23.232851+08
+175	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	49	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Red pepper","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-19 14:34:23.236664+08
+176	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	50	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Siling labuyo","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-19 14:34:23.240385+08
+177	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	51	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Tomato","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":120}	2026-11-19 14:34:23.245243+08
+178	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	52	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Young nangka","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.250628+08
+179	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	53	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Atsal","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":250}	2026-11-19 14:34:23.25521+08
+180	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	54	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Garlic","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.259394+08
+181	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	55	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Ginger","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":130}	2026-11-19 14:34:23.263364+08
+182	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	56	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Onion","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.267185+08
 56	USR-2	INVENTORY_SHOW	stock_item	4	{"name":"Humba men"}	2026-10-21 11:37:05.292+08
+183	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	57	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Red onion","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.270998+08
+184	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	58	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Spring onion","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":180}	2026-11-19 14:34:23.274336+08
+185	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	59	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Calamansi","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.277421+08
+186	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	60	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Lemon","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":0}	2026-11-19 14:34:23.281404+08
+187	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	61	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Lemonsito","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.285321+08
+188	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	62	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Papaya","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":60}	2026-11-19 14:34:23.289713+08
+189	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	63	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"All-purpose cream (Nestle cream)","unit":"250ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":71.75}	2026-11-19 14:34:23.293194+08
+190	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	64	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"B.B. twin pack","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":15}	2026-11-19 14:34:23.297657+08
+191	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	65	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Boiled eggs","unit":"tray","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":230}	2026-11-19 14:34:23.302354+08
+192	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	66	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Eggs","unit":"tray","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":230}	2026-11-19 14:34:23.305714+08
+193	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	67	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"All-purpose flour","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":50}	2026-11-19 14:34:23.310087+08
+194	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	68	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Baking powder","unit":"50g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":18.3}	2026-11-19 14:34:23.313897+08
+195	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	69	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Bread crumbs","unit":"230g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":35.1}	2026-11-19 14:34:23.317756+08
+196	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	70	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Cornstarch","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":50}	2026-11-19 14:34:23.321063+08
+197	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	71	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Crispy fry","unit":"62g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":19.95}	2026-11-19 14:34:23.324737+08
+198	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	72	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Glutinous rice","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":60}	2026-11-19 14:34:23.327146+08
+199	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	73	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Mongo beans","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.331226+08
+200	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	74	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Pancit canton","unit":"950g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":95}	2026-11-19 14:34:23.334157+08
 47	USR-2	INVENTORY_EDIT	stock_item	4	{"before":{"id":4,"name":"Humba Prepared","category":"raw food","unit":"kg","onHand":18,"reserved":0,"freezer":12,"reorderPoint":5,"usualPrice":240,"recentPrice":240,"visible":1,"removed":0,"sortOrder":4},"name":"Humba men","category":"raw food","unit":"kg","onHand":18,"reorderPoint":5,"usualPrice":240,"reason":"detail change"}	2026-10-21 11:34:06.329+08
 48	USR-2	INVENTORY_REORDERED	stock_item	3	{"direction":"up","ids":[1,3,2,4]}	2026-10-21 11:34:10.92+08
 49	USR-2	INVENTORY_REORDERED	stock_item	4	{"direction":"up","ids":[1,3,4,2]}	2026-10-21 11:34:13.3+08
@@ -2183,6 +2248,35 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 44	USR-5	REQUEST_CREATED	request	6	{"reference":"RF-20261019-B36388"}	2026-10-19 13:48:07.725+08
 45	USR-5	CUSTODY_ACKNOWLEDGED	custody_receipt	11	{"receiptNumber":"ACK-20261019-31611B","sourceReference":"BATCH-20261019-05C300","action":"RAW_RELEASED_TO_COOK","kilos":5}	2026-10-19 13:48:39.91+08
 46	USR-5	BATCH_CREATED	batch	2	{"reference":"BATCH-20261019-05C300"}	2026-10-19 13:48:39.91+08
+201	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	75	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Peanut","unit":"20g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":21.05}	2026-11-19 14:34:23.337057+08
+202	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	76	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Pilit","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":60}	2026-11-19 14:34:23.339825+08
+203	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	77	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Kinugay","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":90}	2026-11-19 14:34:23.343303+08
+204	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	78	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Vanilla","unit":"20ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":53.6}	2026-11-19 14:34:23.345488+08
+205	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	79	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Coco mama","unit":"400ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":69.05}	2026-11-19 14:34:23.347689+08
+206	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	80	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Coconut","unit":"400ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":69.05}	2026-11-19 14:34:23.350979+08
+207	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	81	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Coconut cream","unit":"400ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":69.05}	2026-11-19 14:34:23.355701+08
+208	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	82	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Coconut milk","unit":"400ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":69.05}	2026-11-19 14:34:23.358448+08
+209	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	83	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Cream style corn","unit":"425g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":43.2}	2026-11-19 14:34:23.360995+08
+210	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	84	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Pineapple juice / softdrink","unit":"pc","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":22}	2026-11-19 14:34:23.364917+08
+211	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	85	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"BBQ powder","unit":"144ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":37.85}	2026-11-19 14:34:23.367605+08
+212	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	86	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Coconut vinegar","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":80}	2026-11-19 14:34:23.370733+08
+213	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	87	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Fish sauce","unit":"750ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":132.1}	2026-11-19 14:34:23.373249+08
+214	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	88	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Garlic mayo dip","unit":"3.5L","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":398.95}	2026-11-19 14:34:23.37661+08
+215	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	89	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Patis","unit":"1L","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":75.6}	2026-11-19 14:34:23.378837+08
+216	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	90	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Spicy vinegar dip","unit":"3785ml","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":166.5}	2026-11-19 14:34:23.381098+08
+217	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	91	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Tausi","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":50}	2026-11-19 14:34:23.383631+08
+218	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	92	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Tomato paste","unit":"150g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":33}	2026-11-19 14:34:23.385651+08
+219	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	93	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Tomato sauce","unit":"900g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":82.85}	2026-11-19 14:34:23.387862+08
+220	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	94	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Bay leaves","unit":"pack","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":50}	2026-11-19 14:34:23.390867+08
+221	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	95	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Black pepper","unit":"100g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":84.6}	2026-11-19 14:34:23.393408+08
+222	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	96	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Cheese powder","unit":"30g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":16.95}	2026-11-19 14:34:23.397407+08
+223	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	97	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Chicken powder","unit":"300g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":189.9}	2026-11-19 14:34:23.401096+08
+224	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	98	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Food coloring","unit":"1 bottle","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":150}	2026-11-19 14:34:23.403906+08
+225	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	99	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Garlic powder","unit":"30g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":21}	2026-11-19 14:34:23.406244+08
+226	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	100	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Paprika","unit":"37g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":85.85}	2026-11-19 14:34:23.409247+08
+227	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	101	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Sinigang mix","unit":"22g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":15.4}	2026-11-19 14:34:23.411312+08
+228	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	102	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"White pepper","unit":"50g","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":119.45}	2026-11-19 14:34:23.414194+08
+229	owner-1	INGREDIENT_PRICE_IMPORTED	stock_item	103	{"source":"Ingredients_Prices (1).xlsx / No Price","name":"Cooking oil","unit":"kg","created":true,"previousUsualPrice":0,"previousCurrentPrice":0,"price":100}	2026-11-19 14:34:23.416288+08
 \.
 
 
@@ -2193,6 +2287,15 @@ COPY public.audit_log (id, actor_id, action, entity_type, entity_id, details_jso
 COPY public.batches (id, reference, stock_item_id, raw_kilos, cooked_kilos, freezer_kilos, service, created_by, created_at, dish_id) FROM stdin;
 1	BATCH-20261016-80624A	2	2	2	0	LUNCH	USR-5	2026-10-17 02:51:45.395+08	\N
 2	BATCH-20261019-05C300	2	5	5	0	LUNCH	USR-5	2026-10-19 13:48:39.904+08	\N
+\.
+
+
+--
+-- Data for Name: booking_settings; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+COPY public.booking_settings (id, config, revision) FROM stdin;
+1	{"weekly": {"0": {"LUNCH": {"end": "14:00", "start": "11:00"}, "DINNER": {"end": "21:00", "start": "17:00"}}, "1": {"LUNCH": {"end": "14:00", "start": "11:00"}, "DINNER": {"end": "21:00", "start": "17:00"}}, "2": {"LUNCH": {"end": "14:00", "start": "11:00"}, "DINNER": {"end": "21:00", "start": "17:00"}}, "3": {"LUNCH": {"end": "14:00", "start": "11:00"}, "DINNER": {"end": "21:00", "start": "17:00"}}, "4": {"LUNCH": {"end": "14:00", "start": "11:00"}, "DINNER": {"end": "21:00", "start": "17:00"}}, "5": {"LUNCH": {"end": "14:00", "start": "11:00"}, "DINNER": {"end": "21:00", "start": "17:00"}}, "6": {"LUNCH": {"end": "14:00", "start": "11:00"}, "DINNER": {"end": "21:00", "start": "17:00"}}}, "configured": true, "closedDates": [], "annualClosedDates": ["12-25", "01-01"]}	0
 \.
 
 
@@ -2374,6 +2477,86 @@ COPY public.inventory_preferences (stock_item_id, visible, removed, sort_order) 
 --
 
 COPY public.item_price_history (id, stock_item_id, price, effective_date, source, delivery_id, changed_by, note, created_at) FROM stdin;
+1	26	175	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.132002+08
+2	27	220	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.161762+08
+3	28	230	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.16533+08
+4	29	300	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.16886+08
+5	30	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.171914+08
+6	31	250	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.17647+08
+7	32	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.180294+08
+8	33	130	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.182961+08
+9	34	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.185347+08
+10	35	250	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.188064+08
+11	36	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.190883+08
+12	37	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.194936+08
+13	38	80	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.198588+08
+14	39	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.201501+08
+15	40	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.204964+08
+16	41	60	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.207384+08
+17	42	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.210886+08
+18	43	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.214737+08
+19	44	80	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.217614+08
+20	45	50	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.220927+08
+21	46	302.25	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.223504+08
+22	47	80	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.227854+08
+23	48	250	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.232103+08
+24	49	250	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.236069+08
+25	50	250	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.239637+08
+26	51	120	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.244368+08
+27	52	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.249751+08
+28	53	250	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.25373+08
+29	54	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.258389+08
+30	55	130	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.262639+08
+31	56	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.266608+08
+32	57	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.270512+08
+33	58	180	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.27373+08
+34	59	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.276836+08
+35	60	0	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.280704+08
+36	61	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.284558+08
+37	62	60	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.289043+08
+38	63	71.75	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.292713+08
+39	64	15	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.297058+08
+40	65	230	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.301701+08
+41	66	230	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.305123+08
+42	67	50	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.309341+08
+43	68	18.3	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.313168+08
+44	69	35.1	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.317289+08
+45	70	50	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.320586+08
+46	71	19.95	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.324263+08
+47	72	60	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.326533+08
+48	73	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.330642+08
+49	74	95	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.333725+08
+50	75	21.05	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.336512+08
+51	76	60	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.339407+08
+52	77	90	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.342736+08
+53	78	53.6	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.345108+08
+54	79	69.05	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.347282+08
+55	80	69.05	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.350568+08
+56	81	69.05	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.354164+08
+57	82	69.05	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.358108+08
+58	83	43.2	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.360642+08
+59	84	22	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.364345+08
+60	85	37.85	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.367111+08
+61	86	80	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.370318+08
+62	87	132.1	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.372753+08
+63	88	398.95	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.376051+08
+64	89	75.6	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.378463+08
+65	90	166.5	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.380794+08
+66	91	50	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.383141+08
+67	92	33	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.385375+08
+68	93	82.85	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.387475+08
+69	94	50	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.390422+08
+70	95	84.6	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.3929+08
+71	96	16.95	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.396667+08
+72	97	189.9	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.400727+08
+73	98	150	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.403506+08
+74	99	21	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.405905+08
+75	100	85.85	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.408786+08
+76	101	15.4	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.410939+08
+77	102	119.45	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.413795+08
+78	103	100	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.415966+08
+79	104	245	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.417852+08
+80	105	46.7	2026-11-19	MANUAL	\N	owner-1	Ingredients_Prices (1).xlsx / No Price ingredient price import	2026-11-19 14:34:23.419554+08
 \.
 
 
@@ -2520,9 +2703,9 @@ COPY public.payment_price_adjustments (id, payment_id, purchase_request_id, purc
 --
 
 COPY public.payments (id, reference, purchase_request_id, amount, method, status, prepared_by, approved_by, released_by, proof_photo, created_at, approved_at, released_at, payment_purpose, due_date, paid_amount) FROM stdin;
-3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	USR-4	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N	LEGACY	\N	0
 1	PAY-20261015-2B5F33	1	1050	GCASH	RELEASED	USR-4	USR-3	USR-4	\N	2026-10-16 03:03:43.755+08	2026-10-16 03:03:43.763+08	2026-10-16 03:03:43.77+08	LEGACY	\N	1050
 2	PAY-20261015-99C9F2	2	1050	GCASH	RELEASED	USR-4	USR-3	USR-4	\N	2026-10-16 03:15:29.86+08	2026-10-16 03:15:29.866+08	2026-10-16 03:15:29.869+08	LEGACY	\N	1050
+3	PAY-20261016-188D0A	2	6969	BANK	PENDING_APPROVAL	USR-4	\N	\N	567861	2026-10-17 01:37:00.296+08	\N	\N	LEGACY	\N	0
 \.
 
 
@@ -2819,6 +3002,86 @@ COPY public.stock_items (id, name, category, unit, on_hand, reserved, freezer, r
 3	Vegetables	raw food	kg	25	0	0	8	120	RAW	120	\N
 5	Ice	grocery (food & non-food)	kg	56	0	0	10	25	RAW	25	\N
 4	Humba men	raw food	kg	18	0	12	5	240	DISH	240	\N
+26	Chicken	raw food	kg	0	0	0	0	175	RAW	175	2026-11-19 14:34:23.131105+08
+27	Chicken breast	raw food	kg	0	0	0	0	220	RAW	220	2026-11-19 14:34:23.161221+08
+28	Pork	raw food	kg	0	0	0	0	230	RAW	230	2026-11-19 14:34:23.164888+08
+29	Pork belly	raw food	kg	0	0	0	0	300	RAW	300	2026-11-19 14:34:23.168435+08
+30	Pork blood	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.17136+08
+31	Pork liver	raw food	kg	0	0	0	0	250	RAW	250	2026-11-19 14:34:23.175831+08
+32	Baguio beans	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.179734+08
+33	Cabbage	raw food	kg	0	0	0	0	130	RAW	130	2026-11-19 14:34:23.182627+08
+34	Carrots	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.185058+08
+35	Celery	raw food	kg	0	0	0	0	250	RAW	250	2026-11-19 14:34:23.187644+08
+36	Chili	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.190438+08
+37	Chili finger	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.194362+08
+38	Cucumber	raw food	kg	0	0	0	0	80	RAW	80	2026-11-19 14:34:23.198148+08
+39	Eggplant	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.200995+08
+40	Green chili	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.20439+08
+41	Kalabasa	raw food	kg	0	0	0	0	60	RAW	60	2026-11-19 14:34:23.206919+08
+42	Kamote tops	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.210162+08
+43	Kangkong	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.214273+08
+44	Malunggay leaves	raw food	pack	0	0	0	0	80	RAW	80	2026-11-19 14:34:23.217229+08
+45	Mushrooms	raw food	284g	0	0	0	0	50	RAW	50	2026-11-19 14:34:23.220412+08
+46	Parsley	raw food	80g	0	0	0	0	302.25	RAW	302.25	2026-11-19 14:34:23.223166+08
+47	Radish	raw food	kg	0	0	0	0	80	RAW	80	2026-11-19 14:34:23.22622+08
+48	Red bell pepper	raw food	kg	0	0	0	0	250	RAW	250	2026-11-19 14:34:23.23147+08
+49	Red pepper	raw food	kg	0	0	0	0	250	RAW	250	2026-11-19 14:34:23.235507+08
+50	Siling labuyo	raw food	kg	0	0	0	0	250	RAW	250	2026-11-19 14:34:23.238961+08
+51	Tomato	raw food	kg	0	0	0	0	120	RAW	120	2026-11-19 14:34:23.243598+08
+52	Young nangka	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.248954+08
+53	Atsal	raw food	kg	0	0	0	0	250	RAW	250	2026-11-19 14:34:23.253121+08
+54	Garlic	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.257743+08
+55	Ginger	raw food	kg	0	0	0	0	130	RAW	130	2026-11-19 14:34:23.262011+08
+56	Onion	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.26607+08
+57	Red onion	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.269986+08
+58	Spring onion	raw food	kg	0	0	0	0	180	RAW	180	2026-11-19 14:34:23.273247+08
+59	Calamansi	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.276405+08
+60	Lemon	raw food	kg	0	0	0	0	0	RAW	0	2026-11-19 14:34:23.280081+08
+61	Lemonsito	raw food	kg	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.284041+08
+62	Papaya	raw food	kg	0	0	0	0	60	RAW	60	2026-11-19 14:34:23.288094+08
+63	All-purpose cream (Nestle cream)	raw food	250ml	0	0	0	0	71.75	RAW	71.75	2026-11-19 14:34:23.292201+08
+64	B.B. twin pack	raw food	pc	0	0	0	0	15	RAW	15	2026-11-19 14:34:23.296452+08
+65	Boiled eggs	raw food	tray	0	0	0	0	230	RAW	230	2026-11-19 14:34:23.300718+08
+66	Eggs	raw food	tray	0	0	0	0	230	RAW	230	2026-11-19 14:34:23.304599+08
+67	All-purpose flour	raw food	kg	0	0	0	0	50	RAW	50	2026-11-19 14:34:23.308527+08
+68	Baking powder	raw food	50g	0	0	0	0	18.3	RAW	18.3	2026-11-19 14:34:23.312563+08
+69	Bread crumbs	raw food	230g	0	0	0	0	35.1	RAW	35.1	2026-11-19 14:34:23.316827+08
+70	Cornstarch	raw food	kg	0	0	0	0	50	RAW	50	2026-11-19 14:34:23.320077+08
+71	Crispy fry	raw food	62g	0	0	0	0	19.95	RAW	19.95	2026-11-19 14:34:23.323603+08
+72	Glutinous rice	raw food	kg	0	0	0	0	60	RAW	60	2026-11-19 14:34:23.326161+08
+73	Mongo beans	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.33012+08
+74	Pancit canton	raw food	950g	0	0	0	0	95	RAW	95	2026-11-19 14:34:23.333288+08
+75	Peanut	raw food	20g	0	0	0	0	21.05	RAW	21.05	2026-11-19 14:34:23.336167+08
+76	Pilit	raw food	kg	0	0	0	0	60	RAW	60	2026-11-19 14:34:23.338998+08
+77	Kinugay	raw food	kg	0	0	0	0	90	RAW	90	2026-11-19 14:34:23.342153+08
+78	Vanilla	raw food	20ml	0	0	0	0	53.6	RAW	53.6	2026-11-19 14:34:23.344817+08
+79	Coco mama	raw food	400ml	0	0	0	0	69.05	RAW	69.05	2026-11-19 14:34:23.346859+08
+80	Coconut	raw food	400ml	0	0	0	0	69.05	RAW	69.05	2026-11-19 14:34:23.35+08
+81	Coconut cream	raw food	400ml	0	0	0	0	69.05	RAW	69.05	2026-11-19 14:34:23.353553+08
+82	Coconut milk	raw food	400ml	0	0	0	0	69.05	RAW	69.05	2026-11-19 14:34:23.357792+08
+83	Cream style corn	raw food	425g	0	0	0	0	43.2	RAW	43.2	2026-11-19 14:34:23.360304+08
+84	Pineapple juice / softdrink	raw food	pc	0	0	0	0	22	RAW	22	2026-11-19 14:34:23.363922+08
+85	BBQ powder	raw food	144ml	0	0	0	0	37.85	RAW	37.85	2026-11-19 14:34:23.366729+08
+86	Coconut vinegar	raw food	kg	0	0	0	0	80	RAW	80	2026-11-19 14:34:23.369901+08
+87	Fish sauce	raw food	750ml	0	0	0	0	132.1	RAW	132.1	2026-11-19 14:34:23.372429+08
+88	Garlic mayo dip	raw food	3.5L	0	0	0	0	398.95	RAW	398.95	2026-11-19 14:34:23.375581+08
+89	Patis	raw food	1L	0	0	0	0	75.6	RAW	75.6	2026-11-19 14:34:23.378105+08
+90	Spicy vinegar dip	raw food	3785ml	0	0	0	0	166.5	RAW	166.5	2026-11-19 14:34:23.380518+08
+91	Tausi	raw food	pack	0	0	0	0	50	RAW	50	2026-11-19 14:34:23.382736+08
+92	Tomato paste	raw food	150g	0	0	0	0	33	RAW	33	2026-11-19 14:34:23.385126+08
+93	Tomato sauce	raw food	900g	0	0	0	0	82.85	RAW	82.85	2026-11-19 14:34:23.387094+08
+94	Bay leaves	raw food	pack	0	0	0	0	50	RAW	50	2026-11-19 14:34:23.39011+08
+95	Black pepper	raw food	100g	0	0	0	0	84.6	RAW	84.6	2026-11-19 14:34:23.392435+08
+96	Cheese powder	raw food	30g	0	0	0	0	16.95	RAW	16.95	2026-11-19 14:34:23.394786+08
+97	Chicken powder	raw food	300g	0	0	0	0	189.9	RAW	189.9	2026-11-19 14:34:23.400378+08
+98	Food coloring	raw food	1 bottle	0	0	0	0	150	RAW	150	2026-11-19 14:34:23.403077+08
+99	Garlic powder	raw food	30g	0	0	0	0	21	RAW	21	2026-11-19 14:34:23.405563+08
+100	Paprika	raw food	37g	0	0	0	0	85.85	RAW	85.85	2026-11-19 14:34:23.408483+08
+101	Sinigang mix	raw food	22g	0	0	0	0	15.4	RAW	15.4	2026-11-19 14:34:23.41068+08
+102	White pepper	raw food	50g	0	0	0	0	119.45	RAW	119.45	2026-11-19 14:34:23.413319+08
+103	Cooking oil	raw food	kg	0	0	0	0	100	RAW	100	2026-11-19 14:34:23.415665+08
+104	Plastic bag (M)	grocery (food & non-food)	1pack	0	0	0	0	245	RAW	245	2026-11-19 14:34:23.417599+08
+105	Zonrox	grocery (food & non-food)	450ml	0	0	0	0	46.7	RAW	46.7	2026-11-19 14:34:23.419307+08
 \.
 
 
@@ -2894,7 +3157,7 @@ SELECT pg_catalog.setval('public.approvals_id_seq', 1, false);
 -- Name: audit_log_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.audit_log_id_seq', 151, true);
+SELECT pg_catalog.setval('public.audit_log_id_seq', 231, true);
 
 
 --
@@ -2936,7 +3199,7 @@ SELECT pg_catalog.setval('public.delivery_items_id_seq', 4, true);
 -- Name: dining_tables_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.dining_tables_id_seq', 14, true);
+SELECT pg_catalog.setval('public.dining_tables_id_seq', 70, true);
 
 
 --
@@ -2985,7 +3248,7 @@ SELECT pg_catalog.setval('public.inventory_ledger_id_seq', 4, true);
 -- Name: item_price_history_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.item_price_history_id_seq', 1, false);
+SELECT pg_catalog.setval('public.item_price_history_id_seq', 80, true);
 
 
 --
@@ -2999,7 +3262,7 @@ SELECT pg_catalog.setval('public.kitchen_handoff_reconciliations_id_seq', 1, fal
 -- Name: kitchen_supply_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.kitchen_supply_items_id_seq', 78, true);
+SELECT pg_catalog.setval('public.kitchen_supply_items_id_seq', 390, true);
 
 
 --
@@ -3069,7 +3332,7 @@ SELECT pg_catalog.setval('public.service_logs_id_seq', 1, true);
 -- Name: stock_items_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.stock_items_id_seq', 25, true);
+SELECT pg_catalog.setval('public.stock_items_id_seq', 105, true);
 
 
 --
@@ -3138,6 +3401,14 @@ ALTER TABLE ONLY public.batches
 
 ALTER TABLE ONLY public.batches
     ADD CONSTRAINT batches_reference_key UNIQUE (reference);
+
+
+--
+-- Name: booking_settings booking_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.booking_settings
+    ADD CONSTRAINT booking_settings_pkey PRIMARY KEY (id);
 
 
 --
@@ -4370,5 +4641,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict wdPdjX7ZB6lngpifZRtIs6WkATQQLGTOeQN0cw81gICihXvs3EODcNqcEPhfEPL
+\unrestrict 5ETUIqUmPVfioLVZrPxQaRBDFMgmafmHxVUOSJKuV3mbicVekoGb6FNhcJq7uTB
 

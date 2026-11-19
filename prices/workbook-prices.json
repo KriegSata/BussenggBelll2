@@ -1,0 +1,522 @@
+{
+  "source": "Ingredients_Prices (1).xlsx / No Price",
+  "prices": [
+    {
+      "name": "Chicken",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 175.0
+    },
+    {
+      "name": "Chicken breast",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 220.0
+    },
+    {
+      "name": "Pork",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 230.0
+    },
+    {
+      "name": "Pork belly",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 300.0
+    },
+    {
+      "name": "Pork blood",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Pork liver",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 250.0
+    },
+    {
+      "name": "Baguio beans",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Cabbage",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 130.0
+    },
+    {
+      "name": "Carrots",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Celery",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 250.0
+    },
+    {
+      "name": "Chili",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Chili finger",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Cucumber",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 80.0
+    },
+    {
+      "name": "Eggplant",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Green chili",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Kalabasa",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 60.0
+    },
+    {
+      "name": "Kamote tops",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Kangkong",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Malunggay leaves",
+      "category": "raw food",
+      "unit": "pack",
+      "price": 80.0
+    },
+    {
+      "name": "Mushrooms",
+      "category": "raw food",
+      "unit": "284g",
+      "price": 50.0
+    },
+    {
+      "name": "Parsley",
+      "category": "raw food",
+      "unit": "80g",
+      "price": 302.25
+    },
+    {
+      "name": "Radish",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 80.0
+    },
+    {
+      "name": "Red bell pepper",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 250.0
+    },
+    {
+      "name": "Red pepper",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 250.0
+    },
+    {
+      "name": "Siling labuyo",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 250.0
+    },
+    {
+      "name": "Tomato",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 120.0
+    },
+    {
+      "name": "Young nangka",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Atsal",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 250.0
+    },
+    {
+      "name": "Garlic",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Ginger",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 130.0
+    },
+    {
+      "name": "Onion",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Red onion",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Spring onion",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 180.0
+    },
+    {
+      "name": "Calamansi",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Lemon",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 0.0
+    },
+    {
+      "name": "Lemonsito",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 150.0
+    },
+    {
+      "name": "Papaya",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 60.0
+    },
+    {
+      "name": "All-purpose cream (Nestle cream)",
+      "category": "raw food",
+      "unit": "250ml",
+      "price": 71.75
+    },
+    {
+      "name": "B.B. twin pack",
+      "category": "raw food",
+      "unit": "pc",
+      "price": 15.0
+    },
+    {
+      "name": "Boiled eggs",
+      "category": "raw food",
+      "unit": "tray",
+      "price": 230.0
+    },
+    {
+      "name": "Eggs",
+      "category": "raw food",
+      "unit": "tray",
+      "price": 230.0
+    },
+    {
+      "name": "All-purpose flour",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 50.0
+    },
+    {
+      "name": "Baking powder",
+      "category": "raw food",
+      "unit": "50g",
+      "price": 18.3
+    },
+    {
+      "name": "Bread crumbs",
+      "category": "raw food",
+      "unit": "230g",
+      "price": 35.1
+    },
+    {
+      "name": "Cornstarch",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 50.0
+    },
+    {
+      "name": "Crispy fry",
+      "category": "raw food",
+      "unit": "62g",
+      "price": 19.95
+    },
+    {
+      "name": "Glutinous rice",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 60.0
+    },
+    {
+      "name": "Mongo beans",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Pancit canton",
+      "category": "raw food",
+      "unit": "950g",
+      "price": 95.0
+    },
+    {
+      "name": "Peanut",
+      "category": "raw food",
+      "unit": "20g",
+      "price": 21.05
+    },
+    {
+      "name": "Pilit",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 60.0
+    },
+    {
+      "name": "Kinugay",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 90.0
+    },
+    {
+      "name": "Vanilla",
+      "category": "raw food",
+      "unit": "20ml",
+      "price": 53.6
+    },
+    {
+      "name": "Coco mama",
+      "category": "raw food",
+      "unit": "400ml",
+      "price": 69.05
+    },
+    {
+      "name": "Coconut",
+      "category": "raw food",
+      "unit": "400ml",
+      "price": 69.05
+    },
+    {
+      "name": "Coconut cream",
+      "category": "raw food",
+      "unit": "400ml",
+      "price": 69.05
+    },
+    {
+      "name": "Coconut milk",
+      "category": "raw food",
+      "unit": "400ml",
+      "price": 69.05
+    },
+    {
+      "name": "Cream style corn",
+      "category": "raw food",
+      "unit": "425g",
+      "price": 43.2
+    },
+    {
+      "name": "Pineapple juice / softdrink",
+      "category": "raw food",
+      "unit": "pc",
+      "price": 22.0
+    },
+    {
+      "name": "BBQ powder",
+      "category": "raw food",
+      "unit": "144ml",
+      "price": 37.85
+    },
+    {
+      "name": "Coconut vinegar",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 80.0
+    },
+    {
+      "name": "Fish sauce",
+      "category": "raw food",
+      "unit": "750ml",
+      "price": 132.1
+    },
+    {
+      "name": "Garlic mayo dip",
+      "category": "raw food",
+      "unit": "3.5L",
+      "price": 398.95
+    },
+    {
+      "name": "Patis",
+      "category": "raw food",
+      "unit": "1L",
+      "price": 75.6
+    },
+    {
+      "name": "Spicy vinegar dip",
+      "category": "raw food",
+      "unit": "3785ml",
+      "price": 166.5
+    },
+    {
+      "name": "Tausi",
+      "category": "raw food",
+      "unit": "pack",
+      "price": 50.0
+    },
+    {
+      "name": "Tomato paste",
+      "category": "raw food",
+      "unit": "150g",
+      "price": 33.0
+    },
+    {
+      "name": "Tomato sauce",
+      "category": "raw food",
+      "unit": "900g",
+      "price": 82.85
+    },
+    {
+      "name": "Bay leaves",
+      "category": "raw food",
+      "unit": "pack",
+      "price": 50.0
+    },
+    {
+      "name": "Black pepper",
+      "category": "raw food",
+      "unit": "100g",
+      "price": 84.6
+    },
+    {
+      "name": "Cheese powder",
+      "category": "raw food",
+      "unit": "30g",
+      "price": 16.95
+    },
+    {
+      "name": "Chicken powder",
+      "category": "raw food",
+      "unit": "300g",
+      "price": 189.9
+    },
+    {
+      "name": "Food coloring",
+      "category": "raw food",
+      "unit": "1 bottle",
+      "price": 150.0
+    },
+    {
+      "name": "Garlic powder",
+      "category": "raw food",
+      "unit": "30g",
+      "price": 21.0
+    },
+    {
+      "name": "Paprika",
+      "category": "raw food",
+      "unit": "37g",
+      "price": 85.85
+    },
+    {
+      "name": "Sinigang mix",
+      "category": "raw food",
+      "unit": "22g",
+      "price": 15.4
+    },
+    {
+      "name": "White pepper",
+      "category": "raw food",
+      "unit": "50g",
+      "price": 119.45
+    },
+    {
+      "name": "Cooking oil",
+      "category": "raw food",
+      "unit": "kg",
+      "price": 100.0
+    },
+    {
+      "name": "Plastic bag (M)",
+      "category": "grocery (food & non-food)",
+      "unit": "1pack",
+      "price": 245.0
+    },
+    {
+      "name": "Zonrox",
+      "category": "grocery (food & non-food)",
+      "unit": "450ml",
+      "price": 46.7
+    }
+  ],
+  "skipped": [
+    {
+      "category": "Meat & Poultry",
+      "name": "Pork intestines",
+      "price": null,
+      "unit": "",
+      "row": 11
+    },
+    {
+      "category": "Meat & Poultry",
+      "name": "Pork kasim / liempo",
+      "price": 300.0,
+      "unit": "",
+      "row": 12
+    },
+    {
+      "category": "Meat & Poultry",
+      "name": "Pork skin",
+      "price": null,
+      "unit": "",
+      "row": 14
+    },
+    {
+      "category": "Rice, Noodles & Dry Goods",
+      "name": "Banana blossoms (dried)",
+      "price": null,
+      "unit": "",
+      "row": 52
+    },
+    {
+      "category": "Rice, Noodles & Dry Goods",
+      "name": "Chicharon",
+      "price": null,
+      "unit": "",
+      "row": 54
+    }
+  ]
+}

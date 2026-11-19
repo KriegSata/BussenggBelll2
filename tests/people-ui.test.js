@@ -66,3 +66,26 @@ test('Delete User respects permissions and canceled confirmation', async () => {
   await ui.node('#person-delete').click();
   assert.equal(ui.changes.length, 0);
 });
+
+ test('People pagination limits rows, navigates, and clamps after records shrink', async () => {
+  const ui = harness();
+  let people = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, userId: `USR-${i + 1}`, fullName: `Person ${i + 1}`, username: `login${i + 1}`, role: 'KITCHEN', canManage: true }));
+  ui.context.api = async () => ({ people, roles: ['KITCHEN'] });
+  await ui.context.loadPeople();
+  assert.equal((ui.node('#people-list').innerHTML.match(/data-person-edit=/g) || []).length, 5);
+  assert.doesNotMatch(ui.node('#people-list').innerHTML, /Username|login1/);
+  assert.equal(ui.node('#people-previous').disabled, true);
+  ui.node('#people-next').click();
+  assert.match(ui.node('#people-page-status').textContent, /Page 2 of 3/);
+  assert.match(ui.node('#people-list').innerHTML, /Person 6/);
+  ui.node('#people-next').click();
+  assert.equal((ui.node('#people-list').innerHTML.match(/data-person-edit=/g) || []).length, 2);
+  assert.equal(ui.node('#people-next').disabled, true);
+  people = people.slice(0, 5);
+  await ui.context.loadPeople();
+  assert.match(ui.node('#people-page-status').textContent, /Page 1 of 1/);
+  people = [];
+  await ui.context.loadPeople();
+  assert.equal(ui.node('#people-pagination').hidden, true);
+  assert.match(ui.node('#people-list').innerHTML, /No people yet/);
+});

@@ -1,10 +1,13 @@
-const {test,before,after}=require('node:test');
+const {test,before,after,mock}=require('node:test');
 const assert=require('node:assert/strict');
 const {createTestDatabase}=require('./helpers/postgres');
 const {randomUUID}=require('node:crypto');
 let db,server,cleanup,base,tables;
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 before(async()=>{
+  // Keep same-day lifecycle fixtures within operating hours regardless of when tests run.
+  const calendar=require('../src/booking-calendar'),validate=calendar.validateVisit;
+  mock.method(calendar,'validateVisit',(db,date,service,time)=>validate(db,date,service,time,new Date(today+'T10:00:00+08:00')));
   process.env.BOOKING_SMS_PROVIDER='';
   cleanup=await createTestDatabase();({db}=require('../src/db'));await require('../src/db').ready;
   ({server}=require('../src/server'));await new Promise(r=>server.listen(0,'127.0.0.1',r));base='http://127.0.0.1:'+server.address().port;

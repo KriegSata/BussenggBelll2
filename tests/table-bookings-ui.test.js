@@ -74,7 +74,7 @@ function bookingForm(bundle=false) {
   const nodes=new Map(),field={value:'1',readOnly:false,setCustomValidity(message){this.error=message;}},submit={};
   const tables=[8,8,15,25].map((capacity,id)=>({id:id+1,name:'Table '+(id+1),capacity,available_seats:capacity,status:'AVAILABLE'}));
   let click;
-  const context={planTableBundle,tables,staff:false,busy:false,selected:null,selectionSlot:null,attempt:null,
+  const context={planTableBundle,tables,staff:false,busy:false,selected:null,selectionSlot:null,attempt:null,depositPercentage:50,
     date:{value:'2026-11-20'},service:{value:'LUNCH',selectedIndex:0,options:[{text:'Lunch'}]},guests:{value:bundle?'30':'1'},
     form:{elements:{guests:field},reset(){},querySelector(){return submit;}},
     grid:{addEventListener(_name,fn){click=fn;}},dialog:{showModal(){}},escape:String,today:()=> '2026-11-16',error(){},
@@ -105,4 +105,11 @@ test('bundle party size can grow beyond its initial allocation and updates the p
   assert.equal(field.error,'');assert.match(nodes.get('[data-booking-details]').textContent,/56 seats available/);
   field.value='60';vm.runInContext('updatePaymentRequirement()',context);
   assert.match(field.error,/Not enough seats/);
+});
+test('guest quote follows the configured deposit percentage including no-deposit bookings',()=>{
+  const {context,field,nodes,submit}=bookingForm();field.value='4';context.depositPercentage=25;
+  vm.runInContext('updatePaymentRequirement()',context);
+  assert.match(nodes.get('[data-booking-payment]').textContent,/25%/);assert.match(nodes.get('[data-booking-payment]').textContent,/549\.00/);
+  context.depositPercentage=0;vm.runInContext('updatePaymentRequirement()',context);
+  assert.equal(nodes.get('[data-booking-payment]').hidden,true);assert.equal(submit.textContent,'Book now');
 });

@@ -1367,12 +1367,12 @@ dialog p {
 .report-chart-empty { position:absolute; top:45%; left:50%; transform:translate(-50%,-50%); width:max-content; max-width:75%; padding:8px 12px; margin:0; border-radius:8px; background:#F7F9FC; color:#526079; text-align:center; font-size:13px; pointer-events:none }
 #waste-detail-data { margin:0 }
 
-.people-layout { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:12px; height:calc(var(--app-viewport-height) - 280px); min-height:454px; align-items:stretch }
+.people-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:12px; height:auto; min-height:0; align-items:stretch }
 .people-list-card,.people-editor-card { padding:14px; min-width:0; margin:0; overflow:hidden }
 .people-editor-card { display:flex; flex-direction:column }
 .people-editor-card>h3 { margin-bottom:12px; font-size:.95rem }
-#person-form { display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr); grid-template-rows:min-content minmax(0,1fr) auto; column-gap:18px; row-gap:6px; flex:1; min-height:0 }
-.person-details { grid-column:1; grid-row:1; display:grid; align-content:start; gap:14px; min-width:0 }
+#person-form { display:grid; grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr); grid-template-rows:min-content auto auto; column-gap:12px; row-gap:6px; flex:1; min-height:0 }
+.person-details { grid-column:1; grid-row:1; display:grid; align-content:start; gap:10px; min-width:0 }
 #person-form .person-details>label { margin:0; gap:4px; font-size:.78rem }
 .person-details input { min-width:0; min-height:38px; width:100%; padding:7px 10px; font-size:.85rem }
 .person-password-control { display:block; position:relative }
@@ -1507,7 +1507,7 @@ dialog p {
 .people-access { border:0; padding:0; margin:0; min-width:0 }
 .people-access legend { font-weight:700; padding:0; margin-bottom:4px; font-size:.78rem }
 .people-role-options { display:grid; grid-template-columns:1fr; gap:4px }
-.people-access .people-role-card { display:flex; align-items:center; gap:8px; margin:0; padding:14px 24px; border:1px solid var(--border); border-radius:8px; background:var(--surface); cursor:pointer; min-height:68px }
+.people-access .people-role-card { display:flex; align-items:center; gap:8px; margin:0; padding:7px 9px; border:1px solid var(--border); border-radius:8px; background:var(--surface); cursor:pointer; min-height:44px }
 .people-role-card input[type="radio"] { width:14px; height:14px; min-height:0; padding:0; margin:2px 0 0; flex-shrink:0; accent-color:var(--accent) }
 .people-role-card>span { display:grid; gap:1px; min-width:0 }
 .people-role-card strong { color:var(--text); font-size:.78rem; line-height:1.3 }
@@ -1517,7 +1517,7 @@ dialog p {
 .people-role-card:has(input:disabled) { cursor:default; opacity:.65 }
 @media(max-width:850px) {
   .people-layout { grid-template-columns:1fr; height:auto; min-height:0 }
-  .people-editor-card { min-height:430px }
+  .people-editor-card { min-height:0 }
   #people-list { max-height:450px }
 }
 @media(max-width:500px) {
@@ -1544,7 +1544,15 @@ dialog p {
   #takeout-availability .inventory-sort { min-height:0; padding:0 }
 }
 
-.people-layout:has(.people-role-card:nth-child(6)) { height:auto; min-height:max(520px, calc(var(--app-viewport-height) - 280px)) }
+#people-list table { width:100%; table-layout:fixed; min-width:0 }
+#people-list th,#people-list td { padding:9px 6px; font-size:.78rem; overflow-wrap:anywhere }
+#people-list th:first-child { width:21% }
+#people-list th:nth-child(2) { width:34% }
+#people-list th:last-child { width:17% }
+.people-pagination { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding-top:10px; font-size:.75rem; color:var(--text-muted) }
+.people-pagination[hidden] { display:none }
+.people-pagination>div { display:flex; gap:6px }
+.people-pagination button { min-height:32px; padding:5px 9px; font-size:.75rem }
 
 #approval-detail-dialog { width:min(680px,calc(var(--app-viewport-width) - 32px)); max-height:calc(var(--app-viewport-height) - 48px); padding:24px; overflow:auto }
 .approval-dialog-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:20px }
@@ -2012,6 +2020,63 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 .booking-visit-dialog [type="submit"] { position:sticky; bottom:0; margin-top:12px; min-height:48px }
 @media(max-height:700px) { .booking-visit-dialog .booking-calendar-day { min-height:36px } .booking-visit-dialog .booking-calendar-days { grid-template-rows:repeat(6,36px) } .booking-visit-dialog .booking-calendar-heading button { min-height:40px } }
 @media(prefers-reduced-motion:reduce) { .booking-visit-dialog .booking-calendar-days { transition:none } }
+
+.guest-booking-page .booking-guide { justify-content:flex-end; margin:12px 0 }
+.guest-booking-page .booking-visit-summary { padding:14px 16px; border:1px solid var(--border); border-radius:var(--control-radius); background:var(--bg); gap:12px }
+.guest-booking-page .booking-visit-summary p { font-weight:600; font-variant-numeric:tabular-nums }
+.guest-booking-page .booking-tile { transition:background-color 140ms ease,border-color 140ms ease }
+.guest-booking-page .booking-tile .booking-badge { margin-top:auto }
+.guest-booking-page .booking-tile:focus-visible,.booking-visit-dialog button:focus-visible { outline:3px solid var(--focus); outline-offset:3px }
+.booking-visit-dialog .booking-calendar-day:not(:disabled):hover { box-shadow:inset 0 0 0 2px var(--text-muted) }
+.booking-visit-dialog .booking-calendar-day[aria-pressed="true"] { outline:2px solid var(--text); outline-offset:1px; box-shadow:inset 0 0 0 2px var(--surface) }
+.booking-visit-dialog [data-visit-date],.booking-visit-dialog [data-visit-date]:empty { display:block; min-height:21px; margin:8px 0; font-weight:600; color:var(--text) }
+.booking-visit-dialog [data-visit-close] { width:40px; min-height:40px; padding:0; flex-shrink:0 }
+.booking-visit-dialog select[name="service"]:disabled { opacity:1; color:var(--text); background:var(--bg); cursor:default }
+.booking-visit-dialog .form-grid { grid-template-columns:.9fr 1.5fr .7fr }
+.booking-time-field { min-width:0; font-size:.875rem }
+.booking-time-field>span { display:block; margin-bottom:6px }
+.booking-time-picker { display:flex; align-items:center; gap:4px; min-height:48px; padding:0 6px; border:1px solid var(--border-strong); border-radius:var(--control-radius); background:var(--surface) }
+.booking-visit-dialog .booking-time-picker select,.booking-visit-dialog .booking-time-picker input { width:auto; flex:1; min-width:0; border:0; background:transparent; padding:8px 4px; margin:0; border-radius:6px; font-weight:600; font-variant-numeric:tabular-nums }
+.booking-visit-dialog .booking-time-picker [data-time-minute] { flex:.65 }
+.booking-time-picker:focus-within { outline:2px solid var(--focus); outline-offset:2px }
+.booking-time-picker>span { color:var(--text-muted); font-weight:700 }
+.booking-visit-dialog .form-grid { grid-template-columns:1.5fr 1fr .75fr; align-items:start; gap:12px }
+.booking-visit-dialog .form-grid>label,.booking-time-field,.booking-service-field { display:grid; gap:6px; min-width:0; font-size:.875rem; font-weight:500 }
+.booking-time-field>span,.booking-service-field>span { margin:0; line-height:21px }
+.booking-visit-dialog .form-grid>label { line-height:21px }
+.booking-visit-dialog .form-grid>label>input { margin:0; height:48px; font-weight:500 }
+.booking-service-field output { display:flex; align-items:center; height:48px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--control-radius); background:var(--bg); color:var(--text); font-weight:600 }
+.booking-time-picker { height:48px; gap:2px; padding:0 8px; border-color:var(--border); background:var(--surface) }
+.booking-visit-dialog .booking-time-picker select { flex:1; padding:6px 0; min-height:44px; font-weight:600 }
+.booking-visit-dialog .booking-time-picker [data-time-minute] { flex:none; width:2.5ch; min-height:40px; padding:6px 0; text-align:center; font-weight:600 }
+.booking-time-picker .booking-time-period { flex:none; margin-left:3px; font-size:.75rem; font-weight:600; color:var(--text-muted) }
+.booking-time-picker:focus-within { border-color:var(--focus); outline:2px solid var(--focus); outline-offset:2px }
+.booking-visit-dialog .booking-time-picker input:focus,.booking-visit-dialog .booking-time-picker select:focus { outline:none; box-shadow:none }
+.booking-visit-dialog .booking-time-picker input[aria-invalid="true"] { color:var(--danger) }
+.guest-booking-page .booking-guide:has([data-booking-bundle][hidden]) { display:none }
+.guest-booking-page .booking-board>.section-heading { margin-bottom:16px }
+.guest-booking-page .booking-board>.section-heading h3 { margin:0; font-size:1.125rem }
+.guest-booking-page .booking-visit-summary { margin:0 0 20px; padding:12px 14px }
+.guest-booking-page [data-booking-status] { font-weight:600; margin:0 0 12px }
+.guest-booking-page .booking-grid { gap:12px }
+.guest-booking-page .booking-tile { min-height:156px; padding:16px; gap:6px }
+.guest-booking-page .booking-capacity { font-size:.875rem; color:var(--text-muted) }
+.guest-booking-page .booking-tile .booking-badge { display:none }
+.guest-booking-page .booking-kind { font-size:.875rem }
+.booking-more-options { grid-column:1 / -1; border-top:1px solid var(--border); padding-top:12px; margin-top:4px }
+.booking-more-options>summary { display:list-item; width:fit-content; min-height:44px; padding:10px 4px; cursor:pointer; font-size:.875rem; color:var(--text-muted) }
+.booking-more-options[open]>.booking-grid { margin-top:8px }
+.booking-payment-unavailable { margin:16px 0; padding:18px; border:1px solid var(--border); border-radius:var(--control-radius); background:var(--bg) }
+.booking-payment-unavailable h3 { margin:0 0 8px; font-size:1.125rem }
+.booking-payment-unavailable p { margin:0 0 16px; font-size:.875rem; color:var(--text-muted) }
+.booking-payment-dialog .booking-payment-status:empty { display:none }
+.booking-payment-dialog .booking-payment-footer { justify-content:space-between; flex-wrap:wrap; gap:10px }
+.booking-payment-dialog [data-hold-remove] { color:var(--danger); border-color:var(--border) }
+.guest-booking-page .booking-dialog:not(.booking-visit-dialog):not(.booking-payment-dialog) { border:1px solid var(--border); border-radius:var(--radius); background:var(--surface) }
+.guest-booking-page [data-booking-form] .form-grid { gap:14px }
+.guest-booking-page [data-booking-form] .booking-actions>button { width:100% }
+@media(max-width:420px) { .booking-visit-dialog .form-grid { grid-template-columns:1.5fr .9fr .7fr; gap:8px } .booking-service-field output { padding:10px 8px } .booking-time-picker { padding:0 5px } }
+@media(max-width:480px) { .guest-booking-page .booking-visit-summary { padding:12px } .guest-booking-page .booking-visit-summary button { width:100% } }
 
 #reports-payment-history-home #payment-history-section { border:0; border-radius:0; box-shadow:none; background:#fff; padding:0; margin:0 }
 #reports-payment-history-home .payment-history-footer { padding:12px 20px }

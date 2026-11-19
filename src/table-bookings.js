@@ -77,7 +77,7 @@ async function list(db, date, service, staff = false) {
       WHERE b.service_date=?::date AND b.service=? AND b.status IN ('BOOKED','SEATED') ORDER BY b.arrival_time NULLS LAST,b.id`).all(date,service);
     for(const table of tables)table.bookings=bookings.filter(b=>b.table_id===table.id);
   }
-  return {tables};
+  return {tables,depositPercentage:(await require('./booking-calendar').schedule(db)).depositPercentage};
 }
 
 async function book(db, body) {
@@ -119,9 +119,10 @@ async function book(db, body) {
     if(guests>table.available_seats)fail(`Only ${table.available_seats} seats remain at this table. Refresh availability or choose another table.`,409);
     allocation=[table];
   }
-  const paymentState=guests>=4?'AWAITING':'NONE';
-  const pricing=require('./booking-payment').price(date,guests);
-  const expiresAt=guests>=4?(await db.prepare("SELECT CURRENT_TIMESTAMP + INTERVAL '30 minutes' AS deadline").get()).deadline:null;
+  const config=await require('./booking-calendar').schedule(db);
+  const pricing=require('./booking-payment').price(date,guests,config.depositPercentage);
+  const paymentState=pricing.downPayment>0?'AWAITING':'NONE';
+  const expiresAt=pricing.downPayment>0?(await db.prepare("SELECT CURRENT_TIMESTAMP + INTERVAL '30 minutes' AS deadline").get()).deadline:null;
   const reference = 'TB-' + randomUUID().toUpperCase();
   let parentId,remaining=guests;
   for (const [index,table] of allocation.entries()) {
