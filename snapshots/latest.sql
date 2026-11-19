@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5ETUIqUmPVfioLVZrPxQaRBDFMgmafmHxVUOSJKuV3mbicVekoGb6FNhcJq7uTB
+\restrict 67KuiM4W9ugfbdbwaQVoHTgNPjWY9gy6AuOkfNPH4ay96lNg3ip3ts2mY04Keh0
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -3102,6 +3102,7 @@ COPY public.suppliers (id, name, source_type, active, bank_name, category, accou
 --
 
 COPY public.table_bookings (id, reference, table_id, service_date, service, customer_name, phone, guests, status, submission_key, fingerprint, created_at, updated_at, bundle_id, payment_state, hold_expires_at, payment_reference, payment_amount, payment_submitted_at, payment_reviewed_by, payment_reviewed_at, price_per_guest, booking_total, down_payment, arrival_time, reserved_seats) FROM stdin;
+1	TB-A89041B6-1690-4C56-A4A1-1F7FE0B51C84	2	2026-11-24	LUNCH	Kael	09560352983	1	BOOKED	625b8c3fbf436f1d3c75c26b092c2108df00	90ab0a5f5265486726c36e65e1a28370a435901e9e67994ca03a19975fe6f344	2026-11-19 14:39:02.650748+08	2026-11-19 14:39:02.650748+08	\N	NONE	\N	\N	\N	\N	\N	\N	549.00	549.00	0.00	11:00	1
 \.
 
 
@@ -3346,7 +3347,7 @@ SELECT pg_catalog.setval('public.suppliers_id_seq', 4, true);
 -- Name: table_bookings_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.table_bookings_id_seq', 1, false);
+SELECT pg_catalog.setval('public.table_bookings_id_seq', 1, true);
 
 
 --
@@ -4641,5 +4642,5 @@ ALTER TABLE ONLY public.takeout_movements
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5ETUIqUmPVfioLVZrPxQaRBDFMgmafmHxVUOSJKuV3mbicVekoGb6FNhcJq7uTB
+\unrestrict 67KuiM4W9ugfbdbwaQVoHTgNPjWY9gy6AuOkfNPH4ay96lNg3ip3ts2mY04Keh0
 

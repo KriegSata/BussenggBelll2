@@ -2,6 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { spawnSync } = require("node:child_process");
+const { tool } = require("./postgres-tools");
+require("dotenv").config({ path: path.join(__dirname, "..", ".env"), quiet: true });
 
 const dataDir = path.resolve(process.env.TONG_DATA_DIR || path.join(__dirname, "..", "data"));
 const backupDir = path.join(dataDir, "backups");
@@ -12,8 +14,8 @@ function requireUrl() {
   return process.env.DATABASE_URL;
 }
 function runTool(command, args) {
-  const result = spawnSync(command, args, { encoding: "utf8", windowsHide: true });
-  if (result.error && result.error.code === "ENOENT") throw new Error(`${command} is unavailable. Install PostgreSQL client tools and ensure ${command} is on PATH.`);
+  const result = spawnSync(tool(command, process.env), ["--no-password", ...args], { encoding: "utf8", windowsHide: true });
+  if (result.error && result.error.code === "ENOENT") throw new Error(`${command} is unavailable. Install PostgreSQL client tools and set PG_BIN to their bin directory, or add it to PATH.`);
   if (result.status !== 0) throw new Error((result.stderr || result.stdout || `${command} failed`).trim());
   return result;
 }

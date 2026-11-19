@@ -301,7 +301,10 @@ before restarting. A staged restore cannot be replaced by another pending restor
 
 Backups are PostgreSQL custom-format dumps created with `pg_dump` and stored in
 `data/backups`, or `backups` under `TONG_DATA_DIR`. `pg_dump` and `pg_restore`
-must be installed and available on `PATH`. Keep downloaded copies on another
+must be installed. Windows installations under Program Files/PostgreSQL are detected
+automatically; for a custom installation, set `PG_BIN` to its `bin` directory
+(or add it to `PATH`). Backup commands load connection settings from `.env`.
+Keep downloaded copies on another
 device for protection against loss of this computer.
 
 ```powershell

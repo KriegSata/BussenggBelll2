@@ -7,7 +7,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     <div class="section-heading"><h3>Tables &amp; rooms</h3><div class="booking-actions">${staff ? '<a class="secondary booking-guest-link" href="/book.html" target="_blank" rel="noopener">Guest booking page</a>' : ''}<button type="button" class="secondary" data-booking-refresh>Refresh availability</button></div></div>
     <div class="booking-filters"><label>Date<input data-booking-date type="date" required value="${today()}" ${staff?'':`min="${today()}"`}></label><label>Service<select data-booking-service><option value="LUNCH">Lunch</option><option value="DINNER">Dinner</option></select></label><label>Guests<input data-booking-guests type="number" min="1" max="112" value="1" inputmode="numeric"></label></div>
     <div class="booking-guide"><button type="button" class="secondary" data-booking-bundle>Group booking · 26–112 guests</button></div>
-    <p data-booking-confirmation class="booking-confirmation" role="status" hidden></p><button type="button" class="primary" data-booking-another hidden>Book another visit</button><p data-booking-status role="status" aria-live="polite"></p><div data-booking-grid class="booking-grid"></div>
+    <section data-booking-confirmation class="booking-confirmation" role="status" tabindex="-1" hidden></section><div data-booking-next-actions class="booking-actions booking-next-actions" hidden><button type="button" class="primary" data-booking-view>View booking</button><button type="button" class="secondary" data-booking-copy>Copy reference</button><button type="button" class="secondary" data-booking-another>Book another visit</button></div><p data-booking-status role="status" aria-live="polite"></p><div data-booking-grid class="booking-grid"></div>
     </div><dialog class="booking-dialog" aria-label="Table booking"><div class="approval-dialog-heading"><h2 data-booking-title></h2><button type="button" class="secondary" data-booking-close aria-label="Close booking">✕</button></div><div data-booking-details></div>
     <form data-booking-form><div class="form-grid"><label>Name<input name="name" autocomplete="name" maxlength="100" required></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" maxlength="30" required></label><label>Choose arrival time<input name="arrivalTime" type="time" step="60" required></label><label>Guests<input name="guests" type="number" min="1" required inputmode="numeric"></label></div><p data-booking-payment hidden>Bookings for 4 or more guests require a down payment. Seats are held for 30 minutes while you pay and submit your payment reference.</p><p class="form-error hidden" role="alert" data-booking-error></p><div class="booking-actions"><button type="submit" class="primary">Book now</button></div></form><div data-booking-controls class="booking-actions"></div></dialog>
     <div class="booking-toast" role="status" aria-live="polite" hidden><button type="button" aria-label="Dismiss notification">✕</button><span></span></div>`;
@@ -15,12 +15,23 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   const date = $('[data-booking-date]'), service = $('[data-booking-service]'), guests = $('[data-booking-guests]');
   const grid = $('[data-booking-grid]'), status = $('[data-booking-status]'), dialog = $('dialog'), form = $('form');
   if(staff)dialog.insertBefore($('[data-booking-controls]'),form);
-  let tables = [], selected, selectionSlot, attempt, generation=0, stationVersion=0, busy=false, timer, swipe,depositPercentage=50;
+  let tables = [], selected, selectionSlot, attempt, generation=0, stationVersion=0, busy=false, timer, swipe,depositPercentage=50,lastSaved;
   const endpoint = staff ? '/api/table-bookings' : '/api/public/table-bookings';
   const labels = {AVAILABLE:'Available',BOOKED:'Booked',SEATED:'Seated',HELD:'Held · awaiting payment',REVIEW:'Payment under review'};
-  const checkout=createGuestBookingPayment({root,request,staff,active,onBookAnother:()=>visit?.open()});
-  const visit=staff?null:createBookingVisit({root,request,date,service,guests,onApply:()=>load()});
-  if(!staff){$('[data-booking-bundle]').hidden=true;checkout.resume(false);grid.hidden=true;visit.open();}
+  const checkout=createGuestBookingPayment({root,request,staff,active,onBookAnother:()=>visit?.open(),onStatus:booking=>{if(lastSaved?.access.reference===booking.reference){lastSaved.result=booking;receipt();}},onForget:reference=>{if(lastSaved?.access.reference===reference){lastSaved=null;$('[data-booking-confirmation]').hidden=true;$('[data-booking-next-actions]').hidden=true;}}});
+  const visit=staff?null:createBookingVisit({root,request,date,service,guests,onApply:()=>{collapseMore();load();},onRefresh:()=>load()});
+  if(!staff){$('[data-booking-refresh]').hidden=true;$('[data-booking-bundle]').hidden=true;checkout.resume(false);visit.open();}
+  function collapseMore(){grid.querySelector?.('.booking-more-options')?.removeAttribute('open');}
+  function receipt(){
+    if(!lastSaved)return;const {body,access,tableName,result}=lastSaved;
+    const titles={AWAITING:'Seats held · payment needed',SUBMITTED:'Payment under review',CONFIRMED:'Booking confirmed',NONE:'Booking confirmed',EXPIRED:'Payment hold expired',DECLINED:'Payment declined'};
+    const cancelled=result.status==='CANCELLED'&&!['EXPIRED','DECLINED'].includes(result.paymentState);
+    const message=cancelled?'Booking cancelled':titles[result.paymentState]||'Booking saved';
+    const hint=result.paymentState==='AWAITING'?'Submit your down payment before the hold expires.':result.paymentState==='SUBMITTED'?'Your seats remain reserved while Accounting checks the payment.':result.paymentState==='EXPIRED'||result.paymentState==='DECLINED'?'These seats have been released.':'';
+    const confirmation=$('[data-booking-confirmation]');confirmation.hidden=false;confirmation.innerHTML=`<h3>${escape(message)}</h3><p>${escape(tableName)} · ${escape(body.date)} · ${escape(body.service.toLowerCase())} · ${escape(body.arrivalTime)} · ${body.guests} guests</p>${hint?`<p class="booking-receipt-note">${escape(hint)}</p>`:''}<div class="booking-receipt-reference"><span>Reference</span><code>${escape(access.reference)}</code></div>`;
+    $('[data-booking-next-actions]').hidden=staff;
+    $('[data-booking-view]').textContent=result.paymentState==='AWAITING'?'Continue to payment':'View booking';
+  }
   function notice(message) {
     const toast=$('.booking-toast');clearTimeout(timer);toast.hidden=false;
     toast.querySelector('span').textContent=message;timer=setTimeout(()=>{toast.hidden=true;},4000);
@@ -61,7 +72,6 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
       const result=await request(`${endpoint}?date=${encodeURIComponent(date.value)}&service=${service.value}`);
       if(current!==generation||!active())return;
       tables=result.tables;depositPercentage=result.depositPercentage??50;render();
-      if(visit)grid.hidden=!visit.ready;
     } catch(error) {
       if(current!==generation||!active())return;
       tables=[];grid.innerHTML='';status.textContent=error.message;
@@ -70,7 +80,9 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   function error(message) { const el=$('[data-booking-error]');el.textContent=message;el.classList.toggle('hidden',!message); }
   function close() {if(!busy)dialog.close();}
   $('[data-booking-close]').onclick=close;
-  $('[data-booking-another]').onclick=()=>{guests.value='1';date.min=today();$('[data-booking-another]').hidden=true;if(visit)visit.open();else load();};
+  $('[data-booking-view]').onclick=()=>{if(lastSaved)checkout.show(lastSaved.access);};
+  $('[data-booking-copy]').onclick=async()=>{if(!lastSaved)return;try{await navigator.clipboard.writeText(lastSaved.access.reference);notice('Booking reference copied.');}catch{notice('Select and copy the reference shown in your booking summary.');}};
+  $('[data-booking-another]').onclick=()=>{guests.value='1';date.min=today();collapseMore();if(visit)visit.open();else load();};
   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
   for(const input of [date,service])input.addEventListener('change',()=>{close();tables=[];grid.innerHTML='';status.textContent='Loading tables…';load();});
   guests.addEventListener('input',()=>{if(!staff)date.min=Number(guests.value)>25?bundleDate():today();render();});
@@ -95,6 +107,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   $('[data-booking-refresh]').onclick=()=>{close();tables=[];grid.innerHTML='';status.textContent='Loading tables…';load();};
   grid.addEventListener('click',event=>{
     const button=event.target.closest('[data-booking-table]');if(!button||busy)return;
+    if(!staff&&typeof visit!=='undefined'&&visit&&!visit.ready){visit.open();return;}
     selected=button.dataset.bookingTable==='bundle'?{id:0,bundle:true,name:'Bundle booking',status:'AVAILABLE',capacity:planTableBundle(tables,Number(guests.value)).reduce((sum,t)=>sum+t.capacity,0),available_seats:planTableBundle(tables,Number(guests.value)).reduce((sum,t)=>sum+t.available_seats,0)}:tables.find(t=>String(t.id)===button.dataset.bookingTable);if(!selected)return;
     selectionSlot={date:date.value,service:service.value};attempt=null;form.reset();error('');
     if(!staff&&typeof visit!=='undefined'&&visit?.arrivalTime){form.elements.arrivalTime.value=visit.arrivalTime;form.elements.arrivalTime.min=visit.hours?.start||'';form.elements.arrivalTime.max=visit.hours?.end||'';form.elements.arrivalTime.readOnly=true;}
@@ -126,14 +139,12 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
       const result=await request(endpoint,{method:'POST',body:JSON.stringify({...body,key:attempt.key})});
       if(version!==stationVersion)return;
       dialog.close();notice(result.paymentState==='AWAITING'?'Seats held for 30 minutes.':'Booking saved.');
-      const access={key:attempt.key,reference:result.reference};
-      if(result.paymentState!=='NONE')await checkout.show(access);
-      else checkout.remember(access);
+      const access={key:attempt.key,reference:result.reference,label:`${body.date} · ${body.service.toLowerCase()} · ${body.guests} guests`};
+      lastSaved={access,body,tableName:selected.name,result};receipt();checkout.remember(access);collapseMore();
       await load();
       if(version!==stationVersion)return;
-      // Keep the confirmation visible after the transient notification disappears.
-      const confirmation=$('[data-booking-confirmation]');confirmation.hidden=false;
-      confirmation.textContent=`${result.paymentState==='AWAITING'?'Awaiting down payment':result.paymentState==='SUBMITTED'?'Payment under review':'Booking'}: ${selected.name} · ${selectionSlot.date} · ${selectionSlot.service.toLowerCase()} · ${body.arrivalTime} · ${body.guests} guests. Reference: ${result.reference}`;
+      if(result.paymentState!=='NONE')await checkout.show(access);
+      else if(!staff){$('[data-booking-confirmation]').focus();$('[data-booking-confirmation]').scrollIntoView({behavior:'smooth',block:'nearest'});}
       $('[data-booking-another]').hidden=staff;
       attempt=null;
     } catch(err) {if(version===stationVersion){error(err.message);if(err.status===409)await load();}}
@@ -150,7 +161,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   });
   setInterval(()=>{if(active()&&!document.hidden&&!busy&&!dialog.open)load();},30000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&active()&&!busy)load();});
-  return {load,reset(){checkout.reset();generation++;stationVersion++;tables=[];selected=null;attempt=null;grid.innerHTML='';status.textContent='';dialog.close();form.reset();$('[data-booking-details]').innerHTML='';$('[data-booking-confirmation]').textContent='';$('[data-booking-confirmation]').hidden=true;$('.booking-toast').hidden=true;}};
+  return {load,reset(){checkout.reset();generation++;stationVersion++;tables=[];selected=null;attempt=null;lastSaved=null;$('[data-booking-next-actions]').hidden=true;grid.innerHTML='';status.textContent='';dialog.close();form.reset();$('[data-booking-details]').innerHTML='';$('[data-booking-confirmation]').textContent='';$('[data-booking-confirmation]').hidden=true;$('.booking-toast').hidden=true;}};
 }
 
 if (document.querySelector('#guest-booking-root')) {

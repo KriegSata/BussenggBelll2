@@ -2072,6 +2072,18 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 .booking-payment-dialog .booking-payment-status:empty { display:none }
 .booking-payment-dialog .booking-payment-footer { justify-content:space-between; flex-wrap:wrap; gap:10px }
 .booking-payment-dialog [data-hold-remove] { color:var(--danger); border-color:var(--border) }
+.booking-confirmation h3 { margin:0 0 8px; font-size:1.125rem }
+.booking-confirmation p { margin:6px 0; font-size:.875rem }
+.booking-receipt-note { color:var(--text-muted) }
+.booking-receipt-reference { display:grid; gap:4px; padding-top:12px; margin-top:12px; border-top:1px solid var(--border) }
+.booking-receipt-reference>span { font-size:.875rem; color:var(--text-muted) }
+.booking-receipt-reference code { font-size:.875rem; overflow-wrap:anywhere; user-select:text }
+.booking-next-actions { margin:12px 0 24px }
+.booking-payment-dialog [data-hold-done] { margin-left:auto; min-width:100px }
+.booking-visit-footer { display:grid; grid-template-columns:1fr 1fr; gap:10px; position:sticky; bottom:0; padding-top:12px; background:var(--surface) }
+.booking-visit-dialog .booking-visit-footer [type="submit"] { position:static; margin:0 }
+.booking-visit-footer button { font-size:.875rem; padding:10px 8px }
+@media(max-width:480px) { .booking-next-actions { display:grid; grid-template-columns:1fr 1fr } .booking-next-actions [data-booking-view] { grid-column:1 / -1 } }
 .guest-booking-page .booking-dialog:not(.booking-visit-dialog):not(.booking-payment-dialog) { border:1px solid var(--border); border-radius:var(--radius); background:var(--surface) }
 .guest-booking-page [data-booking-form] .form-grid { gap:14px }
 .guest-booking-page [data-booking-form] .booking-actions>button { width:100% }

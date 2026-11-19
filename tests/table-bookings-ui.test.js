@@ -35,6 +35,13 @@ test('guests can choose larger tables with closest fitting capacity first',()=>{
   assert.deepEqual(show(9,false,[4]).ids,[5]);
   assert.match(show(5).html,/<span class="booking-capacity">Good for 8 pax<\/span>/);
 });
+test('initial choices are visible while additional tables start collapsed',()=>{
+  const html=show(1).html;
+  const [initial,extra]=html.split('<details');
+  assert.equal([...initial.matchAll(/data-booking-table=/g)].length,2);
+  assert.match(extra,/class="booking-more-options"\s*>/);
+  assert.equal([...extra.matchAll(/data-booking-table=/g)].length,3);
+});
 test('unavailable or invalid matches do not offer an unsuitable table',()=>{
   for(const count of [0,1.5,113,''])assert.deepEqual(show(count).ids,[]);
   assert.deepEqual(show(25,false,[5]).ids,[]);

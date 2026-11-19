@@ -24,19 +24,7 @@ function connection(env) {
   const sslmode = url.searchParams.get('sslmode') || (env.PGSSL === 'disable' ? 'disable' : undefined);
   return { ...env, PGHOST: url.hostname, PGPORT: url.port || '5432', PGUSER: decodeURIComponent(url.username), PGDATABASE: decodeURIComponent(url.pathname.slice(1)), ...(url.password ? { PGPASSWORD: decodeURIComponent(url.password) } : {}), ...(sslmode ? { PGSSLMODE: sslmode } : {}) };
 }
-function tool(name, env) {
-  if (env.PG_BIN) return path.join(env.PG_BIN, process.platform === 'win32' ? name + '.exe' : name);
-  if (process.platform === 'win32') {
-    const directory = path.join(env.ProgramFiles || 'C:\\Program Files', 'PostgreSQL');
-    if (fs.existsSync(directory)) {
-      for (const version of fs.readdirSync(directory).sort((a, b) => Number(b) - Number(a))) {
-        const executable = path.join(directory, version, 'bin', name + '.exe');
-        if (fs.existsSync(executable)) return executable;
-      }
-    }
-  }
-  return name;
-}
+const { tool } = require('./postgres-tools');
 async function postgres(name, args, config) {
   const env = connection(config.env);
   try {
