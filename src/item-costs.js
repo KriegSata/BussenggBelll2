@@ -63,10 +63,11 @@ async function detail(db,itemId,period,instant=new Date()) {
   const quantity=rows.reduce((sum,row)=>sum+Number(row.quantity),0);
   const kilogramsPerUnit={kg:1,kilogram:1,kilograms:1,g:0.001,gram:0.001,grams:0.001,mg:0.000001,lb:0.45359237,lbs:0.45359237}[item.unit.trim().toLowerCase()]??null;
   const wastage=await db.prepare(`SELECT COALESCE(SUM(si.kilos),0) AS kilos FROM service_logs si
-    WHERE si.stock_item_id=? AND si.kind='LEFTOVER' AND si.decision='DISCARD'
+    WHERE (si.stock_item_id=? OR EXISTS (SELECT 1 FROM dish_ingredient_links l WHERE l.dish_id=si.stock_item_id AND l.ingredient_id=?))
+    AND si.kind='LEFTOVER' AND si.decision='DISCARD'
     AND (si.created_at AT TIME ZONE 'Asia/Manila')::date BETWEEN ?::date AND ?::date
     AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id=c.id
-      WHERE c.source_type='SERVICE_LOG' AND c.source_reference='SERVICE-' || si.id)`).get(itemId,range.start,range.end);
+      WHERE c.source_type='SERVICE_LOG' AND c.source_reference='SERVICE-' || si.id)`).get(itemId,itemId,range.start,range.end);
   const metrics={purchaseCost:{price:purchasePrice,previousPrice,change:purchasePrice===null||previousPrice===null?null:Math.round((purchasePrice-previousPrice)*100)/100},
     totalCost:totals.actual,totalQuantity:quantity,totalKilograms:kilogramsPerUnit===null?null:Math.round(quantity*kilogramsPerUnit*1e6)/1e6,
     totalWastage:Number(wastage.kilos),wastageScope:'Recorded for this item'};

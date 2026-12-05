@@ -27,6 +27,16 @@ test('selected kitchen orders populate supplier and quantities and proceed one o
   assert.equal(h.$('#delivery-purchase-id').value,12);
   assert.equal(h.rows[0].kilos,8);assert.equal(h.drafts.length,2);
 });
+test('clicking a non-first order row opens its receive dialog instead of exhausting the queue',async()=>{
+  const h=harness();await h.ui.load();
+  h.$('#delivery-order-table').click({target:{closest:selector=>selector==='[data-delivery-order-open]'?{dataset:{deliveryOrderOpen:'12'}}:null}});
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(h.$('#delivery-purchase-id').value,12);
+  assert.equal(h.$('#supplier-name').value,'Second supplier');
+  assert.equal(h.$('#delivery-receive-dialog').open,true);
+  assert.equal(h.rows[0].name,'Rice');
+});
+
 test('fully received orders disappear and empty state is clear',async()=>{
   const h=harness();await h.ui.load();h.items=[];await h.ui.load();
   assert.ok(h.$('#delivery-order-table').innerHTML.includes('No approved orders awaiting delivery'));

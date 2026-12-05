@@ -137,7 +137,7 @@ function fieldValues(form) {
   return values;
 }
 function deliveryRows() {
-  return $$('#delivery-items .delivery-row').map((row) => ({ name: $('.delivery-food', row).value, kilos: $('.accepted-kilos', row).value, category: $('.delivery-bucket', row).value }));
+  return $$('#delivery-items .delivery-row').map((row) => ({ name: $('.delivery-food', row).value, kilos: $('.accepted-kilos', row).value, rejectedKilos: $('.rejected-kilos', row)?.value || '', category: $('.delivery-bucket', row).value }));
 }
 const requestMoney = value => `₱${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 function requestRows() {
@@ -195,13 +195,14 @@ function requestItemsPayload() {
   return items;
 }
 function renderDeliveryRows(rows = [{}]) {
-  $('#delivery-items').innerHTML = rows.map((row, index) => `<div class="delivery-row"><label>Item<input class="delivery-food" list="food-options" maxlength="100" required placeholder="Choose or type item" value="${escapeHTML(row.name || '')}" aria-label="Food ${index + 1}"></label><label>Bucket<select class="delivery-bucket" aria-label="Bucket for item ${index + 1}">${['raw food', 'grocery (food & non-food)'].map(bucket => `<option value="${escapeHTML(bucket)}" ${(row.category || state.bootstrap?.items.find(item => item.name.toLowerCase() === (row.name || '').trim().toLowerCase())?.category || 'raw food') === bucket ? 'selected' : ''}>${escapeHTML(bucket)}</option>`).join('')}</select></label><label>Accepted kg<input class="accepted-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Kilos" value="${escapeHTML(row.kilos || '')}" aria-label="Accepted kilos for food ${index + 1}"></label><button type="button" class="text-button remove-delivery-item" aria-label="Remove food ${index + 1}">Remove</button></div>`).join('');
+  $('#delivery-items').innerHTML = rows.map((row, index) => `<div class="delivery-row"><label>Item<input class="delivery-food" list="food-options" maxlength="100" required placeholder="Choose or type item" value="${escapeHTML(row.name || '')}" aria-label="Food ${index + 1}"></label><label>Bucket<select class="delivery-bucket" aria-label="Bucket for item ${index + 1}">${['raw food', 'grocery (food & non-food)'].map(bucket => `<option value="${escapeHTML(bucket)}" ${(row.category || state.bootstrap?.items.find(item => item.name.toLowerCase() === (row.name || '').trim().toLowerCase())?.category || 'raw food') === bucket ? 'selected' : ''}>${escapeHTML(bucket)}</option>`).join('')}</select></label><label>Accepted kg<input class="accepted-kilos" type="number" min="0.1" step="0.1" inputmode="decimal" required placeholder="Kilos" value="${escapeHTML(row.kilos || '')}" aria-label="Accepted kilos for food ${index + 1}"></label><label>Rejected kg<input class="rejected-kilos" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0" value="${escapeHTML(row.rejectedKilos || '')}" aria-label="Rejected kilos for food ${index + 1}"></label><button type="button" class="text-button remove-delivery-item" aria-label="Remove food ${index + 1}">Remove</button></div>`).join('');
 }
 function updateCookingIngredient(reset = false) {
+  const nonFood = /^(?:alcohol|bleach|chlorine|detergent|dish\s*liquid|dishwashing\s*liquid|downy|fabric\s*conditioner|foil|aluminum\s*foil|cling\s*wrap|garbage\s*bag|trash\s*bag|gasul|lpg|napkin|tissue|paper\s*towel|plastic\s*(?:bag|cup|gloves)(?:\s*\([^)]*\))?|gloves|powder|soap|sponge|straw|toothpick|uling|charcoal|zonrox)$/i;
   const select = $('#batch-item'), previous = select.value;
   const dish = (state.bootstrap.dishes || []).find(dish => dish.id === Number($('#batch-dish').value));
   const linked = dish?.ingredientIds || [];
-  const items = state.bootstrap.items.filter(item => !linked.length || linked.includes(item.id));
+  const items = state.bootstrap.items.filter(item => !nonFood.test(String(item.name || '').trim().replace(/\s+/g, ' ')) && (!linked.length || linked.includes(item.id)));
   select.innerHTML = '<option value="" disabled selected>'+ (linked.length && !items.length ? 'Linked ingredients unavailable' : 'Choose a raw ingredient')+'</option>'+items.map(item=>'<option value="'+item.id+'">'+escapeHTML(item.name)+'</option>').join('');
   select.value = linked.length && items.length === 1 ? String(items[0].id) : !reset && items.some(item=>String(item.id)===previous) ? previous : '';
 }
@@ -342,8 +343,9 @@ function updateInventoryFields() {
   const ingredients = $('#inventory-ingredients');
   $('#inventory-ingredient-field').hidden = !dish;
   ingredients.disabled = !dish;
+  const nonFood = /^(?:alcohol|bleach|chlorine|detergent|dish\s*liquid|dishwashing\s*liquid|downy|fabric\s*conditioner|foil|aluminum\s*foil|cling\s*wrap|garbage\s*bag|trash\s*bag|gasul|lpg|napkin|tissue|paper\s*towel|plastic\s*(?:bag|cup|gloves)(?:\s*\([^)]*\))?|gloves|powder|soap|sponge|straw|toothpick|uling|charcoal|zonrox)$/i;
   const linked = managedInventory.find(item=>item.id===Number(form.elements.namedItem('id').value))?.ingredientIds || [];
-  ingredients.innerHTML = managedInventory.filter(item=>item.itemType==='RAW'&&!item.removed).map(item=>'<option value="'+item.id+'"'+(linked.includes(item.id)?' selected':'')+'>'+escapeHTML(item.name)+'</option>').join('');
+  ingredients.innerHTML = managedInventory.filter(item=>item.itemType==='RAW'&&!item.removed&&!nonFood.test(String(item.name || '').trim().replace(/\s+/g, ' '))).map(item=>'<option value="'+item.id+'"'+(linked.includes(item.id)?' selected':'')+'>'+escapeHTML(item.name)+'</option>').join('');
 }
 function resetInventoryForm() {
   const form = $('#inventory-item-form');
@@ -482,6 +484,14 @@ function updateSummary(task) {
     return;
   }
   if (task === 'service') {
+    const kind = $('input[name="event-kind"]:checked')?.value || 'REFILL';
+    const isLeftover = kind === 'LEFTOVER';
+    const leftoverFields = $('#leftover-fields'), decisionField = $('#service-decision'), reasonField = $('#service-reason'), reasonWrap = $('#service-reason-wrap');
+    if (leftoverFields) leftoverFields.hidden = !isLeftover;
+    if (decisionField) decisionField.disabled = !isLeftover;
+    const isDiscard = isLeftover && (decisionField?.value || 'DISCARD') === 'DISCARD';
+    if (reasonWrap) reasonWrap.hidden = !isDiscard;
+    if (reasonField) { reasonField.disabled = !isDiscard; reasonField.required = isDiscard; }
     $('#service-kilos').setAttribute('aria-label', `${$('input[name="event-kind"]:checked').nextElementSibling.textContent} quantity in kilograms`);
   }
   let text = '';
@@ -553,7 +563,7 @@ async function setTask(task, focus = true) {
     if (task === 'editPrices' && (paymentDataUser !== state.user.id || !['payments','editPrices'].includes(previousTask))) await loadPayments();
     if (task === 'approvals') await loadApprovals();
     if (task === 'reports') await loadEodInbox();
-    if (task === 'reports') { await loadReports(); await loadKitchenMovementWidgets(); await loadPayments(); }
+    if (task === 'reports') { await loadReports(); await loadPayments(); }
     if (task === 'backup') await loadBackups();
     if (task === 'people') await loadPeople();
     if (task === 'takeout') await takeout.load();
@@ -583,12 +593,13 @@ function payload(task) {
     const names = new Set();
     const items = deliveryRows().map((row) => {
       const name = row.name.trim().replace(/\s+/g, ' ');
-      if (!name || !Number.isFinite(Number(row.kilos)) || Number(row.kilos) <= 0) throw new Error('Choose or type a food and enter positive accepted kilos for each row.');
+      const accepted = Number(row.kilos), rejected = Number(row.rejectedKilos || 0);
+      if (!name || !Number.isFinite(accepted) || accepted <= 0 || !Number.isFinite(rejected) || rejected < 0) throw new Error('Choose or type a food and enter positive accepted kilos and nonnegative rejected kilos for each row.');
       const normalized = name.toLocaleLowerCase();
       if (names.has(normalized)) throw new Error(`Combine ${name} into one row to avoid counting it twice.`);
       names.add(normalized);
       const stock = state.bootstrap.items.find((item) => item.name.toLocaleLowerCase() === normalized);
-      return { ...(stock ? { stockItemId: stock.id, estimatedPrice: Number(stock.usualPrice || 0) } : { name, estimatedPrice: 0 }), category: row.category, kilos: Number(row.kilos), acceptedKilos: Number(row.kilos), rejectedKilos: 0 };
+      return { ...(stock ? { stockItemId: stock.id, estimatedPrice: Number(stock.usualPrice || 0) } : { name, estimatedPrice: 0 }), category: row.category, kilos: accepted + rejected, acceptedKilos: accepted, rejectedKilos: rejected };
     });
     if (!items.length) throw new Error('Enter accepted kilos for at least one item.');
     return { path: '/api/deliveries', body: { purchaseRequestId: Number($('#delivery-purchase-id').value) || undefined, supplierName: $('#supplier-name').value.trim(), photoPath: $('#delivery-photo').value, items } };
@@ -604,7 +615,10 @@ function payload(task) {
     return { path: '/api/batches', body: { stockItemId: stock.id, dishId: dish.id, rawKilos, cookedKilos, freezerKilos, service } };
   }
   const kind = $('input[name="event-kind"]:checked').value;
-  return { path: '/api/service-logs', body: { kind, stockItemId: Number($('#service-item').value), kilos: Number($('#service-kilos').value), service } };
+  const decision = kind === 'LEFTOVER' ? ($('#service-decision')?.value || 'DISCARD') : undefined;
+  const reason = kind === 'LEFTOVER' && decision === 'DISCARD' ? ($('#service-reason')?.value || '').trim() : undefined;
+  if (kind === 'LEFTOVER' && decision === 'DISCARD' && !reason) throw new Error('Enter a discard reason for leftover waste.');
+  return { path: '/api/service-logs', body: { kind, stockItemId: Number($('#service-item').value), kilos: Number($('#service-kilos').value), service, ...(decision ? { decision } : {}), ...(reason ? { reason } : {}) } };
 }
 async function refreshStock() {
   const { items, dishes } = await api('/api/inventory');
@@ -1089,6 +1103,31 @@ $('.price-variance-table').addEventListener('input', event => {
   row.classList.toggle('price-outside-range', valid && !withinRange);
   row.querySelector('.approval-btn').hidden = !valid || withinRange;
 });
+$('.price-variance-table').addEventListener('change', async event => {
+  const input = event.target.closest?.('.actual-price-input');
+  if (!input || state.user?.role !== 'ACCOUNTANT') return;
+  const row = input.closest('tr');
+  const invoiceId = Number(row.dataset.invoiceId), itemId = Number(row.dataset.itemId);
+  const oldPrice = Number(row.dataset.originalPrice), savedPrice = Number(input.dataset.savedPrice);
+  const actualPrice = input.value.trim() === '' ? NaN : Number(input.value);
+  if (!itemId || !Number.isFinite(actualPrice) || actualPrice < oldPrice * 0.95 || actualPrice > oldPrice * 1.05 || Math.abs(actualPrice - savedPrice) <= 0.005) return;
+  const rounded = Number(actualPrice.toFixed(2));
+  input.disabled = true;
+  try {
+    await api(`/api/purchases/${invoiceId}/draft-price`, { method: 'PUT', body: JSON.stringify({ purchaseItemId: itemId, originalPrice: oldPrice, draftPrice: rounded }) });
+    input.dataset.savedPrice = rounded.toFixed(2);
+    input.value = rounded.toFixed(2);
+    const purchase = approvedPaymentPurchases.find(entry => entry.id === invoiceId);
+    const line = purchase?.items?.find(entry => Number(entry.id) === itemId);
+    if (line) { line.draftPrice = rounded; line.actualPaidPrice = rounded; line.actualPaidReason = 'Correction'; }
+    renderPaymentDashboard();
+    feedback('Invoice price updated.');
+  } catch (error) {
+    feedback(`Could not save invoice price. ${error.message}`, true);
+  } finally {
+    input.disabled = false;
+  }
+});
 $('#payment-search').addEventListener('input', renderPaymentDashboard);
 $('#payment-supplier-filter').addEventListener('change', renderPaymentDashboard);
 $('#payment-status-filter').addEventListener('change', renderPaymentDashboard);
@@ -1542,7 +1581,7 @@ function eodHistoryHTML(history) {
       : '<p>Historical stock balances unavailable. No current stock has been substituted.</p>';
     return `<details open><summary>Revision ${escapeHTML(revision.revision_number)}${revision.legacy_baseline ? ' - Legacy baseline (earlier history unavailable)' : ''} - ${escapeHTML(revision.captured_at)}</summary>
       <p>Submitted by ${escapeHTML(revision.actor_id)} - ${escapeHTML(snapshot.status)}${revision.legacy_baseline ? ' - Baseline captured on upgrade; original submission: ' + escapeHTML(snapshot.created_at) : ''}</p>
-      ${Object.entries(snapshot.payload || {}).map(([key, value]) => `<p><strong>${escapeHTML(key)}:</strong> ${escapeHTML(typeof value === 'object' ? JSON.stringify(value) : value ?? '')}</p>`).join('')}
+      ${Object.entries(snapshot.payload || {}).filter(([key]) => !['activity', 'deliveries'].includes(key)).map(([key, value]) => `<p><strong>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}:</strong> ${escapeHTML(typeof value === 'object' ? JSON.stringify(value) : value ?? '')}</p>`).join('')}
       ${snapshot.reviewer_note ? `<p>Saved review note: ${escapeHTML(snapshot.reviewer_note)}</p>` : ''}
       <h4>Submitted spoilage snapshot</h4>${spoilageTable(revision.spoilage_snapshot)}${balances}
       <h4>Review history</h4>${reportTable(history.reviews.filter(event => event.revision_id === revision.id), [['Action', 'action'], ['Reviewer', 'reviewer_id'], ['Note', 'note'], ['Time', 'created_at']])}</details>`;
@@ -1667,7 +1706,7 @@ function renderEodInbox(reports) {
   const roleLabel = { WAITER: 'Waiter', KITCHEN: 'Kitchen', ACCOUNTANT: 'Accountant' };
   list.innerHTML = ordered.length ? ordered.map(report => {
     const payload = report.payload || {};
-    const details = `<dl class="report-eod-fields">${Object.entries(payload).map(([key, value]) => `<div><dt>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}</dt><dd>${escapeHTML(value && typeof value === 'object' ? JSON.stringify(value, null, 2) : value ?? '—')}</dd></div>`).join('')}</dl>`
+    const details = `<dl class="report-eod-fields">${Object.entries(payload).filter(([key]) => !['activity', 'deliveries'].includes(key)).map(([key, value]) => `<div><dt>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}</dt><dd>${escapeHTML(value && typeof value === 'object' ? JSON.stringify(value, null, 2) : value ?? '—')}</dd></div>`).join('')}</dl>`
       + (report.role === 'ACCOUNTANT' ? '' : `<h4>Linked spoilage</h4><div class="table-card">${spoilageTable(report.spoilage || [])}</div>`);
     const date = new Date(`${String(report.report_date).slice(0, 10)}T00:00:00+08:00`);
     const dateLabel = Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', day: 'numeric', month: 'short' }) : report.report_date;
@@ -1731,10 +1770,12 @@ async function loadOverview() {
   $('#metrics').innerHTML = [['Available stock', kg(data.onHand - data.reserved)], ['Freezer', kg(data.freezer)], ['Cooked today', kg(data.cooked)]].map(([label, value]) => `<div class="metric"><strong>${value}</strong><span>${label}</span></div>`).join('');
 }
 let kitchenMovementsCache = [];
+let kitchenMovementLoad = 0;
 function kitchenMovementsTable(rows) {
   return rows.length ? `<table><thead><tr><th>Date &amp; time</th><th>Item</th><th>Action</th><th>Quantity</th><th>Staff</th></tr></thead><tbody>${rows.map(row => `<tr><td>${escapeHTML(new Date(row.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(row.itemName)}</td><td>${row.action === 'ISSUE' ? 'Pull Out' : 'Pull Back'}</td><td>${escapeHTML(row.quantity)} ${escapeHTML(row.unit)}</td><td>${escapeHTML(row.staffName)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No kitchen pull-outs or returns recorded yet.</p>';
 }
 async function loadKitchenMovementWidgets() {
+  const load = ++kitchenMovementLoad;
   const allowed = oversightRoles.includes(state.user.role);
   $('#overview-kitchen-movements').hidden = !allowed;
   $('#kitchen-movements-table').closest('details').hidden = !allowed;
@@ -1743,7 +1784,7 @@ async function loadKitchenMovementWidgets() {
   const summaries = [$('#overview-kitchen-movements-summary'), $('#kitchen-movements-summary')].filter(Boolean);
   try {
     const { movements = [] } = await api('/api/kitchen-movements');
-    if (state.user.id !== userId) return;
+    if (load !== kitchenMovementLoad || state.user.id !== userId) return;
     kitchenMovementsCache = movements;
     const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit' }).format(new Date());
     const thisMonth = movements.filter(row => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit' }).format(new Date(row.createdAt)) === month);
@@ -1758,7 +1799,7 @@ async function loadKitchenMovementWidgets() {
     if (old) select.value = old;
     renderKitchenMovementsDialog();
   } catch (error) {
-    if (state.user.id !== userId) return;
+    if (load !== kitchenMovementLoad || state.user.id !== userId) return;
     console.error('Failed to load kitchen movements:', error);
     const errorText = 'Could not load movements. Refresh this page to retry.';
     summaries.forEach(summary => { summary.textContent = errorText; summary.classList.add('kitchen-movements-error'); });
@@ -1770,7 +1811,7 @@ function renderKitchenMovementsDialog() {
   const from = $('#kitchen-movements-from').value, to = $('#kitchen-movements-to').value;
   const itemId = $('#kitchen-movements-item').value, action = $('#kitchen-movements-action').value;
   const filtered = kitchenMovementsCache.filter(row => (!itemId || String(row.itemId) === itemId) && (!action || row.action === action) &&
-    (!from || row.createdAt.slice(0, 10) >= from) && (!to || row.createdAt.slice(0, 10) <= to));
+    (!from || manilaDishDate(row.createdAt) >= from) && (!to || manilaDishDate(row.createdAt) <= to));
   $('#kitchen-movements-dialog-table').innerHTML = kitchenMovementsTable(filtered);
   $('#kitchen-movements-dialog-status').textContent = `${filtered.length} transfers shown.`;
 }
@@ -1858,6 +1899,8 @@ async function loadReports(background = false) {
   const load = ++reportLoad;
   const userId = state.user.id;
   if (!reportUpdatedAt) $('#reports-results').hidden = true;
+  // Kitchen transfers are live operational data, independent of cached report totals.
+  const movementRefresh = typeof loadKitchenMovementWidgets === 'function' ? loadKitchenMovementWidgets() : Promise.resolve();
   $('#print-reports').disabled = true;
   $$('[data-report-export]').forEach(button => { button.disabled = true; });
   reportRefreshing = true;
@@ -1903,6 +1946,7 @@ async function loadReports(background = false) {
     }
     throw error;
   }
+  await movementRefresh;
   if (load !== reportLoad || state.user.id !== userId) return;
   const [waste, turnover, supplier, costs, fulfillment, serviceCost, forecast, summary] = results;
   const currencyFormatter=new Intl.NumberFormat('en-PH',{style:'currency',currency:'PHP',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -2223,10 +2267,10 @@ $$('[data-report-period]').forEach(button => button.addEventListener('click', ()
     $('#reports-end').value = end;
     $('#reports-start').value = new Date(Date.parse(end + 'T00:00:00Z') - 29 * 86400000).toISOString().slice(0, 10);
   }
-  loadReports().catch(error => feedback(error.message, true));
+  loadReports().catch(error => { if (typeof feedback === 'function') feedback(error.message, true); });
 }));
 $$('#reports-custom-dates input').forEach(input => input.addEventListener('change', () => {
-  if ($('#reports-period').value === 'custom') loadReports().catch(error => feedback(error.message, true));
+  if ($('#reports-period').value === 'custom') loadReports().catch(error => { if (typeof feedback === 'function') feedback(error.message, true); });
 }));
 $('#review-report-eods').addEventListener('click', () => {
   const panel = $('#eod-inbox');
@@ -2669,7 +2713,7 @@ window.setInterval(() => {
   if (state.task === 'overview' && state.user && oversightRoles.includes(state.user.role)) loadKitchenMovementWidgets();
 }, 30000);
 window.addEventListener('focus', () => {
-  if (state.task === 'overview' && state.user && oversightRoles.includes(state.user.role)) loadKitchenMovementWidgets();
+  if (['overview', 'reports'].includes(state.task) && state.user && oversightRoles.includes(state.user.role)) loadKitchenMovementWidgets();
 });
 window.setInterval(refreshDishStatusDate, 1000);
 window.addEventListener('focus', refreshDishStatusDate);

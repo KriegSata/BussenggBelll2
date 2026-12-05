@@ -6,7 +6,7 @@ const { db, now } = require("./db");
 const { ready } = require("./database/migrate");
 const { createBackup, listBackups, stageRestoreBackup } = require("../scripts/backup");
 
-const { RAW_FOOD, GROCERY, buckets, tracksStock, trackedSql } = require("./inventory");
+const { RAW_FOOD, GROCERY, buckets, tracksStock, isFoodIngredient, trackedSql } = require("./inventory");
 
 const { listInventory, changeInventory } = require("./inventory-management");
 const { listPeople, changePerson, listActivityPeople } = require('./people');
@@ -514,8 +514,8 @@ async function route(req, res) {
         const values = [];
         const from = url.searchParams.get('from'), to = url.searchParams.get('to');
         const itemId = url.searchParams.get('itemId'), action = url.searchParams.get('action');
-        if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) { values.push(from); clauses.push(`m.created_at >= ?::date`); }
-        if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) { values.push(to); clauses.push(`m.created_at < (?::date + INTERVAL '1 day')`); }
+        if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) { values.push(from); clauses.push(`(m.created_at AT TIME ZONE 'Asia/Manila')::date >= ?::date`); }
+        if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) { values.push(to); clauses.push(`(m.created_at AT TIME ZONE 'Asia/Manila')::date <= ?::date`); }
         if (itemId && /^\d+$/.test(itemId)) { values.push(Number(itemId)); clauses.push('m.supply_item_id = ?'); }
         if (['ISSUE','RETURN'].includes(action)) { values.push(action); clauses.push('m.action = ?'); }
         const movements = await db.prepare(`SELECT m.id, m.action, m.quantity, m.unit, m.note, m.created_at AS "createdAt",
@@ -1278,10 +1278,31 @@ async function route(req, res) {
       } else {
         if (user.role !== "ACCOUNTANT") return await json(res, 403, { error: "Only the Accountant can release an approved payment." });
         if (payment.status !== "APPROVED") return await json(res, 409, { error: "Payment must be approved before release." });
-        await db.prepare("UPDATE payments SET status = 'RELEASED', paid_amount = amount, released_by = ?, released_at = ? WHERE id = ?").run(user.id, now(), paymentId);
-        const invoice = await db.prepare(`SELECT COALESCE((SELECT SUM(kilos * COALESCE(draft_price,estimated_price)) FROM purchase_items WHERE purchase_request_id=pr.id),pr.total_estimate) AS total_estimate, COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'),0) AS paid_total FROM purchase_requests pr WHERE pr.id = ?`).get(payment.purchase_request_id);
+        const releasedAt = now();
+        await db.prepare("UPDATE payments SET status = 'RELEASED', paid_amount = amount, released_by = ?, released_at = ? WHERE id = ?").run(user.id, releasedAt, paymentId);
+        const invoice = await db.prepare(`SELECT pr.reference, pr.due_date, COALESCE((SELECT SUM(kilos * COALESCE(draft_price,estimated_price)) FROM purchase_items WHERE purchase_request_id=pr.id),pr.total_estimate) AS total_estimate, COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'),0) AS paid_total FROM purchase_requests pr WHERE pr.id = ?`).get(payment.purchase_request_id);
         const remaining = Math.max(0, Math.round((Number(invoice.total_estimate) - Number(invoice.paid_total)) * 100) / 100);
         await db.prepare("UPDATE purchase_requests SET status = ? WHERE id = ?").run(remaining > 0 ? 'PARTIAL' : 'PAID', payment.purchase_request_id);
+        if (!await db.prepare("SELECT 1 FROM purchase_invoices WHERE purchase_request_id = ?").get(payment.purchase_request_id)) {
+          const lines = await db.prepare(`
+            SELECT pi.stock_item_id, s.unit, SUM(pi.kilos) AS quantity,
+              ROUND((SUM(pi.kilos * pi.estimated_price) / SUM(pi.kilos))::numeric, 4) AS estimated_unit_price,
+              ROUND((SUM(pi.kilos * COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price)) / SUM(pi.kilos))::numeric, 2) AS actual_unit_price
+            FROM purchase_items pi JOIN stock_items s ON s.id = pi.stock_item_id
+            WHERE pi.purchase_request_id = ? AND pi.kilos > 0
+            GROUP BY pi.stock_item_id, s.unit
+          `).all(payment.purchase_request_id);
+          const totalActual = Math.round(lines.reduce((sum, line) => sum + Math.round(Number(line.quantity) * Number(line.actual_unit_price) * 100), 0)) / 100;
+          if (lines.length && totalActual > 0) {
+            const manilaDate = (await db.prepare("SELECT (?::timestamptz AT TIME ZONE 'Asia/Manila')::date::text AS d, to_char(?::timestamptz AT TIME ZONE 'Asia/Manila', 'HH24:MI:SS') AS t").get(releasedAt, releasedAt));
+            await db.prepare(`INSERT INTO purchase_invoices (purchase_request_id, reference, amount, due_date, file, filename, recorded_by, updated_at, invoice_date, adjustment, invoice_time)
+              VALUES (?, ?, ?, COALESCE(?::date, ?::date), '', 'reconciled-payment', ?, ?, ?::date, 0, ?::time)`).run(
+              payment.purchase_request_id, invoice.reference, totalActual, invoice.due_date || null, manilaDate.d, user.id, releasedAt, manilaDate.d, manilaDate.t
+            );
+            const addInvoiceLine = await db.prepare("INSERT INTO purchase_invoice_items (purchase_request_id, stock_item_id, unit, quantity, estimated_unit_price, actual_unit_price) VALUES (?, ?, ?, ?, ?, ?)");
+            for (const line of lines) await addInvoiceLine.run(payment.purchase_request_id, line.stock_item_id, line.unit, line.quantity, line.estimated_unit_price, line.actual_unit_price);
+          }
+        }
         await audit(user, "PAYMENT_RELEASED", "payment", paymentId, { reference: payment.reference });
         await createCustodyReceipt(user, { sourceType: "PAYMENT", sourceReference: payment.reference, action: "PAYMENT_RELEASED", kilos: 0, condition: payment.method });
       }
@@ -1335,8 +1356,19 @@ async function route(req, res) {
       }
       if (action === "received") {
         if (request.status !== "PENDING_FULFILLMENT") return await json(res, 409, { error: "Only fulfilled requests can be marked received." });
-        await db.prepare("UPDATE requests SET status = 'RECEIVED', received_by = ?, received_at = ? WHERE id = ?").run(user.id, now(), requestId);
-        await audit(user, "REQUEST_RECEIVED", "request", requestId, { reference: request.reference });
+        await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+        try {
+          const reqItems = await db.prepare("SELECT stock_item_id, kilos FROM request_items WHERE request_id = ?").all(requestId);
+          for (const item of reqItems) {
+            await db.prepare("UPDATE stock_items SET reserved = GREATEST(0, reserved - ?) WHERE id = ?").run(item.kilos, item.stock_item_id);
+          }
+          await db.prepare("UPDATE requests SET status = 'RECEIVED', received_by = ?, received_at = ? WHERE id = ?").run(user.id, now(), requestId);
+          await audit(user, "REQUEST_RECEIVED", "request", requestId, { reference: request.reference });
+          await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        } catch (error) {
+          await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+          throw error;
+        }
         return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
       }
       if (["cancel", "decline", "return", "approve"].includes(action) && request.status !== "DRAFT") return await json(res, 409, { error: "This request has progressed. Refresh to see its current status." });
@@ -1364,8 +1396,30 @@ async function route(req, res) {
         return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
       }
       const nextStatus = action === "approve" ? "APPROVED" : action === "decline" ? "DECLINED" : action === "return" ? "RETURNED" : "CANCELLED";
-      await db.prepare("UPDATE requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(nextStatus, action === "approve" ? user.id : null, action === "approve" ? now() : null, requestId);
-      await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
+      const approvedAt = action === "approve" ? now() : null;
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        await db.prepare("UPDATE requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(nextStatus, action === "approve" ? user.id : null, approvedAt, requestId);
+        if (action === "approve") {
+          const items = await db.prepare("SELECT stock_item_id, kilos, COALESCE(unit_price, 0) AS unit_price FROM request_items WHERE request_id = ?").all(requestId);
+          if (items.length) {
+            const totalEstimate = Math.round(items.reduce((sum, item) => sum + Number(item.kilos) * Number(item.unit_price), 0) * 100) / 100;
+            const purchaseReference = nextReference("PO");
+            const purchase = await db.prepare(`
+              INSERT INTO purchase_requests (reference, request_id, supplier_id, status, total_estimate, prepared_by, approved_by, created_at, approved_at)
+              VALUES (?, ?, NULL, 'APPROVED', ?, ?, ?, ?, ?)
+            `).run(purchaseReference, requestId, totalEstimate, request.requested_by, user.id, approvedAt, approvedAt);
+            const addPurchaseItem = await db.prepare("INSERT INTO purchase_items (purchase_request_id, stock_item_id, kilos, estimated_price) VALUES (?, ?, ?, ?)");
+            for (const item of items) await addPurchaseItem.run(purchase.lastInsertRowid, item.stock_item_id, item.kilos, item.unit_price);
+            await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchaseReference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
+          }
+        }
+        await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+      } catch (error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        throw error;
+      }
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
     }
     if (req.method === 'GET' && pathname === '/api/deliveries/pending-orders') {
@@ -1448,8 +1502,9 @@ async function route(req, res) {
           let supplier = await db.prepare('SELECT id FROM suppliers WHERE active=1 AND lower(btrim(name))=lower(?) ORDER BY id LIMIT 1').get(supplierName);
           if (!supplier) supplier = await db.prepare("INSERT INTO suppliers (name,source_type,active) VALUES (?,'SUPPLIER',1) RETURNING id").get(supplierName);
           const total = Math.round(invoiceLines.reduce((sum,item) => sum + item.acceptedKilos * item.invoicePrice, 0) * 100) / 100;
-          invoice = await db.prepare(`INSERT INTO purchase_requests (reference,supplier_id,status,total_estimate,prepared_by,created_at,due_date,invoice_description)
-            VALUES (?,?,'PENDING_PAYMENT',?,?,?,CURRENT_DATE + 14,?) RETURNING *`).get(nextReference('INV'),supplier.id,total,user.id,now(),'Delivery '+reference);
+          const createdNow = now();
+          invoice = await db.prepare(`INSERT INTO purchase_requests (reference,supplier_id,status,total_estimate,prepared_by,approved_by,created_at,approved_at,due_date,invoice_description)
+            VALUES (?,?,'PENDING_PAYMENT',?,?,?,?,?,CURRENT_DATE + 14,?) RETURNING *`).get(nextReference('INV'),supplier.id,total,user.id,user.id,createdNow,createdNow,'Delivery '+reference);
           for (const item of invoiceLines) await db.prepare('INSERT INTO purchase_items (purchase_request_id,stock_item_id,kilos,estimated_price) VALUES (?,?,?,?)').run(invoice.id,item.stockItemId,item.acceptedKilos,item.invoicePrice);
         }
         const delivery = await db.prepare(`
@@ -1465,6 +1520,17 @@ async function route(req, res) {
             if (!ordered?.quantity || Number(received.quantity)+item.acceptedKilos>Number(ordered.quantity)+1e-8) throw Object.assign(new Error('Accepted quantity exceeds the remaining quantity on the selected purchase order.'),{status:400});
           }
           await db.prepare('UPDATE deliveries SET purchase_request_id=? WHERE id=?').run(linkedPurchaseId,delivery.lastInsertRowid);
+          if (supplierName) {
+            if (supplierName.length > 160) throw new Error('Supplier name must be 160 characters or fewer.');
+            const linkedPo = await db.prepare('SELECT supplier_id, status FROM purchase_requests WHERE id=?').get(linkedPurchaseId);
+            if (linkedPo && !linkedPo.supplier_id) {
+              let supplier = await db.prepare('SELECT id FROM suppliers WHERE active=1 AND lower(btrim(name))=lower(?) ORDER BY id LIMIT 1').get(supplierName);
+              if (!supplier) supplier = await db.prepare("INSERT INTO suppliers (name,source_type,active) VALUES (?,'SUPPLIER',1) RETURNING id").get(supplierName);
+              await db.prepare("UPDATE purchase_requests SET supplier_id=?, due_date=COALESCE(due_date, CURRENT_DATE + 14), status=CASE WHEN status='APPROVED' THEN 'PENDING_PAYMENT' ELSE status END WHERE id=?").run(supplier.id, linkedPurchaseId);
+            } else {
+              await db.prepare("UPDATE purchase_requests SET due_date=COALESCE(due_date, CURRENT_DATE + 14), status=CASE WHEN status='APPROVED' THEN 'PENDING_PAYMENT' ELSE status END WHERE id=?").run(linkedPurchaseId);
+            }
+          }
         }
         const addItem = await db.prepare(`
           INSERT INTO delivery_items (delivery_id, stock_item_id, ordered_kilos, accepted_kilos, rejected_kilos, condition)
@@ -1503,6 +1569,28 @@ async function route(req, res) {
         if (items.some((item) => item.rejectedKilos > 0)) await createAlert("PARTIAL / REJECTED", `Delivery ${reference} has rejected or missing kilos.`, "MANAGER", reference, user);
         await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
         await audit(user, "DELIVERY_RECEIVED", "delivery", delivery.lastInsertRowid, { reference });
+        if (linkedPurchaseId) {
+          const linkedPo = await db.prepare("SELECT request_id FROM purchase_requests WHERE id = ?").get(linkedPurchaseId);
+          if (linkedPo?.request_id) {
+            const unreceived = await db.prepare(`
+              SELECT 1 FROM (SELECT stock_item_id, SUM(kilos) AS qty FROM purchase_items WHERE purchase_request_id = ? GROUP BY stock_item_id) o
+              WHERE o.qty - COALESCE((SELECT SUM(di.accepted_kilos) FROM delivery_items di JOIN deliveries d ON d.id = di.delivery_id
+                WHERE d.purchase_request_id = ? AND di.stock_item_id = o.stock_item_id AND d.status = 'RECEIVED'
+                AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id WHERE c.source_type = 'DELIVERY' AND c.source_reference = d.reference)), 0) > 1e-8
+            `).get(linkedPurchaseId, linkedPurchaseId);
+            if (!unreceived) {
+              const linkedReq = await db.prepare("SELECT id, reference, status FROM requests WHERE id = ?").get(linkedPo.request_id);
+              if (linkedReq && ['APPROVED', 'PENDING_FULFILLMENT', 'ORDERED'].includes(linkedReq.status)) {
+                if (linkedReq.status === 'PENDING_FULFILLMENT') {
+                  const reqItems = await db.prepare("SELECT stock_item_id, kilos FROM request_items WHERE request_id = ?").all(linkedReq.id);
+                  for (const rItem of reqItems) await db.prepare("UPDATE stock_items SET reserved = GREATEST(0, reserved - ?) WHERE id = ?").run(rItem.kilos, rItem.stock_item_id);
+                }
+                await db.prepare("UPDATE requests SET status = 'RECEIVED', received_by = ?, received_at = ? WHERE id = ?").run(user.id, now(), linkedReq.id);
+                await audit(user, "REQUEST_RECEIVED", "request", linkedReq.id, { reference: linkedReq.reference, deliveryReference: reference });
+              }
+            }
+          }
+        }
         for (const item of items) await replenishment.propose(db,item.stockItemId,user,audit);
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
         return await json(res, 201, { delivery: await db.prepare("SELECT * FROM deliveries WHERE id = ?").get(delivery.lastInsertRowid), invoice, receipt });
@@ -1549,6 +1637,7 @@ async function route(req, res) {
       if (dishId !== null && (!Number.isSafeInteger(dishId) || !await db.prepare("SELECT 1 FROM stock_items WHERE id = ? AND item_type = 'DISH' AND NOT EXISTS (SELECT 1 FROM inventory_preferences WHERE stock_item_id = stock_items.id AND removed = 1)").get(dishId))) return await json(res, 400, { error: 'A valid prepared dish is required.' });
       if (stock && await db.prepare("SELECT 1 FROM inventory_preferences WHERE stock_item_id = ? AND removed = 1").get(stock.id)) return await json(res, 400, { error: "A valid active stock item is required. Restore this item first." });
       if (stock && !tracksStock(stock.name)) return await json(res, 400, { error: "Ice and water are not stock tracked." });
+      if (stock && !isFoodIngredient(stock.name)) return await json(res, 400, { error: "Non-food supplies cannot be used as cooking ingredients." });
       if (!stock || stock.on_hand - stock.reserved < rawKilos) return await json(res, 409, { error: "Available stock changed or is insufficient. Refresh availability and adjust raw kilos." });
       const reference = nextReference("BATCH");
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");

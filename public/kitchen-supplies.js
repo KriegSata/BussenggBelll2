@@ -15,8 +15,26 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
     const select = $('#kitchen-supply-choice');
     const selected = select.value;
     select.innerHTML = '<option value="">Choose a supply</option>' + items
-      .map(item => `<option value="${item.id}">${esc(item.name)}</option>`).join('');
+      .map(item => `<option value="${item.id}">${esc(item.name)} (Storeroom: ${quantity(item.storeroomOnHand)} · Kitchen: ${quantity(item.kitchenOnHand)} ${esc(item.unit)})</option>`).join('');
     if (items.some(item => String(item.id) === selected)) select.value = selected;
+  }
+
+  function updateActionFields() {
+    const isManager = ['OWNER', 'MANAGER'].includes(state.user?.role);
+    const restockOption = $('#kitchen-supply-restock-option');
+    if (restockOption) restockOption.hidden = !isManager;
+    const checked = $('input[name="action"]:checked', $('#kitchen-supply-cart-form'));
+    if (!isManager && checked?.value === 'receive') {
+      const pullOut = $('input[name="action"][value="pull_out"]', $('#kitchen-supply-cart-form'));
+      if (pullOut) pullOut.checked = true;
+    }
+    const action = $('input[name="action"]:checked', $('#kitchen-supply-cart-form'))?.value || 'pull_out';
+    const noteWrap = $('#kitchen-supply-note-wrap'), noteInput = $('#kitchen-supply-note');
+    if (noteWrap && noteInput) {
+      noteWrap.hidden = action !== 'receive';
+      noteInput.required = action === 'receive';
+    }
+    $('#kitchen-supply-cart-title').textContent = action === 'receive' ? 'Restock Storeroom Supplies' : action === 'return' ? 'Log Supplies Put-Back' : 'Log Supplies Pull-Out';
   }
 
   function updateSupplyUnit() {
@@ -75,20 +93,31 @@ function createKitchenSuppliesUI({ api, state, $, $$, escapeHTML: esc, id }) {
     message('#kitchen-supplies-status', ''); message('#kitchen-supply-movement-status', ''); lock();
   }
 
-  $('#open-kitchen-supply-cart').addEventListener('click', () => { $('#kitchen-supply-cart-form').reset(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').showModal(); });
+  $('#open-kitchen-supply-cart').addEventListener('click', () => { $('#kitchen-supply-cart-form').reset(); updateActionFields(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').showModal(); });
   $('#close-kitchen-supply-cart').addEventListener('click', () => $('#kitchen-supply-cart-dialog').close());
   $('#kitchen-supply-choice').addEventListener('change', updateSupplyUnit);
+  $$('input[name="action"]', $('#kitchen-supply-cart-form')).forEach(radio => radio.addEventListener('change', updateActionFields));
   $('#kitchen-supply-cart-form').addEventListener('submit', event => {
     event.preventDefault();
     const body = Object.fromEntries(new FormData(event.currentTarget));
-    body.action = body.action === 'pull_out' ? 'pull_out' : 'return';
-    body.supply_id = Number(body.supply_id);
-    body.note = '';
-    if (!body.supply_id || !Number.isFinite(Number(body.quantity)) || Number(body.quantity) <= 0) {
+    const supplyId = Number(body.supply_id);
+    const qty = Number(body.quantity);
+    if (!supplyId || !Number.isFinite(qty) || qty <= 0) {
       message('#kitchen-supply-movement-status', 'Choose a supply and enter a positive quantity.'); return;
     }
+    if (body.action === 'receive') {
+      const note = String(body.note || '').trim();
+      if (!note) { message('#kitchen-supply-movement-status', 'Enter a note for the storeroom restock.'); return; }
+      post('/api/kitchen-supplies/manage', { action: 'RECEIVE', itemId: supplyId, quantity: qty, note }, '#kitchen-supply-movement-status', () => {
+        $('#kitchen-supply-cart-form').reset(); updateActionFields(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').close();
+      });
+      return;
+    }
+    body.action = body.action === 'pull_out' ? 'pull_out' : 'return';
+    body.supply_id = supplyId;
+    body.note = String(body.note || '').trim();
     post('/api/kitchen-supplies/movement', body, '#kitchen-supply-movement-status', () => {
-      $('#kitchen-supply-cart-form').reset(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').close();
+      $('#kitchen-supply-cart-form').reset(); updateActionFields(); updateSupplyUnit(); $('#kitchen-supply-cart-dialog').close();
     });
   });
   $('#retry-kitchen-supply').addEventListener('click', () => { if (attempt) post(attempt.path, attempt.body, attempt.statusSelector); });

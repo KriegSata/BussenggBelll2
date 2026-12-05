@@ -19,11 +19,12 @@ function createDeliveryOrders({api,state,$,$$,escapeHTML:esc,renderDeliveryRows,
       if(load!==loadNumber||state.user.id!==userId) return;
       const grouped=new Map();
       for(const item of result.items) {
-        if(!grouped.has(item.purchaseId)) grouped.set(item.purchaseId,{...item,id:item.purchaseId,items:[]});
-        grouped.get(item.purchaseId).items.push(item);
+        const pid=Number(item.purchaseId);
+        if(!grouped.has(pid)) grouped.set(pid,{...item,id:pid,items:[]});
+        grouped.get(pid).items.push(item);
       }
       orders=[...grouped.values()];
-      selected=new Set([...selected].filter(id=>grouped.has(id)));
+      selected=new Set([...selected].map(Number).filter(id=>grouped.has(id)));
       $('#delivery-order-status').textContent=orders.length+' order'+(orders.length===1?'':'s')+' awaiting delivery';
       const current=orders.find(order=>order.id===Number($('#delivery-purchase-id').value));
       $('#delivery-order-current').textContent=current?'Receiving '+current.reference:'';
@@ -50,8 +51,10 @@ function createDeliveryOrders({api,state,$,$$,escapeHTML:esc,renderDeliveryRows,
     if(state.user.id!==userId || locked()) return;
     await load();
     if(state.user.id!==userId || locked()) return;
-    queue=ids.filter(id=>orders.some(order=>order.id===id));
-    const next=orders.find(order=>order.id===queue.shift());
+    const normalizedIds=ids.map(Number);
+    queue=normalizedIds.filter(id=>orders.some(order=>order.id===id));
+    const nextId=queue.shift();
+    const next=orders.find(order=>order.id===nextId);
     if(next) populate(next); else feedback('The selected orders have already been received.');
   }
   $('#receive-selected-orders').addEventListener('click',()=>receive([...selected]).catch(error=>feedback(error.message,true)));

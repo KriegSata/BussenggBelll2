@@ -1,4 +1,4 @@
-const { buckets, tracksStock, trackedSql, RAW_FOOD } = require('./inventory');
+const { buckets, tracksStock, isFoodIngredient, trackedSql, RAW_FOOD } = require('./inventory');
 
 async function listInventory(db, includeRemoved = false, includeDishes = false) {
   return db.prepare(`SELECT s.id, s.name, s.category, s.unit, s.item_type AS "itemType", s.on_hand AS "onHand", s.reserved, s.freezer,
@@ -43,7 +43,7 @@ async function changeInventory(db, body, user, audit, now) {
     const duplicate = await db.prepare('SELECT id FROM stock_items WHERE lower(name) = lower(?) AND id <> ?').get(name, item?.id || 0);
     if (duplicate) throw new Error('A unique item name is required. Restore an existing removed item instead.');
     const ingredientIds = itemType === 'DISH' && body.ingredientIds !== undefined ? body.ingredientIds : item?.ingredientIds || [];
-    if (!Array.isArray(ingredientIds) || ingredientIds.some(id => !Number.isSafeInteger(id) || !items.some(raw => raw.id === id && raw.itemType === 'RAW' && !raw.removed))) throw new Error('Choose valid active raw ingredients.');
+    if (!Array.isArray(ingredientIds) || ingredientIds.some(id => !Number.isSafeInteger(id) || !items.some(raw => raw.id === id && raw.itemType === 'RAW' && !raw.removed && isFoodIngredient(raw.name)))) throw new Error('Choose valid active food ingredients. Non-food supplies cannot be linked to a dish.');
     const delta = onHand - (item?.onHand || 0);
     const reason = String(body.reason || '').trim();
     if (delta !== 0 && !reason) throw new Error('A reason is required for a stock quantity adjustment.');

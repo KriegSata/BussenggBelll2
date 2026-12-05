@@ -4,6 +4,7 @@ function createExportUI({ api, state, $, escapeHTML: esc, today }) {
   const reportChoices = [
     ['summary', 'KPI summary'], ['waste', 'Waste by dish'], ['trend', 'Waste trend'],
     ['inventory', 'Stock balances and movements'], ['turnover', 'Inventory turnover'],
+    ['kitchenMovements', 'Kitchen Movements — pull-outs and returns'],
     ['purchases', 'Purchase requests'], ['payments', 'Payments'], ['suppliers', 'Supplier performance'],
     ['cost', 'Cost tracking and variance'], ['fulfillment', 'Request fulfillment times'],
     ['service', 'Service food-cost estimate'], ['forecast', 'Demand forecast'], ['eod', 'Staff EOD reports']
@@ -78,6 +79,14 @@ function createExportUI({ api, state, $, escapeHTML: esc, today }) {
         const data = await get('summary');
         output.push({ title: 'KPI summary', headers: ['Metric', 'Selected period', 'Previous period'], rows: [['Discarded waste (kg)', 'waste'], ['Total kilos out (kg)', 'kilos_out'], ['Estimated purchases (PHP)', 'estimated'], ['Payments released (PHP)', 'paid']].map(([label, name]) => [label, data.current[name], data.previous[name]]) });
       } else if (key === 'inventory') output.push(...await stock({ ...selection, sections: ['raw', 'grocery', 'takeout'] }));
+      else if (key === 'kitchenMovements') {
+        const { movements } = await api(`/api/kitchen-movements?from=${encodeURIComponent(selection.from)}&to=${encodeURIComponent(selection.to)}`);
+        output.push(table('Kitchen Movements', movements, [
+          ['Date / time (Manila)', 'createdAt'], ['Item', 'itemName'],
+          ['Action', row => row.action === 'ISSUE' ? 'Pull Out' : 'Pull Back'],
+          ['Quantity', 'quantity'], ['Unit', 'unit'], ['Staff', 'staffName'], ['Note', 'note']
+        ]));
+      }
       else if (key === 'waste') output.push(table('Waste by dish', (await get('waste')).wasteByDish, [['Dish', 'name'], ['Discarded (kg)', 'total_kilos'], ['Occurrences', 'occurrences'], ['Reasons', 'reasons']]));
       else if (key === 'trend') output.push(table('Waste trend', (await get('waste')).wasteByTime, [['Date', 'date'], ['Discarded (kg)', 'total_kilos']]));
       else if (key === 'turnover') output.push(table('Inventory turnover — current balances; movements in selected period', (await get('inventory-turnover')).turnover, [['Item', 'name'], ['Received (kg)', 'received'], ['Consumed (kg)', 'consumed'], ['Current on hand', 'on_hand'], ['Turnover ratio', 'turnover_ratio']]));
@@ -105,7 +114,7 @@ function createExportUI({ api, state, $, escapeHTML: esc, today }) {
       to = period === 'custom' ? $('#reports-end').value : end;
     } else if (scope === 'eod') from = to = $('#eod-date')?.value || end;
     let sections = stockScope ? stockChoices.filter(choice => state.user.role !== 'ONLINE_MARKETING' || choice.id === 'takeout')
-      : scope === 'reports' ? reportChoices.filter(choice => choice.id !== 'eod' || ['OWNER', 'MANAGER'].includes(state.user.role))
+      : scope === 'reports' ? reportChoices.filter(choice => !['eod', 'kitchenMovements'].includes(choice.id) || ['OWNER', 'MANAGER'].includes(state.user.role))
       : scope === 'activity' ? activityChoices
       : [{ id: 'summary', label: 'Summary' }, { id: 'activity', label: state.user.role === 'ACCOUNTANT' ? 'Payments' : 'Recorded activity' }, { id: 'submission', label: 'Saved EOD details' }, state.user.role === 'ACCOUNTANT' ? { id: 'deliveries', label: 'Deliveries' } : { id: 'spoilage', label: 'Submitted spoilage' }];
     sections = sections.map(section => ({ ...section, selected: preset ? section.id === preset : scope === 'takeout' ? section.id === 'takeout' : true }));
