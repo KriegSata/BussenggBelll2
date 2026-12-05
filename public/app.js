@@ -2373,7 +2373,7 @@ async function loadPeople() {
     $('#person-role').innerHTML = roles.map(value => `<label class="people-role-card"><input type="radio" name="role" value="${escapeHTML(value)}" required ${value === role ? 'checked' : ''} aria-describedby="person-role-${value.toLowerCase()}-description"><span><strong>${personRoleNames[value]}</strong><small id="person-role-${value.toLowerCase()}-description">${personRoleDescriptions[value]}</small></span></label>`).join('');
     renderPeople();
     peopleAvailable = true;
-    $('#people-message').textContent = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} added` : 'No one added yet';
+    $('#people-message').textContent = '';
   } catch (error) {
     if (state.user.id !== actorId) return;
     $('#people-message').textContent = `Could not load people. ${error.message}`;
