@@ -2693,6 +2693,7 @@ $('#inventory-management-list').addEventListener('click', async event => {
     form.elements.namedItem('itemType').value = item.itemType || 'RAW';
     updateInventoryFields();
     form.elements.namedItem('reason').value = '';
+    if (form.elements.namedItem('priceNote')) form.elements.namedItem('priceNote').value = '';
     $('button[type="submit"]', form).textContent = 'Save changes';
     $('#inventory-editor').showModal();
     form.elements.namedItem('name').focus();

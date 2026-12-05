@@ -1135,8 +1135,12 @@ async function route(req, res) {
       if (req.method==='GET') {
         const invoice=await db.prepare('SELECT * FROM purchase_invoices WHERE purchase_request_id=?').get(purchaseId);
         if (invoice && url.searchParams.get('metadata')!=='1') {
-          try { invoice.file=paymentDocuments.attachment(invoice); }
-          catch(error) { return await json(res,error.status||400,{error:error.message}); }
+          if (invoice.file) {
+            try { invoice.file=paymentDocuments.attachment(invoice); }
+            catch(error) { return await json(res,error.status||400,{error:error.message}); }
+          } else {
+            invoice.file=null;
+          }
         }
         return await json(res,200,{invoice:invoice||null,items:await paymentDocuments.invoiceItems(db,purchaseId)});
       }
@@ -1240,7 +1244,7 @@ async function route(req, res) {
         if (amount<=0) return await json(res,400,{error:'Enter a positive payment amount.'});
         try { deadline=paymentDocuments.date(body.dueDate); } catch(error) { return await json(res,400,{error:error.message}); }
         if (purpose==='ADVANCE' && body.method!=='CASH') return await json(res,400,{error:'Cash advances must use the Cash payment method.'});
-        if (purpose==='INVOICE' && !await db.prepare('SELECT purchase_request_id FROM purchase_invoices WHERE purchase_request_id=?').get(purchase.id)) return await json(res,400,{error:'Record the digital invoice for this purchase before its invoice payment.'});
+        if (purpose==='INVOICE' && !await db.prepare("SELECT purchase_request_id FROM purchase_invoices WHERE purchase_request_id=? AND file<>''").get(purchase.id)) return await json(res,400,{error:'Record the digital invoice for this purchase before its invoice payment.'});
       }
       const paidTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ? AND status!='DECLINED'").get(purchase.id)).total;
       const authorizationLimit = Number((purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
@@ -1283,7 +1287,7 @@ async function route(req, res) {
         const invoice = await db.prepare(`SELECT pr.reference, pr.due_date, COALESCE((SELECT SUM(kilos * COALESCE(draft_price,estimated_price)) FROM purchase_items WHERE purchase_request_id=pr.id),pr.total_estimate) AS total_estimate, COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'),0) AS paid_total FROM purchase_requests pr WHERE pr.id = ?`).get(payment.purchase_request_id);
         const remaining = Math.max(0, Math.round((Number(invoice.total_estimate) - Number(invoice.paid_total)) * 100) / 100);
         await db.prepare("UPDATE purchase_requests SET status = ? WHERE id = ?").run(remaining > 0 ? 'PARTIAL' : 'PAID', payment.purchase_request_id);
-        if (!await db.prepare("SELECT 1 FROM purchase_invoices WHERE purchase_request_id = ?").get(payment.purchase_request_id)) {
+        if (payment.payment_purpose !== 'ADVANCE' && !await db.prepare("SELECT 1 FROM purchase_invoices WHERE purchase_request_id = ?").get(payment.purchase_request_id)) {
           const lines = await db.prepare(`
             SELECT pi.stock_item_id, s.unit, SUM(pi.kilos) AS quantity,
               ROUND((SUM(pi.kilos * pi.estimated_price) / SUM(pi.kilos))::numeric, 4) AS estimated_unit_price,

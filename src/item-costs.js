@@ -52,7 +52,7 @@ async function detail(db,itemId,period,instant=new Date()) {
   const totals=rows.reduce((sum,row)=>({estimated:sum.estimated+Number(row.estimated_cost),actual:sum.actual+Number(row.actual_cost)}),{estimated:0,actual:0});
   totals.estimated=Math.round(totals.estimated*100)/100;totals.actual=Math.round(totals.actual*100)/100;
   const prices=await db.prepare(`SELECT i.purchase_request_id,i.invoice_date::text AS date,i.invoice_time::text AS time,
-    l.actual_unit_price AS price,l.estimated_unit_price AS "estimatedPrice",i.reference
+    l.actual_unit_price AS price,l.estimated_unit_price AS "estimatedPrice",i.reference,(i.file<>'') AS "hasAttachment"
     ${validLines} AND l.stock_item_id=? AND i.invoice_date BETWEEN ?::date AND ?::date
     ORDER BY i.invoice_date,COALESCE(i.invoice_time,'00:00:00'::time),i.purchase_request_id`).all(itemId,range.start,range.end);
   const priceHistory=prices.map(row=>({...row,timestamp:Date.parse(row.date+'T'+(row.time||'00:00:00')+'+08:00'),timeKnown:row.time!==null}));

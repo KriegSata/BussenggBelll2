@@ -88,10 +88,14 @@ test('hero and side cards update purchase direction, total cost, weight and item
   h.buttons[2].events.click();await h.settle();const year=h.node('#item-cost-totals').innerHTML;
   assert.match(year,/₱3,000.00/);assert.match(year,/30 kg purchased/);assert.match(year,/Total wastage.*5 kg/);
 });
-test('missing invoice attachment errors appear inside history and allow retry',async()=>{
+test('missing invoice attachment errors appear inside history and allow retry; reconciled entries without attachments show plain text',async()=>{
   const h=harness();h.open();await h.settle();const button={dataset:{itemInvoice:'1'},disabled:false};
   h.setResponse(async()=>{throw new Error('The attachment is unavailable on this machine.');});
   await h.node('#item-cost-data').events.click({target:{closest:()=>button}});
   assert.match(h.calls.at(-1),/api\/purchases\/1\/invoice/);assert.equal(button.disabled,false);
   assert.match(h.node('#item-cost-invoice-status').textContent,/unavailable on this machine/);
+  h.setResponse(async()=>({item:{name:'Chicken',unit:'kg'},priceHistory:[{purchase_request_id:2,hasAttachment:false,timestamp:Date.parse('2026-11-06T10:00:00+08:00'),price:115,timeKnown:true,reference:'PO-RECONCILED'}],start:'2026-11-05',end:'2026-11-11',note:''}));
+  h.buttons[0].events.click();await h.settle();
+  assert.match(h.node('#item-cost-data').innerHTML,/PO-RECONCILED/);
+  assert.doesNotMatch(h.node('#item-cost-data').innerHTML,/data-item-invoice="2"/);
 });

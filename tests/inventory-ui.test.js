@@ -152,12 +152,13 @@ test('Manage inventory shortcut opens the separate inventory page for supervisor
   }
 });
 
-test('inventory editor is on its own page and absent from Overview', () => {
+test('inventory editor is on its own page, includes priceNote input, and is absent from Overview', () => {
   const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
   const overview = html.slice(html.indexOf('data-panel="overview"'), html.indexOf('data-panel="inventory"'));
   assert.ok(!overview.includes('id="inventory-item-form"'));
   const inventory = html.slice(html.indexOf('data-panel="inventory"'), html.indexOf('data-panel="dishes"'));
   assert.ok(inventory.includes('id="inventory-item-form"'));
+  assert.ok(inventory.includes('name="priceNote"'));
   assert.ok(!inventory.includes('Back to overview'));
 });
 

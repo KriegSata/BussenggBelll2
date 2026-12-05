@@ -54,14 +54,16 @@ async function invoiceItems(db,purchaseId) {
     WHERE pi.purchase_request_id=? GROUP BY pi.stock_item_id,s.id ORDER BY s.name`).all(purchaseId);
 }
 async function obligations(db) {
-  return db.prepare(`SELECT pr.id,pr.reference,s.name AS company,pr.total_estimate,i.reference AS invoice_reference,i.amount AS invoice_amount,
-    COALESCE(i.due_date,(SELECT MIN(p.due_date) FROM payments p WHERE p.purchase_request_id=pr.id AND p.status!='DECLINED')) AS due_date,
-    i.filename AS invoice_filename,h.status AS hermes_status,
+  return db.prepare(`SELECT pr.id,pr.reference,s.name AS company,pr.total_estimate,
+    CASE WHEN i.file<>'' THEN i.reference END AS invoice_reference,
+    CASE WHEN i.file<>'' THEN i.amount END AS invoice_amount,
+    COALESCE(CASE WHEN i.file<>'' THEN i.due_date END,(SELECT MIN(p.due_date) FROM payments p WHERE p.purchase_request_id=pr.id AND p.status!='DECLINED')) AS due_date,
+    CASE WHEN i.file<>'' THEN i.filename END AS invoice_filename,h.status AS hermes_status,
     (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.purchase_request_id=pr.id AND p.status='RELEASED') AS released,
     (SELECT string_agg(si.name || ' (' || pi.kilos || ' ' || si.unit || ')', ', ') FROM purchase_items pi JOIN stock_items si ON si.id=pi.stock_item_id WHERE pi.purchase_request_id=pr.id) AS items
     FROM purchase_requests pr LEFT JOIN suppliers s ON s.id=pr.supplier_id LEFT JOIN purchase_invoices i ON i.purchase_request_id=pr.id
     LEFT JOIN hermes_purchase_orders h ON h.purchase_request_id=pr.id WHERE pr.status IN ('APPROVED','PENDING_PAYMENT','PARTIAL','PAID')
-    ORDER BY COALESCE(i.due_date,(SELECT MIN(p.due_date) FROM payments p WHERE p.purchase_request_id=pr.id AND p.status!='DECLINED')) ASC NULLS LAST,pr.id DESC`).all();
+    ORDER BY COALESCE(CASE WHEN i.file<>'' THEN i.due_date END,(SELECT MIN(p.due_date) FROM payments p WHERE p.purchase_request_id=pr.id AND p.status!='DECLINED')) ASC NULLS LAST,pr.id DESC`).all();
 }
 function attachment(invoice) {
   if (!/^[a-f0-9-]+\.(pdf|png|jpg|webp)$/.test(invoice.file)) throw Object.assign(new Error('Invalid invoice attachment reference.'),{status:400});

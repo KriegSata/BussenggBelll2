@@ -285,7 +285,8 @@
                 <label>Reorder point<input name="reorderPoint" type="number" min="0" step="any" value="0" required></label>
                 <label>Usual price<input name="usualPrice" type="number" min="0" step="any" value="0" required></label>
               </div>
-              <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label></fieldset>
+              <label>Reason for quantity adjustment<input name="reason" maxlength="500" placeholder="Required when changing stock quantity"></label>
+              <label>Price change note<input name="priceNote" maxlength="500" placeholder="Required when changing usual price"></label></fieldset>
               <div class="form-actions"><button type="submit" class="primary" title="Save the new inventory item or the changes to the item you are editing.">Add item</button><button type="button" id="inventory-cancel-edit" class="secondary" title="Clear the form and return to adding a new item. Saved items are unchanged.">Clear form</button></div>
               <p id="inventory-management-status" role="status" aria-live="polite"></p>
             </form>
@@ -452,12 +453,12 @@
   <script src="/chart-interactions.js"></script>
   <script src="/report-tables.js"></script>
   <script src="/report-charts.js"></script>
-  <script src="/item-cost-chart.js"></script>
+  <script src="/item-cost-chart.js?v=connections-20261205-3"></script>
   <script src="/booking-plan.js"></script>
   <script src="/table-bookings.js"></script>
   <script src="/booking-payments.js"></script>
   <script src="/booking-schedule.js"></script>
-  <script src="/app.js?v=connections-20261205-2"></script>
+  <script src="/app.js?v=connections-20261205-3"></script>
 </body>
 </html>
 <!--

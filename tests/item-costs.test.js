@@ -140,3 +140,21 @@ test('purchase cost shows decreases and first purchases; gram quantities convert
   const pack=(await db.prepare("INSERT INTO stock_items(name,category,unit) VALUES ('Invoice packs','grocery (food & non-food)','pack')").run()).lastInsertRowid;
   assert.equal((await costs.detail(db,pack,'monthly')).metrics.totalKilograms,null);
 });
+
+test('releasing a batch payment without a digital file records item costs cleanly and returns null attachment',async()=>{
+  const stock=(await db.prepare("INSERT INTO stock_items(name,category,unit,usual_price) VALUES ('Reconciled shrimp','raw food','kg',400)").run()).lastInsertRowid;
+  const sup=(await db.prepare("INSERT INTO suppliers(name,source_type,active) VALUES ('Reconciled Co','SUPPLIER',1) RETURNING id").get()).id;
+  const order=(await db.prepare("INSERT INTO purchase_requests(reference,supplier_id,status,total_estimate,prepared_by,approved_by,created_at,approved_at) VALUES ('PO-RECON-1',?,'APPROVED',800,'accountant-1','owner-1',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)").run(sup)).lastInsertRowid;
+  const pItem=(await db.prepare('INSERT INTO purchase_items(purchase_request_id,stock_item_id,kilos,estimated_price) VALUES (?,?,2,400)').run(order,stock)).lastInsertRowid;
+  const batch=await call('/api/payments/batch',{purchaseRequestIds:[order],method:'BANK',paid_amount:800,priceAdjustments:[{invoice_id:order,purchase_item_id:pItem,original_price:400,actual_paid_price:400,reason_for_change:null}]});
+  assert.equal(batch.status,201);
+  const payId=batch.body.payments[0].id;
+  assert.equal((await call('/api/payments/'+payId+'/approve',{},'owner-1')).status,200);
+  assert.equal((await call('/api/payments/'+payId+'/release',{},'accountant-1')).status,200);
+  const inv=await call('/api/purchases/'+order+'/invoice');
+  assert.equal(inv.status,200);
+  assert.equal(inv.body.invoice.file,null);
+  const detail=await costs.detail(db,stock,'monthly');
+  assert.equal(detail.priceHistory.length,1);
+  assert.equal(detail.priceHistory[0].hasAttachment,false);
+});
