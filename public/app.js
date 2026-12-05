@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', bookingPayments: 'Booking payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', bookingPayments: 'Booking payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reserve: 'Reserve stock', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['payments', 'bookingPayments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 titles.bookings = 'Table bookings';
@@ -776,9 +776,9 @@ async function loadApprovals() {
   const [{ requests }, { purchases }, { payments }, { approvals }] = results;
   const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const entries = [
-    ...requests.filter((entry) => ['DRAFT', 'APPROVED'].includes(entry.status)).map((entry) => ({
-      ...entry, kind: 'requests', label: 'Stock request', action: entry.status === 'DRAFT' ? 'approve' : 'reserve',
-      button: entry.status === 'DRAFT' ? 'Approve request' : 'Reserve stock',
+    ...requests.filter((entry) => entry.status === 'DRAFT').map((entry) => ({
+      ...entry, kind: 'requests', label: 'Stock request', action: 'approve',
+      button: 'Approve request',
       detail: `${entry.requested_by_name} · ${entry.service} · ${kg(entry.kilos)}`
     })),
     ...purchases.filter((entry) => entry.status === 'PENDING_APPROVAL').map((entry) => ({
@@ -2096,7 +2096,7 @@ function useStation(user, initial = false) {
   store.set('station', user.id);
   $('#station-select').value = user.id;
   const hasOversightTab = oversightRoles.includes(user.role);
-  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'backup', 'dishes', 'inventory', 'people', 'bookingSchedule'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
+  const allowed = [...tasks[user.role], ...(user.role === 'ONLINE_MARKETING' ? [] : ['activity']), 'overview', ...(hasOversightTab ? ['override', 'approvals', 'reserve', 'backup', 'dishes', 'inventory', 'people', 'bookingSchedule'] : []), ...(hasOversightTab ? ['reports'] : []), ...(['WAITER', 'KITCHEN', 'ACCOUNTANT'].includes(user.role) ? ['eod'] : [])];
   $('#approval-shortcut').hidden = !hasOversightTab;
   if (hasOversightTab) allowed.push('bookings');
   $('#inventory-management').hidden = !hasOversightTab;
@@ -2166,8 +2166,11 @@ async function start() {
   finally { $('#retry-start').disabled = false; }
 }
 async function checkConnection() {
+  if (checkConnection.inFlight) return;
+  checkConnection.inFlight = true;
   let connected = false;
   try { const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(5000) }); connected = response.ok; } catch { /* Report server reachability, not just browser connectivity. */ }
+  finally { checkConnection.inFlight = false; }
   $('#connection').textContent = connected ? '● Connected' : '○ Offline · drafts kept';
   $('#connection').classList.toggle('offline', !connected);
   updateSyncStatus();
@@ -2333,6 +2336,46 @@ $('#backup-form')?.addEventListener('submit', async (event) => {
   finally { if (button) button.disabled = false; state.busy = false; $('#station-select').disabled = false; }
 });
 $('#review-approvals').addEventListener('click', () => setTask('approvals'));
+{
+  const tbody = $('#reserve-table-body');
+  const getRawItems = () => (state.bootstrap?.stockItems || []).filter((item) => item.itemType === 'RAW');
+  const renderEmpty = () => {
+    if (!tbody.querySelector('tr[data-reserve-row]')) {
+      tbody.innerHTML = '<tr id="reserve-empty-row"><td colspan="4" class="muted">No items added yet. Click "+ Add item row" to choose an item.</td></tr>';
+    }
+  };
+  const updateRowAvail = (tr) => {
+    const item = getRawItems().find((i) => String(i.id) === tr.querySelector('[data-reserve-item]').value);
+    const avail = item ? Math.max(0, Number(item.onHand || 0) - Number(item.reserved || 0)) : 0;
+    tr.querySelector('[data-reserve-avail]').textContent = item ? `${avail.toLocaleString()} ${item.unit || 'kg'}` : '—';
+  };
+  $('#add-reserve-row')?.addEventListener('click', () => {
+    $('#reserve-empty-row')?.remove();
+    const items = getRawItems();
+    const tr = document.createElement('tr');
+    tr.dataset.reserveRow = '1';
+    tr.innerHTML = `<td><select data-reserve-item>${items.map((i) => `<option value="${i.id}">${escapeHTML(i.name)} (${escapeHTML(i.unit || 'kg')})</option>`).join('')}</select></td><td data-reserve-avail>—</td><td><input type="number" data-reserve-qty min="0.01" step="any" placeholder="0"></td><td><button type="button" class="secondary" data-reserve-remove>Remove</button></td>`;
+    tr.querySelector('[data-reserve-item]').addEventListener('change', () => updateRowAvail(tr));
+    tr.querySelector('[data-reserve-remove]').addEventListener('click', () => { tr.remove(); renderEmpty(); });
+    tbody.appendChild(tr);
+    updateRowAvail(tr);
+  });
+  $('#clear-reserve-rows')?.addEventListener('click', () => { tbody.innerHTML = ''; renderEmpty(); });
+  $('#submit-reserve-rows')?.addEventListener('click', async () => {
+    const rows = [...tbody.querySelectorAll('tr[data-reserve-row]')].map((tr) => ({
+      stockItemId: Number(tr.querySelector('[data-reserve-item]').value),
+      quantity: Number(tr.querySelector('[data-reserve-qty]').value)
+    })).filter((r) => r.stockItemId && r.quantity > 0);
+    if (!rows.length) { feedback('Add at least one item with a quantity greater than 0.', true); return; }
+    try {
+      await api('/api/inventory/reserve', { method: 'POST', body: JSON.stringify({ items: rows }) });
+      tbody.innerHTML = '';
+      renderEmpty();
+      await loadBootstrap();
+      feedback(`Reserved stock for ${rows.length} item(s).`);
+    } catch (error) { feedback(error.message, true); }
+  });
+}
 $('#refresh-approvals').addEventListener('click', () => {
   if (!state.busy) loadApprovals().catch((error) => feedback(error.message, true));
 });

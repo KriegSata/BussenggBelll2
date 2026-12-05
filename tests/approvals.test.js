@@ -92,13 +92,14 @@ for (const role of ['MANAGER', 'OWNER']) {
     const ui = harness(role);
     await ui.context.loadApprovals();
     const markup = ui.node('#approvals-list').innerHTML;
-    assert.equal(ui.node('#approvals-status').textContent, '5 items to review.');
-    for (const label of ['Approve request', 'Reserve stock', 'Approve purchase', 'Approve payment']) assert.ok(markup.includes(label));
+    assert.equal(ui.node('#approvals-status').textContent, '4 items to review.');
+    for (const label of ['Approve request', 'Approve purchase', 'Approve payment']) assert.ok(markup.includes(label));
+    assert.ok(!markup.includes('Reserve stock'));
     assert.ok(!markup.includes('REQ-3'));
     assert.ok(!markup.includes('PAY-7'));
     assert.ok(markup.includes('&lt;Accountant&gt;'));
-    assert.equal(ui.buttons[5].disabled, true);
-    await ui.buttons[3].click();
+    assert.equal(ui.buttons[4].disabled, true);
+    await ui.buttons[2].click();
     assert.deepEqual(ui.calls, [['/api/purchases/4/approve', 'retry-key']]);
     assert.equal(ui.node('#station-select').disabled, false);
     assert.equal(ui.context.state.busy, false);

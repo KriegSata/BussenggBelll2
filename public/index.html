@@ -34,6 +34,7 @@
       <button data-task="overview">Overview</button>
       <button data-task="dishes" hidden>Dish status</button>
       <button data-task="approvals" hidden>Approvals</button>
+    <button data-task="reserve" hidden>Reserve stock</button>
       <button data-task="reports" hidden>Reports</button>
       <button data-task="backup" hidden>Backups</button>
       <button data-task="people" hidden>Add people</button>
@@ -66,6 +67,36 @@
       <section class="view" data-panel="approvals">
         <p id="approvals-status" role="status" class="muted"></p>
         <div id="approvals-list" class="stack"></div>
+      </section>
+      <section class="view" data-panel="reserve">
+        <div class="card stack">
+          <div class="section-heading">
+            <div>
+              <h3>Reserve stock</h3>
+              <p class="muted">Choose items and quantities to reserve from available on-hand stock.</p>
+            </div>
+            <button type="button" id="add-reserve-row" class="secondary">+ Add item row</button>
+          </div>
+          <div class="table-card">
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Available</th>
+                  <th>Quantity to reserve</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="reserve-table-body">
+                <tr id="reserve-empty-row"><td colspan="4" class="muted">No items added yet. Click "+ Add item row" to choose an item.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="actions">
+            <button type="button" id="clear-reserve-rows" class="secondary">Clear</button>
+            <button type="button" id="submit-reserve-rows" class="primary">Reserve stock</button>
+          </div>
+        </div>
       </section>
       <section class="view" data-panel="bookings"><div id="table-bookings-root"></div></section>
       <section class="view" data-panel="bookingSchedule"><div id="booking-schedule-root"></div></section>

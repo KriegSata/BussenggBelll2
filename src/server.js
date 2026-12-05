@@ -1409,10 +1409,12 @@ async function route(req, res) {
           if (items.length) {
             const totalEstimate = Math.round(items.reduce((sum, item) => sum + Number(item.kilos) * Number(item.unit_price), 0) * 100) / 100;
             const purchaseReference = nextReference("PO");
+            const defaultSupplier = await db.prepare("SELECT id FROM suppliers ORDER BY id LIMIT 1").get();
+            const supplierId = request.supplier_id || defaultSupplier?.id || null;
             const purchase = await db.prepare(`
               INSERT INTO purchase_requests (reference, request_id, supplier_id, status, total_estimate, prepared_by, approved_by, created_at, approved_at)
-              VALUES (?, ?, NULL, 'APPROVED', ?, ?, ?, ?, ?)
-            `).run(purchaseReference, requestId, totalEstimate, request.requested_by, user.id, approvedAt, approvedAt);
+              VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?)
+            `).run(purchaseReference, requestId, supplierId, totalEstimate, request.requested_by, user.id, approvedAt, approvedAt);
             const addPurchaseItem = await db.prepare("INSERT INTO purchase_items (purchase_request_id, stock_item_id, kilos, estimated_price) VALUES (?, ?, ?, ?)");
             for (const item of items) await addPurchaseItem.run(purchase.lastInsertRowid, item.stock_item_id, item.kilos, item.unit_price);
             await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchaseReference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
@@ -1425,6 +1427,31 @@ async function route(req, res) {
         throw error;
       }
       return await json(res, 200, { request: await db.prepare("SELECT * FROM requests WHERE id = ?").get(requestId) });
+    }
+    if (req.method === "POST" && pathname === "/api/inventory/reserve") {
+      const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
+      if (!user) return;
+      const items = Array.isArray(req.parsedBody?.items) ? req.parsedBody.items : [];
+      if (!items.length) return await json(res, 400, { error: "Select at least one item to reserve." });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
+        for (const entry of items) {
+          const stockItemId = Number(entry.stockItemId);
+          const qty = Number(entry.quantity);
+          if (!stockItemId || !(qty > 0)) throw Object.assign(new Error("Invalid item or quantity."), { status: 400 });
+          const stock = await db.prepare("SELECT * FROM stock_items WHERE id = ? AND item_type = 'RAW'").get(stockItemId);
+          if (!stock) throw Object.assign(new Error("Stock item not found."), { status: 404 });
+          const available = Number(stock.on_hand) - Number(stock.reserved);
+          if (qty > available) throw Object.assign(new Error(`Insufficient available stock for ${stock.name} (${available} ${stock.unit} available).`), { status: 400 });
+          await db.prepare("UPDATE stock_items SET reserved = reserved + ? WHERE id = ?").run(qty, stock.id);
+          await audit(user, "STOCK_RESERVED", "stock_item", stock.id, { name: stock.name, quantity: qty });
+        }
+        await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
+        return await json(res, 200, { ok: true, reservedCount: items.length });
+      } catch (error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        return await json(res, error.status || 400, { error: error.message });
+      }
     }
     if (req.method === 'GET' && pathname === '/api/deliveries/pending-orders') {
       if (!await requireUser(req,res,['KITCHEN','MANAGER','OWNER'])) return;
