@@ -195,8 +195,9 @@ h3 {
 }
 .tabs {
   display:flex;
+  flex-wrap:wrap;
   gap:6px;
-  overflow:auto;
+  overflow:visible;
   padding:6px;
   border:1px solid var(--border);
   border-radius:14px;
@@ -204,10 +205,10 @@ h3 {
   scrollbar-width:thin
 }
 .tabs button {
-  padding:12px 18px;
+  padding:10px 14px;
   white-space:nowrap;
   background:transparent;
-  color:var(--text-muted)
+  color:var(--text)
 }
 .tabs button:hover:not([aria-current=page]) {
   background:var(--selected);
@@ -220,13 +221,20 @@ h3 {
 .tabs .eod-tab {
   order:100;
   margin-left:auto;
-  background:var(--accent);
-  color:var(--on-accent);
-  padding-inline:24px;
+  background:transparent;
+  color:var(--accent);
+  border:1.5px solid var(--accent);
+  padding-inline:20px;
   font-weight:800
 }
-.tabs .eod-tab:hover {
-  background:var(--accent-hover)
+.tabs .eod-tab:hover:not([aria-current=page]) {
+  background:var(--selected);
+  color:var(--accent)
+}
+.tabs .eod-tab[aria-current=page] {
+  background:var(--accent);
+  color:var(--on-accent);
+  border-color:var(--accent)
 }
 .eod-controls {
   display:flex;
@@ -869,6 +877,10 @@ dialog p {
   .metrics {
     grid-template-columns:repeat(2,1fr)
   }
+  .tabs {
+    flex-wrap:nowrap;
+    overflow:auto
+  }
   .tabs button {
     padding:12px
   }
@@ -1225,12 +1237,13 @@ dialog p {
 .report-data { margin:12px 0 0; padding:0; border:0; background:transparent }
 .report-data>summary { font-size:.82rem; color:var(--accent); font-weight:650 }
 .reports-detail-list { display:grid; gap:10px }
-.reports-detail-list>.card { padding:0; overflow:hidden; border:1px solid #D8E0EC; border-radius:16px }
-.reports-detail-list>details>summary { min-height:56px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0; padding:16px 20px; background:#fff; color:#0F2340; font-size:14px; font-weight:600 }
+.reports-detail-list>.card { display:block; padding:0; overflow:visible; border:1px solid #D8E0EC; border-radius:16px }
+.reports-detail-list>details>summary { position:relative; z-index:1; min-height:56px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0; padding:16px 20px; border-radius:16px; background:#fff; color:#0F2340; font-size:14px; font-weight:600 }
 .reports-detail-list summary::before { flex-shrink:0 }
 .report-summary-value { margin-left:auto; color:var(--report-muted); font-size:.85rem; font-weight:400; text-align:right }
-.reports-detail-list>details[open]>summary { margin-bottom:0; border-bottom:1px solid #E6ECF5 }
+.reports-detail-list>details[open]>summary { margin-bottom:0; border-radius:16px 16px 0 0; border-bottom:1px solid #E6ECF5 }
 .reports-detail-list details>div { overflow-x:auto }
+.reports-eod-card[hidden], .reports-detail-list>.card[hidden] { display:none!important }
 .report-table-shell { background:#fff; color:#0F2340; min-width:0 }
 .report-table-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 20px; border-bottom:1px solid #E6ECF5 }
 .report-table-toolbar .report-table-search { display:flex; align-items:center; gap:8px; width:300px; max-width:100%; min-width:0; margin:0; border:1px solid #CBD5E4; border-radius:10px; padding:0 10px; background:#fff }

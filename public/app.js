@@ -251,7 +251,8 @@ function lockForm(task, sending) {
 function availableHints() {
   $$('[data-stock-for]').forEach((hint) => {
     const item = state.bootstrap.items.find((entry) => entry.id === Number(document.getElementById(hint.dataset.stockFor).value));
-    hint.textContent = item ? `Available raw stock: ${kg(item.onHand - item.reserved)} · Freezer: ${kg(item.freezer)}` : 'Choose a dish';
+    const emptyText = hint.dataset.stockFor === 'batch-item' && $('#batch-dish')?.value ? 'Choose a raw ingredient' : 'Choose a dish';
+    hint.textContent = item ? `Available raw stock: ${kg(item.onHand - item.reserved)} · Freezer: ${kg(item.freezer)}` : emptyText;
   });
 }
 function inventoryQuantity(value, unit = 'kg') {
@@ -496,7 +497,10 @@ function updateSummary(task) {
   }
   let text = '';
   const item = (selector) => (selector === '#service-item' || selector === '#batch-dish' ? state.bootstrap.dishes || [] : state.bootstrap.items).find((entry) => entry.id === Number($(selector).value))?.name || '';
-  if (task === 'batch' && $('#raw-kilos').value) text = `${item('#batch-dish')} · ${item('#batch-item')} · ${kg($('#raw-kilos').value)} raw → ${kg($('#cooked-kilos').value)} cooked`;
+  if (task === 'batch' && $('#raw-kilos').value) {
+    const parts = [item('#batch-dish'), item('#batch-item'), `${kg($('#raw-kilos').value)} raw → ${kg($('#cooked-kilos').value)} cooked`].filter(Boolean);
+    text = parts.join(' · ');
+  }
   if (task === 'service' && $('#service-kilos').value) text = `${$('input[name="event-kind"]:checked').nextElementSibling.textContent} · ${item('#service-item')} · ${kg($('#service-kilos').value)}`;
   if (task === 'delivery') text = deliveryRows().filter((row) => row.name.trim() && Number(row.kilos) > 0).map((row) => `${row.name.trim()} ${kg(row.kilos)}`).join(' · ');
   $('.entry-summary', form).textContent = text ? `${text} · ${$('#current-service').selectedOptions[0].textContent}` : 'Enter quantities to prepare this entry.';
@@ -518,7 +522,10 @@ async function setTask(task, focus = true) {
   const inOversight = task === 'override' || oversightTasks.includes(task);
   $$('[data-task]').forEach((button) => {
     const active = button.dataset.task === task || (button.dataset.task === 'payments' && ['pendingInvoices','editPrices','paymentHistory'].includes(task)) || (button.dataset.task === 'override' && inOversight);
-    if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+    if (active) {
+      button.setAttribute('aria-current', 'page');
+      button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    } else button.removeAttribute('aria-current');
   });
   $$('[data-panel]').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === task));
   if (task === 'payments' || task === 'pendingInvoices') {
@@ -537,7 +544,7 @@ async function setTask(task, focus = true) {
   }
   $('#task-title').textContent = titles[task];
   $('#people-message').hidden = task !== 'people';
-  $('#refresh-stock').hidden = task !== 'overview';
+  $('#refresh-stock').hidden = task !== 'overview' || state.user.role === 'ONLINE_MARKETING';
   $('#refresh-stock').textContent = state.user.role === 'ONLINE_MARKETING' ? 'Refresh takeout' : 'Refresh stock';
   $('#refresh-payments').hidden = task !== 'payments';
   $('#manage-inventory').hidden = task !== 'overview' || !oversightRoles.includes(state.user.role);
@@ -658,6 +665,10 @@ async function submitEntry(event, task) {
     form.reset();
     // Keep context for rapid repeated entries; quantities and notes must be entered again.
     $$('.item-select, .dish-select', form).forEach((field) => { field.value = previous[field.id]; });
+    if (task === 'batch') {
+      updateCookingIngredient();
+      if (previous['batch-item']) $('#batch-item').value = previous['batch-item'];
+    }
     if (task === 'service') {
       const savedKind = previous.eventKind === 'LEFTOVER' ? 'REFILL' : previous.eventKind;
       const radio = $$('input[name="event-kind"]', form).find((field) => field.value === savedKind);
@@ -1061,7 +1072,8 @@ async function loadPayments(page = paymentPage) {
         ? `<button class="secondary" data-payment="${payment.id}" data-action="release">Release money</button>`
         : '';
     const remaining = Math.max(0, Number(payment.remaining_balance ?? (Number(payment.total_estimate || 0) - Number(payment.payment_total || 0))));
-    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${escapeHTML(payment.supplier_name || '')}</td><td>${Number(payment.amount).toFixed(2)}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}<br><small>Remaining: ${remaining.toFixed(2)}</small></td><td>${action}</td></tr>`;
+    const remainingText = payment.status !== 'PENDING_APPROVAL' && remaining > 0 ? `<br><small>Remaining: ${escapeHTML(requestMoney(remaining))}</small>` : '';
+    return `<tr><td>${escapeHTML(payment.reference)}</td><td>${escapeHTML(new Date(payment.created_at).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }))}</td><td>${escapeHTML(payment.purchase_reference)}</td><td>${escapeHTML(payment.supplier_name || '')}</td><td>${escapeHTML(requestMoney(payment.amount))}</td><td>${escapeHTML(payment.method)}</td><td>${escapeHTML(payment.status.replaceAll('_', ' '))}${remainingText}</td><td>${action}</td></tr>`;
   }).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>';
   $$('[data-payment]').forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
@@ -1335,9 +1347,22 @@ function populateActivityFilters() {
   const activityUsers = [...(state.bootstrap?.users || []), ...(state.activityPeople || [])].filter(user => eligibleRole(user.role));
   const people = new Map(activityUsers.map(user => [user.id, user.name]));
   receipts.forEach(receipt => { if (eligibleRole(receipt.actor_role_name || receipt.actor_role) && !people.has(receipt.actor_id)) people.set(receipt.actor_id, receipt.actor_name || receipt.actor_id); });
+  const uniquePeople = [];
+  const seenNames = new Set();
+  for (const [userId, name] of people) {
+    const normalizedName = String(name || userId).trim().toLowerCase();
+    if (userId === person || !seenNames.has(normalizedName)) {
+      if (userId === person && seenNames.has(normalizedName)) {
+        const existingIndex = uniquePeople.findIndex(([, label]) => String(label).trim().toLowerCase() === normalizedName);
+        if (existingIndex !== -1) uniquePeople.splice(existingIndex, 1);
+      }
+      seenNames.add(normalizedName);
+      uniquePeople.push([userId, name]);
+    }
+  }
   const readable = value => value.replaceAll('_', ' ').toLowerCase().replace(/^./, letter => letter.toUpperCase());
   for (const [selector, all, options] of [
-    ['#activity-person', 'All people', [...people]],
+    ['#activity-person', 'All people', uniquePeople],
     ['#activity-user-id', 'All users', [...people].map(([userId, name]) => [userId, `${userId} (${name})`])],
     ['#activity-action', 'All actions', [...new Set(personReceipts.map(receipt => receipt.action))].map(value => [value, readable(value)])]
   ]) {
@@ -1974,7 +1999,7 @@ async function loadReports(background = false) {
   ],{title:'Waste by dish'});
   const turnoverSummary = $('#turnover-summary'); if (turnoverSummary) turnoverSummary.textContent = `${turnover.turnover.length} stock items · ${kg(turnover.turnover.reduce((sum, row) => sum + Number(row.consumed || 0), 0))} used`;
   const supplierSummary = $('#supplier-summary'); if (supplierSummary) supplierSummary.textContent = `${supplier.suppliers.length} suppliers · Last 90 days`;
-  const serviceSummary = $('#service-cost-summary'); if (serviceSummary) serviceSummary.textContent = `${serviceCost.services.length} services · ${money(serviceCost.services.reduce((sum, row) => sum + Number(row.estimated_food_cost || 0), 0))} estimated`;
+  const serviceSummary = $('#service-cost-summary'); if (serviceSummary) serviceSummary.textContent = `${serviceCost.services.length} ${serviceCost.services.length === 1 ? 'service' : 'services'} · ${money(serviceCost.services.reduce((sum, row) => sum + Number(row.estimated_food_cost || 0), 0))} estimated`;
   const number=value=>Number(value).toLocaleString('en-PH',{maximumFractionDigits:2});
   reportTables.render('#turnover-table',turnover.turnover,[
     {label:'Item',key:'name'},{label:'Category',key:'category'},
@@ -2153,7 +2178,13 @@ async function start() {
     }
     const preferredStation = stationReplacements.get(store.get('station'));
     if (preferredStation) store.set('station', preferredStation);
-    state.bootstrap.users = state.bootstrap.users.filter(user => !stationReplacements.has(user.id));
+    const roleOrder = ['OWNER', 'MANAGER', 'ACCOUNTANT', 'KITCHEN', 'WAITER', 'ONLINE_MARKETING'];
+    state.bootstrap.users = state.bootstrap.users
+      .filter(user => !stationReplacements.has(user.id))
+      .sort((a, b) => {
+        const rankA = roleOrder.indexOf(a.role), rankB = roleOrder.indexOf(b.role);
+        return (rankA === -1 ? 99 : rankA) - (rankB === -1 ? 99 : rankB) || stationLabel(a).localeCompare(stationLabel(b));
+      });
     $('#station-select').innerHTML = state.bootstrap.users.map((user) => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.station.replace(' PC', ''))}</option>`).join('');
     populateStockOptions();
     $('#suppliers').innerHTML = state.bootstrap.suppliers.map((supplier) => `<option value="${escapeHTML(supplier.name)}"></option>`).join('');
@@ -2166,7 +2197,7 @@ async function start() {
   finally { $('#retry-start').disabled = false; }
 }
 async function checkConnection() {
-  if (checkConnection.inFlight) return;
+  if (checkConnection.inFlight || (typeof document !== 'undefined' && document.hidden) || state.reloading) return;
   checkConnection.inFlight = true;
   let connected = false;
   try { const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(5000) }); connected = response.ok; } catch { /* Report server reachability, not just browser connectivity. */ }
@@ -2215,6 +2246,7 @@ $('#return-to-override').addEventListener('click', () => setTask('override'));
 $('#station-select').addEventListener('change', event => {
   const user = state.bootstrap.users.find(user => user.id === event.target.value);
   if (state.user.role === 'ONLINE_MARKETING' || user.role === 'ONLINE_MARKETING') {
+    state.reloading = true;
     store.set('station', user.id);
     location.reload();
   } else useStation(user);
@@ -2632,7 +2664,7 @@ $('#correction-form').addEventListener('submit', async (event) => {
     formError(form, error.message);
   } finally { button.disabled = false; state.busy = false; }
 });
-$('#batch-dish').addEventListener('change', () => { updateCookingIngredient(true); availableHints(); updateSummary('batch'); });
+$('#batch-dish').addEventListener('change', () => { formError($('#batch-form'), ''); updateCookingIngredient(true); availableHints(); updateSummary('batch'); });
 $('#inventory-item-type').addEventListener('change', updateInventoryFields);
 $('#inventory-item-form').addEventListener('submit', event => {
   event.preventDefault();

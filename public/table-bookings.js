@@ -49,8 +49,9 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     const available = validCount ? tables.filter(t=>seats(t)>=count) : [];
     const closestCapacity = Math.min(...available.map(t=>seats(t)));
     const matches = available.filter(t=>seats(t)===closestCapacity);
+    const totalAvailableSeats = tables.reduce((sum,t)=>sum+seats(t),0);
     const visible = staff ? [...tables].sort((a,b)=>Number(matches.includes(b))-Number(matches.includes(a))) : available.sort((a,b)=>seats(a)-seats(b));
-    status.textContent = !validCount ? 'Enter between 1 and 112 guests.' : bundle ? `Bundle booking · ${count} guests · Book at least 3 days in advance (from ${bundleDate()}).` : `${matches.length} closest-fit ${matches.length===1?'option':'options'} available${matches.length?` · ${closestCapacity} seats available`:''} · ${date.value} · ${service.options[service.selectedIndex].text}`;
+    status.textContent = !validCount ? 'Enter between 1 and 112 guests.' : bundle ? `Bundle booking · ${count} guests · Book at least 3 days in advance (from ${bundleDate()}).` : `${matches.length} closest-fit ${matches.length===1?'option':'options'} available${matches.length?` · ${totalAvailableSeats} total seats available`:''} · ${date.value} · ${service.options[service.selectedIndex].text}`;
     if(!staff&&validCount&&!bundle)status.textContent=visible.length?'Choose a table or room':'No matching tables or rooms';
     const tileMarkup = visible.map(table=>{
       const fits = Number.isInteger(count)&&count>0&&count<=seats(table);
