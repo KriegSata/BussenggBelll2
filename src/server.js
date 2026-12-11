@@ -1719,11 +1719,11 @@ async function route(req, res) {
       if (!user) return;
       await db.exec(res.submission ? 'SAVEPOINT operation' : 'BEGIN');
       try {
-        const { batch, kilos, logId } = await displayCookedBatch(db, Number(batchDisplay[1]), req.parsedBody.kilos, user.id, now());
+        const { batch, kilos, kind, logId } = await displayCookedBatch(db, Number(batchDisplay[1]), req.parsedBody.kilos, user.id, now());
         const receipt = await createCustodyReceipt(user, {
-          sourceType: 'SERVICE_LOG', sourceReference: `SERVICE-${logId}`, action: 'DISPLAY', kilos,
+          sourceType: 'SERVICE_LOG', sourceReference: `SERVICE-${logId}`, action: kind, kilos,
           items: [{ stockItemId: batch.dishId || batch.stockItemId, batchId: batch.id, kilos }],
-          condition: `Displayed from ${batch.reference}; standby: ${Number((batch.standby - kilos).toFixed(6))} kg`, deviceId: req.parsedBody.deviceId
+          condition: `${kind === 'REFILL' ? 'Refilled' : 'Displayed'} from ${batch.reference}; standby: ${Number((batch.standby - kilos).toFixed(6))} kg`, deviceId: req.parsedBody.deviceId
         });
         await db.prepare('INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)').run(receipt.id, receipt.source_type, receipt.source_reference);
         await db.exec(res.submission ? 'RELEASE operation' : 'COMMIT');
@@ -1745,21 +1745,22 @@ async function route(req, res) {
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
         const createdAt = now();
+        const kind = body.kind === 'DISPLAY' ? await require('./cooked-batches').placementKind(db, Number(body.stockItemId), body.service || null, createdAt) : body.kind;
         const result = await db.prepare(`
           INSERT INTO service_logs (kind, stock_item_id, kilos, service, decision, reason, actor_id, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(body.kind || "DISPLAY", body.stockItemId ? Number(body.stockItemId) : null, kilos, body.service || null, body.decision || null, body.reason || null, user.id, createdAt);
+        `).run(kind, body.stockItemId ? Number(body.stockItemId) : null, kilos, body.service || null, body.decision || null, body.reason || null, user.id, createdAt);
         const receipt = await createCustodyReceipt(user, {
           sourceType: "SERVICE_LOG",
           deviceId: body.deviceId,
           sourceReference: `SERVICE-${result.lastInsertRowid}`,
-          action: body.kind || "SERVICE_LOGGED",
+          action: kind,
           items: body.stockItemId ? [{ stockItemId: Number(body.stockItemId), kilos }] : [],
           kilos,
           condition: body.decision || "RECORDED"
         });
         await db.prepare("INSERT INTO reversible_entries (receipt_id, source_type, source_reference) VALUES (?, ?, ?)").run(receipt.id, receipt.source_type, receipt.source_reference);
-        const handoff = body.kind === "REFILL" ? await recordKitchenHandoff(db, user, Number(body.stockItemId), body.service || null, createdAt, receipt) : null;
+        const handoff = kind === "REFILL" ? await recordKitchenHandoff(db, user, Number(body.stockItemId), body.service || null, createdAt, receipt) : null;
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
         return await json(res, 201, { log: { id: result.lastInsertRowid }, receipt, handoff });
       } catch (error) {

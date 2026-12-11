@@ -467,7 +467,7 @@ async function loadCookedBatches() {
   cookedBatches = batches;
   const select = $('#display-batch');
   const previous = select.value || store.get(key('draft', 'display'), {})['display-batch'];
-  select.innerHTML = '<option value="">Choose a cooked batch</option>' + batches.filter(batch => batch.standby > 0).map(batch => `<option value="${batch.id}">${batchCode(batch.id)} · ${escapeHTML(batch.name)} · ${escapeHTML(batch.service)} · ${kg(batch.standby)} standby</option>`).join('');
+  select.innerHTML = '<option value="">Choose a cooked batch</option>' + batches.filter(batch => batch.standby > 0).map(batch => `<option value="${batch.id}">${batchCode(batch.id)} · ${escapeHTML(batch.name)} · ${escapeHTML(batch.service)} · ${kg(batch.standby)} standby · ${batch.hasDisplay ? 'Refill' : 'Display'}</option>`).join('');
   if (previous) select.value = previous;
   $('#cooked-batches').innerHTML = batches.length ? `<table><thead><tr><th>Batch / Dish</th><th>Service</th><th>Cooked (kg)</th><th>Display (kg)</th><th>Standby (kg)</th><th>Freezer (kg)</th><th>Valid</th></tr></thead><tbody>${batches.map(batch => `<tr><td>${batchCode(batch.id)} · ${escapeHTML(batch.name)}</td><td>${escapeHTML(batch.service)}</td><td>${kg(batch.cooked)}</td><td>${kg(batch.display)}</td><td>${kg(batch.standby)}</td><td>${kg(batch.freezer)}</td><td>${batch.standby >= 0 && Math.abs(batch.cooked - batch.display - batch.standby - batch.freezer) < 1e-8 ? 'Yes' : 'No'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No cooked batches yet. Kitchen cooking logs will appear here.</p>';
   updateSummary('display');
@@ -480,8 +480,12 @@ function updateSummary(task) {
   if (task === 'request') return updateRequestSummary();
   if (task === 'display') {
     const { batch, kilos, valid } = displayAllocation();
+    const action = batch?.hasDisplay ? 'Refill' : 'Display';
+    $('#display-form h3').textContent = `${action} cooked food`;
+    $('#display-form button[type=submit]').textContent = `Save ${action.toLowerCase()}`;
+    $('#display-all').textContent = `${action} all standby`;
     $('#display-input').textContent = batch ? `Cooked input: ${kg(batch.cooked)} · Already displayed: ${kg(batch.display)} · Standby: ${kg(batch.standby)} · Freezer: ${kg(batch.freezer)}` : 'Choose a batch logged by Kitchen.';
-    $('.entry-summary', form).textContent = batch && valid ? `Display ${kg(kilos)} more · Total display: ${kg(batch.display + kilos)} · Standby: ${kg(batch.standby - kilos)} · Valid: Yes` : 'Valid: No · Choose a batch and enter positive display kilos within its standby quantity.';
+    $('.entry-summary', form).textContent = batch && valid ? `${action} ${kg(kilos)} · Total sent to service: ${kg(batch.display + kilos)} · Standby: ${kg(batch.standby - kilos)} · Valid: Yes` : 'Valid: No · Choose a batch and enter positive display kilos within its standby quantity.';
     return;
   }
   if (task === 'service') {

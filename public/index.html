@@ -185,12 +185,12 @@
         </form>
       </section>
       <section class="view" data-panel="service">
-        <article class="card"><div class="section-heading"><h3>Cooked batches</h3><button type="button" id="refresh-cooked" class="secondary">Refresh batches</button></div><p class="muted">Choose a batch to display all or part of its standby quantity. Valid means cooked = display + standby + freezer. Display is the total sent to service, not the amount currently left on the buffet.</p><div id="cooked-batches" class="table-card"></div></article>
+        <article class="card"><div class="section-heading"><h3>Cooked batches</h3><button type="button" id="refresh-cooked" class="secondary">Refresh batches</button></div><p class="muted">Choose a batch to send all or part of its standby quantity to service. The first placement of a dish per service each day is Display; later additions are Refill. Valid means cooked = display + standby + freezer. Display is the total sent to service, not the amount currently left on the buffet.</p><div id="cooked-batches" class="table-card"></div></article>
         <form id="display-form" class="card entry-form">
           <h3>Display cooked food</h3>
           <label>Cooked batch<select id="display-batch" required><option value="">Choose a cooked batch</option></select></label>
           <p id="display-input" class="muted"></p>
-          <label>Display quantity (kg)<input id="display-kilos" type="text" inputmode="decimal" required placeholder="Enter kilos to display"></label>
+          <label>Quantity to send (kg)<input id="display-kilos" type="text" inputmode="decimal" required placeholder="Enter kilos to send"></label>
           <button type="button" id="display-all" class="secondary">Display all standby</button>
           <p class="entry-summary" aria-live="polite"></p><p class="form-error hidden" role="alert"></p>
           <div class="form-actions"><button type="button" class="secondary clear-draft">Clear entry</button><button class="primary" type="submit">Save display</button></div>
@@ -489,7 +489,7 @@
   <script src="/table-bookings.js?v=193"></script>
   <script src="/booking-payments.js?v=193"></script>
   <script src="/booking-schedule.js"></script>
-  <script src="/app.js?v=station-order-20261212"></script>
+  <script src="/app.js?v=dish-display-refill-20261212"></script>
 </body>
 </html>
 <!--

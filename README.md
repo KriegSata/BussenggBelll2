@@ -465,6 +465,8 @@ Manual leftover controls are removed from the shared service form for all statio
 
 ## Kitchen and waiter handoffs
 
+Cooked-batch placement records Display once per dish, service and Manila calendar date. Later placements of that dish, including from another batch, record Refill automatically. The allocation form shows the applicable action. Both actions consume batch standby and contribute to the cumulative Display quantity (total sent to service). Undone placements are excluded; a new service or day starts with Display again. Existing historical entries are preserved.
+
 Kitchen records **Kitchen Out** and waiters record **Received from Kitchen** through the existing refill action. Each entry stores cumulative released and received quantities for the same item, service and Manila date; discrepancy is released minus received, rounded to three decimal places. The saved confirmation and receipt show those totals. Nonzero differences are audited, and undo stores recalculated totals without changing the original receipt. Retrying a keyed submission does not duplicate the entry.
 
 These are running daily totals, not individually paired transfers or proof of food loss: one station may not have entered its quantity yet. Owner and Manager keep the neutral **Refill** label and their entries are not included as either side. No discrepancy notification or dedicated reconciliation report is added. Startup creates the reconciliation table; older entries are included when that item/date/service is next recalculated, but no historical reconciliation snapshots are backfilled.
