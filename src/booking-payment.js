@@ -18,25 +18,27 @@ async function guest(db,body) {
 async function status(db,body) {
   const b=await guest(db,body);
   const tables=await db.prepare('SELECT t.name,t.capacity,b.reserved_seats AS seats FROM table_bookings b JOIN dining_tables t ON t.id=b.table_id WHERE b.id=? OR b.bundle_id=? ORDER BY t.id').all(b.id,b.id);
-  return {reference:b.reference,status:b.status,paymentState:b.payment_state,expiresAt:b.hold_expires_at,serverTime:new Date().toISOString(),date:b.service_date,service:b.service,arrivalTime:b.arrival_time,guests:b.guests,pricePerGuest:b.price_per_guest,total:b.booking_total,downPayment:b.down_payment,tables};
+  return {reference:b.reference,status:b.status,paymentState:b.payment_state,paymentMethod:b.payment_method,expiresAt:b.hold_expires_at,serverTime:new Date().toISOString(),date:b.service_date,service:b.service,arrivalTime:b.arrival_time,guests:b.guests,pricePerGuest:b.price_per_guest,total:b.booking_total,downPayment:b.down_payment,tables};
 }
 async function submit(db,body) {
   const b=await guest(db,body);
   const reference=typeof body.paymentReference==='string'?body.paymentReference.trim():'';
   const amount=Number(body.amount);
+  const paymentMethod=body.paymentMethod ?? b.payment_method;
+  if(!['GCASH','CARD','GIFT_COUPON'].includes(paymentMethod))fail('Choose GCash, Card, or Gift Coupon.');
   if(!reference||reference.length>120||/[\u0000-\u001f]/.test(reference)||!Number.isFinite(amount)||amount<=0||amount>100000000||Math.abs(amount*100-Math.round(amount*100))>0.00001)fail('Enter the payment reference and a valid peso amount.');
-  if(b.payment_state==='SUBMITTED'&&b.payment_reference===reference&&Number(b.payment_amount)===amount)return status(db,body);
+  if(b.payment_state==='SUBMITTED'&&b.payment_method===paymentMethod&&b.payment_reference===reference&&Number(b.payment_amount)===amount)return status(db,body);
   if(b.status!=='BOOKED'||b.payment_state!=='AWAITING')fail('This hold expired or payment has already been submitted.',409);
   if(b.down_payment===null)fail('The booking price needs review before payment can be submitted.',409);
   if(amount<Number(b.down_payment))fail(`The required down payment is ₱${Number(b.down_payment).toFixed(2)}.`);
   if(amount>Number(b.booking_total))fail('The payment cannot exceed the booking total.');
   if(await db.prepare('SELECT id FROM table_bookings WHERE bundle_id IS NULL AND LOWER(payment_reference)=LOWER(?) AND id<>?').get(reference,b.id))fail('This payment reference has already been submitted.',409);
-  await db.prepare("UPDATE table_bookings SET payment_state='SUBMITTED',payment_reference=?,payment_amount=?,payment_submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE (id=? OR bundle_id=?) AND status='BOOKED' AND payment_state='AWAITING'").run(reference,amount,b.id,b.id);
+  await db.prepare("UPDATE table_bookings SET payment_state='SUBMITTED',payment_method=?,payment_reference=?,payment_amount=?,payment_submitted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE (id=? OR bundle_id=?) AND status='BOOKED' AND payment_state='AWAITING'").run(paymentMethod,reference,amount,b.id,b.id);
   return status(db,body);
 }
 async function inbox(db) {
   await expire(db);
-  return {bookings:await db.prepare(`SELECT b.id,b.reference,b.customer_name,b.phone,b.service_date,b.service,b.arrival_time,b.guests,b.payment_state,b.payment_reference,b.payment_amount,b.payment_submitted_at,b.booking_total,b.down_payment,
+  return {bookings:await db.prepare(`SELECT b.id,b.reference,b.customer_name,b.phone,b.service_date,b.service,b.arrival_time,b.guests,b.payment_state,b.payment_method,b.payment_reference,b.payment_amount,b.payment_submitted_at,b.booking_total,b.down_payment,
     COALESCE(s.status,'NOT_QUEUED') AS sms_status,s.last_error AS sms_error,s.segments_sent,jsonb_array_length(s.segments) AS segments_total,
     (SELECT json_agg(json_build_object('name',t.name,'capacity',t.capacity,'seats',m.reserved_seats) ORDER BY t.id) FROM table_bookings m JOIN dining_tables t ON t.id=m.table_id WHERE m.id=b.id OR m.bundle_id=b.id) AS tables
     FROM table_bookings b LEFT JOIN booking_sms s ON s.booking_id=b.id WHERE b.bundle_id IS NULL AND b.payment_state IN ('SUBMITTED','CONFIRMED','DECLINED') ORDER BY CASE WHEN b.payment_state='SUBMITTED' THEN 0 ELSE 1 END,b.payment_submitted_at DESC LIMIT 100`).all()};

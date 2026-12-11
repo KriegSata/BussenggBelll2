@@ -118,5 +118,5 @@ test('guest quote follows the configured deposit percentage including no-deposit
   vm.runInContext('updatePaymentRequirement()',context);
   assert.match(nodes.get('[data-booking-payment]').textContent,/25%/);assert.match(nodes.get('[data-booking-payment]').textContent,/549\.00/);
   context.depositPercentage=0;vm.runInContext('updatePaymentRequirement()',context);
-  assert.equal(nodes.get('[data-booking-payment]').hidden,true);assert.equal(submit.textContent,'Book now');
+  assert.equal(nodes.get('[data-booking-payment]').hidden,true);assert.equal(submit.textContent,'Submit booking for approval');
 });

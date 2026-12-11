@@ -18,7 +18,7 @@ async function call(path=`/api/public/table-bookings?date=${today}&service=LUNCH
   const r=await fetch(base+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',...(user?{'x-user-id':user}:{})},...(body?{body:JSON.stringify(body)}:{})});
   return {status:r.status,body:await r.json()};
 }
-const draft=table=>({date:today,service:'LUNCH',tableId:table.id,name:'Guest Example',phone:'09171234567',guests:2,arrivalTime:'12:30',key:randomUUID()});
+const draft=table=>({date:today,service:'LUNCH',tableId:table.id,name:'Guest Example',phone:'09171234567',guests:2,arrivalTime:'12:30',paymentMethod:'CARD',key:randomUUID()});
 
 test('configured tables and rooms are public while guest details require a permitted staff station',async()=>{
   assert.equal(tables.length,14);
@@ -50,7 +50,7 @@ test('guest booking is retry safe and competing reservations cannot double book 
 
 test('validate capacities, dates, service, name and phone before booking',async()=>{
   const body=draft(tables[1]);
-  for(const change of [{guests:tables[1].capacity+1},{guests:0},{guests:1.5},{name:' '},{phone:'not a number'},{date:'2026-02-30'},{date:'2020-01-01'},{service:'UNKNOWN'},{tableId:0},{key:'invalid'},{arrivalTime:undefined},{arrivalTime:'25:00'},{arrivalTime:'12:90'},{arrivalTime:'12:00:00'}]) {
+  for(const change of [{guests:tables[1].capacity+1},{guests:0},{guests:1.5},{name:' '},{phone:'not a number'},{date:'2026-02-30'},{date:'2020-01-01'},{service:'UNKNOWN'},{tableId:0},{key:'invalid'},{paymentMethod:undefined},{paymentMethod:'CASH'},{arrivalTime:undefined},{arrivalTime:'25:00'},{arrivalTime:'12:90'},{arrivalTime:'12:00:00'}]) {
     const result=await call('/api/public/table-bookings',{...body,...change});assert.equal(result.status,400,JSON.stringify(change));
   }
   assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM table_bookings WHERE table_id=?').get(body.tableId)).count,0);
@@ -63,6 +63,8 @@ test('waiter can seat and complete a booking, cancel booked tables, and cannot r
   assert.equal((await call(path,{status:'SEATED'})).status,401);
   assert.equal((await call(path,{status:'SEATED'},'accountant-1')).status,403);
   assert.equal((await call(path,{status:'COMPLETED'},'waiter-1')).status,409);
+  assert.equal((await call(path,{status:'SEATED'},'waiter-1')).status,409);
+  assert.equal((await call('/api/booking-payments/'+booking.id,{action:'CONFIRM'},'accountant-1')).status,200);
   assert.equal((await call(path,{status:'SEATED'},'waiter-1')).status,200);
   assert.equal((await call(path,{status:'CANCELLED'},'waiter-1')).status,409);
   assert.equal((await call(path,{status:'COMPLETED'},'waiter-1')).status,200);
@@ -85,7 +87,7 @@ test('future reservations cannot be seated early',async()=>{
 
 test('bundles require three days notice, reserve closest combined capacity, and release together',async()=>{
   const dateAfter=days=>{const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);};
-  const body={date:dateAfter(3),service:'LUNCH',bundle:true,guests:50,name:'Bundle Guest',phone:'09171234567',arrivalTime:'12:30',key:randomUUID()};
+  const body={date:dateAfter(3),service:'LUNCH',bundle:true,guests:50,name:'Bundle Guest',phone:'09171234567',arrivalTime:'12:30',paymentMethod:'CARD',key:randomUUID()};
   for(const days of [0,1,2])assert.equal((await call('/api/public/table-bookings',{...body,date:dateAfter(days)})).status,400);
   const booked=await call('/api/public/table-bookings',body);assert.equal(booked.status,201);
   assert.equal((await call('/api/public/table-bookings',body)).body.reference,booked.body.reference);
@@ -112,7 +114,7 @@ test('bundles require three days notice, reserve closest combined capacity, and 
   const all=await db.prepare('SELECT id FROM table_bookings WHERE submission_key=?').get(next.key);
   await db.prepare("UPDATE table_bookings SET status='CANCELLED' WHERE service_date=?::date AND service='DINNER'").run(today);
   await db.prepare("UPDATE table_bookings SET service_date=?::date,service='DINNER' WHERE id=? OR bundle_id=?").run(today,all.id,all.id);
-  assert.equal((await call('/api/public/booking-payment/submit',{key:next.key,reference:(await db.prepare('SELECT reference FROM table_bookings WHERE id=?').get(all.id)).reference,paymentReference:'BUNDLE-PAYMENT-TEST',amount:33544})).status,200);
+  assert.equal((await call('/api/public/booking-payment/submit',{key:next.key,reference:(await db.prepare('SELECT reference FROM table_bookings WHERE id=?').get(all.id)).reference,paymentMethod:'GCASH',paymentReference:'BUNDLE-PAYMENT-TEST',amount:33544})).status,200);
   assert.equal((await call('/api/booking-payments/'+all.id,{action:'CONFIRM'},'accountant-1')).status,200);
   assert.equal((await call('/api/table-bookings/'+all.id,{status:'SEATED'},'waiter-1')).status,200);
   assert.ok((await db.prepare('SELECT status FROM table_bookings WHERE id=? OR bundle_id=?').all(all.id,all.id)).every(b=>b.status==='SEATED'));
@@ -132,7 +134,7 @@ test('holds expire without extending on retry, release bundles, and reject late 
   await db.prepare("UPDATE table_bookings SET hold_expires_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE id=? OR bundle_id=?").run(parent.id,parent.id);
   const expired=await call('/api/public/booking-payment/status',credentials);assert.equal(expired.body.paymentState,'EXPIRED');
   assert.ok((await db.prepare('SELECT status FROM table_bookings WHERE id=? OR bundle_id=?').all(parent.id,parent.id)).every(b=>b.status==='CANCELLED'));
-  assert.equal((await call('/api/public/booking-payment/submit',{...credentials,paymentReference:'LATE',amount:500})).status,409);
+  assert.equal((await call('/api/public/booking-payment/submit',{...credentials,paymentMethod:'GCASH',paymentReference:'LATE',amount:500})).status,409);
   assert.equal((await call('/api/booking-payments/'+parent.id,{action:'CONFIRM'},'accountant-1')).status,409);
   assert.equal((await call('/api/public/table-bookings',{...body,key:randomUUID()})).status,201);
 });
@@ -144,7 +146,7 @@ test('timely payment submission holds seats for accounting, confirms once and qu
   const parent=await db.prepare('SELECT id FROM table_bookings WHERE submission_key=?').get(body.key);
   const path='/api/booking-payments/'+parent.id;
   assert.equal((await call(path,{action:'CONFIRM'},'accountant-1')).status,409);
-  const submission={...credentials,paymentReference:'RECEIPT-123',amount:1198};
+  const submission={...credentials,paymentMethod:'GCASH',paymentReference:'RECEIPT-123',amount:1198};
   assert.equal((await call('/api/public/booking-payment/submit',{...submission,amount:1})).status,400);
   assert.equal((await call('/api/public/booking-payment/submit',{...submission,amount:100000})).status,400);
   assert.equal((await call('/api/public/booking-payment/status',credentials)).body.paymentState,'AWAITING');
@@ -170,8 +172,8 @@ test('declined payment releases seats and duplicate receipt references are block
   const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+8);
   const body={...draft(tables[0]),date:d.toISOString().slice(0,10),guests:4};
   const result=await call('/api/public/table-bookings',body),credentials={key:body.key,reference:result.body.reference};
-  assert.equal((await call('/api/public/booking-payment/submit',{...credentials,paymentReference:'receipt-123',amount:1198})).status,409);
-  assert.equal((await call('/api/public/booking-payment/submit',{...credentials,paymentReference:'DECLINE-TEST',amount:1198})).status,200);
+  assert.equal((await call('/api/public/booking-payment/submit',{...credentials,paymentMethod:'GCASH',paymentReference:'receipt-123',amount:1198})).status,409);
+  assert.equal((await call('/api/public/booking-payment/submit',{...credentials,paymentMethod:'GCASH',paymentReference:'DECLINE-TEST',amount:1198})).status,200);
   const parent=await db.prepare('SELECT id FROM table_bookings WHERE submission_key=?').get(body.key);
   assert.equal((await call('/api/booking-payments/'+parent.id,{action:'DECLINE'},'accountant-1')).status,200);
   assert.equal((await call('/api/public/booking-payment/status',credentials)).body.paymentState,'DECLINED');
@@ -239,7 +241,7 @@ test('accountant can retry rejected SMS parts and must acknowledge uncertain del
   const body={...draft(tables[0]),date:d.toISOString().slice(0,10),guests:4,name:'Segmented Booking'};
   const booked=await call('/api/public/table-bookings',body);assert.equal(booked.status,201);
   const parent=await db.prepare('SELECT id FROM table_bookings WHERE submission_key=?').get(body.key);
-  await call('/api/public/booking-payment/submit',{key:body.key,reference:booked.body.reference,paymentReference:'SEGMENT-PAYMENT',amount:1198});
+  await call('/api/public/booking-payment/submit',{key:body.key,reference:booked.body.reference,paymentMethod:'GCASH',paymentReference:'SEGMENT-PAYMENT',amount:1198});
   const sent=[];
   t.mock.method(require('../src/booking-sms'),'send',async payload=>{
     sent.push(payload.message);

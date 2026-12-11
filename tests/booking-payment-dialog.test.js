@@ -8,19 +8,19 @@ function harness(saved=[],confirm=true,hooks={}) {
   const nodes=[],storage=new Map([['tong:booking-holds',JSON.stringify(saved)]]);
   function element(tag){
     const children=new Map();
-    const el={tag,hidden:false,open:false,textContent:'',elements:{amount:{}},classList:{toggle(){}},
+    const el={tag,hidden:false,open:false,textContent:'',elements:{amount:{},paymentMethod:{value:""},paymentReference:{value:""}},classList:{toggle(){}},
       setAttribute(){},append(){},replaceChildren(){},reset(){},focus(){},
       showModal(){this.open=true;},close(){this.open=false;},
       addEventListener(name,fn){this[name]=fn;},
       querySelector(selector){if(!children.has(selector))children.set(selector,element(selector));return children.get(selector);}};
     return el;
   }
-  let resolveRequest;const requests=[],rejections=[];
+  let resolveRequest;const requests=[],rejections=[],calls=[];
   const context={window:{confirm:()=>confirm},document:{createElement:element},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setInterval(){},Date};
   vm.createContext(context);vm.runInContext(source,context);
-  const payment=context.createGuestBookingPayment({root:{append(...els){nodes.push(...els);}},request:()=>new Promise((resolve,reject)=>{resolveRequest=resolve;requests.push(resolve);rejections.push(reject);}),staff:false,active:()=>true,...hooks});
+  const payment=context.createGuestBookingPayment({root:{append(...els){nodes.push(...els);}},request:(path,options)=>new Promise((resolve,reject)=>{calls.push({path,options});resolveRequest=resolve;requests.push(resolve);rejections.push(reject);}),staff:false,active:()=>true,...hooks});
   const response={paymentState:'AWAITING',status:'BOOKED',guests:4,pricePerGuest:549,total:2196,downPayment:1098,expiresAt:new Date(Date.now()+1800000).toISOString(),serverTime:new Date().toISOString()};
-  return {payment,nodes,storage,reject:(status,message='Booking not found.')=>rejections.at(-1)(Object.assign(new Error(message),{status})),respond:(overrides={},index)=>{(index===undefined?resolveRequest:requests[index])({...response,...overrides});}};
+  return {payment,nodes,storage,calls,reject:(status,message='Booking not found.')=>rejections.at(-1)(Object.assign(new Error(message),{status})),respond:(overrides={},index)=>{(index===undefined?resolveRequest:requests[index])({...response,...overrides});}};
 }
 
 test('payment dialog opens before status finishes and can be reopened after closing',async()=>{
@@ -56,9 +56,11 @@ test('multiple bookings including small parties are retained without opening a p
   assert.equal(JSON.parse(h.storage.get('tong:booking-holds')).length,2);
   assert.match(launcher.querySelector('button').textContent,/2/);
   const pending=h.payment.show({key:'first-key',reference:'TB-first'});
-  h.respond({paymentState:'NONE',guests:2});await pending;
+  h.respond({paymentState:'SUBMITTED',guests:2,downPayment:0,paymentMethod:'CARD'});await pending;
   assert.equal(dialog.querySelector('form').hidden,true);
   assert.equal(dialog.querySelector('[data-hold-price]').textContent,'No deposit required');
+  assert.match(dialog.querySelector('[data-hold-message]').textContent,/awaits Accounting approval/);
+  assert.equal(dialog.querySelector('[data-hold-method]').textContent,'Payment method: Card');
 });
 
 test('switching bookings clears stale details and ignores the previous response',async()=>{
@@ -124,4 +126,23 @@ test('post-booking details report status updates and provide Done after payment 
   assert.equal(dialog.querySelector('[data-payment-title]').textContent,'Booking details');
   assert.deepEqual(states,['AWAITING','SUBMITTED']);
   dialog.querySelector('[data-hold-done]').onclick();assert.equal(dialog.open,false);
+});
+
+for(const method of ['GCASH','CARD','GIFT_COUPON'])test(`guest can choose ${method} and submit it for Accounting review`,async()=>{
+  const h=harness(),dialog=h.nodes[1],form=dialog.querySelector('form');
+  const opening=h.payment.show({key:'private-key',reference:'TB-method'});
+  h.respond({paymentMethod:'GCASH'});await opening;
+  form.elements.paymentMethod.value=method;
+  form.elements.paymentReference.value='receipt-123';form.elements.amount.value='1098';
+  // Refreshing status must preserve the guest's choice.
+  dialog.querySelector('[data-hold-refresh]').onclick();
+  h.respond({paymentMethod:'GCASH'});await new Promise(setImmediate);
+  assert.equal(form.elements.paymentMethod.value,method);
+  const submitting=form.submit({preventDefault(){}});
+  const sent=JSON.parse(h.calls.at(-1).options.body);
+  assert.equal(h.calls.at(-1).path,'/api/public/booking-payment/submit');
+  assert.equal(sent.paymentMethod,method);
+  h.respond({paymentState:'SUBMITTED',paymentMethod:method});await submitting;
+  assert.equal(form.hidden,true);
+  assert.match(dialog.querySelector('[data-hold-message]').textContent,/awaits Accounting approval/);
 });

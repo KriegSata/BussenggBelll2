@@ -2062,7 +2062,7 @@ function serveStatic(req, res, pathname) {
       res.destroy();
     });
     stream.once('open', () => {
-      res.writeHead(200, { "content-type": types[path.extname(filePath)] || "application/octet-stream" });
+      res.writeHead(200, { "content-type": types[path.extname(filePath)] || "application/octet-stream", "cache-control": "no-cache" });
       stream.pipe(res);
     });
   });

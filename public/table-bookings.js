@@ -9,7 +9,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     <div class="booking-guide"><button type="button" class="secondary" data-booking-bundle>Group booking · 26–112 guests</button></div>
     <section data-booking-confirmation class="booking-confirmation" role="status" tabindex="-1" hidden></section><div data-booking-next-actions class="booking-actions booking-next-actions" hidden><button type="button" class="primary" data-booking-view>View booking</button><button type="button" class="secondary" data-booking-copy>Copy reference</button><button type="button" class="secondary" data-booking-another>Book another visit</button></div><p data-booking-status role="status" aria-live="polite"></p><div data-booking-grid class="booking-grid"></div>
     </div><dialog class="booking-dialog" aria-label="Table booking"><div class="approval-dialog-heading"><h2 data-booking-title></h2><button type="button" class="secondary" data-booking-close aria-label="Close booking">✕</button></div><div data-booking-details></div>
-    <form data-booking-form><div class="form-grid"><label>Name<input name="name" autocomplete="name" maxlength="100" required></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" maxlength="30" required></label><label>Choose arrival time<input name="arrivalTime" type="time" step="60" required></label><label>Guests<input name="guests" type="number" min="1" required inputmode="numeric"></label></div><p data-booking-payment hidden>Bookings for 4 or more guests require a down payment. Seats are held for 30 minutes while you pay and submit your payment reference.</p><p class="form-error hidden" role="alert" data-booking-error></p><div class="booking-actions"><button type="submit" class="primary">Book now</button></div></form><div data-booking-controls class="booking-actions"></div></dialog>
+    <form data-booking-form><div class="form-grid"><label>Name<input name="name" autocomplete="name" maxlength="100" required></label><label>Phone number<input name="phone" type="tel" autocomplete="tel" maxlength="30" required></label><label>Choose arrival time<input name="arrivalTime" type="time" step="60" required></label><label>Payment method<select name="paymentMethod" required><option value="">Choose payment method</option><option value="GCASH">GCash</option><option value="CARD">Card</option><option value="GIFT_COUPON">Gift Coupon</option></select></label><label>Guests<input name="guests" type="number" min="1" required inputmode="numeric"></label></div><p data-booking-payment hidden>Bookings for 4 or more guests require a down payment. Seats are held for 30 minutes while you pay and submit your payment reference.</p><p class="form-error hidden" role="alert" data-booking-error></p><div class="booking-actions"><button type="submit" class="primary">Book now</button></div></form><div data-booking-controls class="booking-actions"></div></dialog>
     <div class="booking-toast" role="status" aria-live="polite" hidden><button type="button" aria-label="Dismiss notification">✕</button><span></span></div>`;
   const $ = selector => root.querySelector(selector);
   const date = $('[data-booking-date]'), service = $('[data-booking-service]'), guests = $('[data-booking-guests]');
@@ -24,10 +24,10 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
   function collapseMore(){grid.querySelector?.('.booking-more-options')?.removeAttribute('open');}
   function receipt(){
     if(!lastSaved)return;const {body,access,tableName,result}=lastSaved;
-    const titles={AWAITING:'Seats held · payment needed',SUBMITTED:'Payment under review',CONFIRMED:'Booking confirmed',NONE:'Booking confirmed',EXPIRED:'Payment hold expired',DECLINED:'Payment declined'};
+    const titles={AWAITING:'Seats held · payment needed',SUBMITTED:'Booking awaiting Accounting approval',CONFIRMED:'Booking confirmed',NONE:'Booking confirmed',EXPIRED:'Payment hold expired',DECLINED:'Payment declined'};
     const cancelled=result.status==='CANCELLED'&&!['EXPIRED','DECLINED'].includes(result.paymentState);
     const message=cancelled?'Booking cancelled':titles[result.paymentState]||'Booking saved';
-    const hint=result.paymentState==='AWAITING'?'Submit your down payment before the hold expires.':result.paymentState==='SUBMITTED'?'Your seats remain reserved while Accounting checks the payment.':result.paymentState==='EXPIRED'||result.paymentState==='DECLINED'?'These seats have been released.':'';
+    const hint=result.paymentState==='AWAITING'?'Submit your down payment before the hold expires.':result.paymentState==='SUBMITTED'?'Your seats remain reserved while Accounting reviews your booking.':result.paymentState==='EXPIRED'||result.paymentState==='DECLINED'?'These seats have been released.':'';
     const confirmation=$('[data-booking-confirmation]');confirmation.hidden=false;confirmation.innerHTML=`<h3>${escape(message)}</h3><p>${escape(tableName)} · ${escape(body.date)} · ${escape(body.service.toLowerCase())} · ${escape(body.arrivalTime)} · ${body.guests} guests</p>${hint?`<p class="booking-receipt-note">${escape(hint)}</p>`:''}<div class="booking-receipt-reference"><span>Reference</span><code>${escape(access.reference)}</code></div>`;
     $('[data-booking-next-actions]').hidden=staff;
     $('[data-booking-view]').textContent=result.paymentState==='AWAITING'?'Continue to payment':'View booking';
@@ -101,7 +101,7 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     const rate=[0,6].includes(new Date(selectionSlot.date+'T00:00:00Z').getUTCDay())?599:549;
     const total=rate*Number(form.elements.guests.value);
     $('[data-booking-payment]').textContent=`₱${rate} per guest · Total ₱${total.toLocaleString()} · Required down payment (${depositPercentage}%): ₱${(Math.round(total*depositPercentage)/100).toLocaleString(undefined,{minimumFractionDigits:2})}. Your seats are held for 30 minutes while you pay and submit the payment reference.`;
-    form.querySelector('[type="submit"]').textContent=required?'Hold seats for 30 minutes':'Book now';
+    form.querySelector('[type="submit"]').textContent=required?'Hold seats for 30 minutes':'Submit booking for approval';
   }
   form.elements.guests.addEventListener('input',updatePaymentRequirement);
   $('[data-booking-bundle]').onclick=()=>{guests.value='50';date.min=staff?'':bundleDate();if(date.value<bundleDate())date.value=bundleDate();close();if(visit)visit.open();else load();};
@@ -129,17 +129,17 @@ function createTableBookings({root,request,staff=false,active=()=>true}) {
     }
     dialog.showModal();
   });
-  function lock(value) {busy=value;dialog.querySelectorAll('button,input').forEach(el=>{el.disabled=value;});}
+  function lock(value) {busy=value;dialog.querySelectorAll('button,input,select').forEach(el=>{el.disabled=value;});}
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(busy||!selected)return;
     const version=stationVersion;
-    const body={...selectionSlot,tableId:selected.id,...(selected.bundle?{bundle:true}:{}),name:form.elements.name.value.trim(),phone:form.elements.phone.value.trim(),guests:Number(form.elements.guests.value),arrivalTime:form.elements.arrivalTime.value};
+    const body={...selectionSlot,tableId:selected.id,...(selected.bundle?{bundle:true}:{}),name:form.elements.name.value.trim(),phone:form.elements.phone.value.trim(),guests:Number(form.elements.guests.value),arrivalTime:form.elements.arrivalTime.value,paymentMethod:form.elements.paymentMethod.value};
     const fingerprint=JSON.stringify(body);if(attempt?.fingerprint!==fingerprint)attempt={fingerprint,key:key()};
     lock(true);error('');
     try {
       const result=await request(endpoint,{method:'POST',body:JSON.stringify({...body,key:attempt.key})});
       if(version!==stationVersion)return;
-      dialog.close();notice(result.paymentState==='AWAITING'?'Seats held for 30 minutes.':'Booking saved.');
+      dialog.close();notice(result.paymentState==='AWAITING'?'Seats held for 30 minutes.':'Booking submitted for Accounting approval.');
       const access={key:attempt.key,reference:result.reference,label:`${body.date} · ${body.service.toLowerCase()} · ${body.guests} guests`};
       lastSaved={access,body,tableName:selected.name,result};receipt();checkout.remember(access);collapseMore();
       await load();

@@ -2106,3 +2106,6 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 #reports-payment-history-home #payment-history-section { border:0; border-radius:0; box-shadow:none; background:#fff; padding:0; margin:0 }
 #reports-payment-history-home .payment-history-footer { padding:12px 20px }
 #reports-payment-history-home #payment-history-section > h3 { display:none }
+
+.booking-payment-method { display:block; margin:16px 0; font-size:.875rem; font-weight:600 }
+.booking-payment-method select { display:block; margin-top:6px; min-height:44px }

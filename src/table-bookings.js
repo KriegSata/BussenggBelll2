@@ -16,6 +16,7 @@ async function install(db) {
   await db.exec('ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS bundle_id INTEGER REFERENCES table_bookings(id)');
   await db.exec(`ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS payment_state TEXT NOT NULL DEFAULT 'NONE' CHECK (payment_state IN ('NONE','AWAITING','SUBMITTED','CONFIRMED','EXPIRED','DECLINED'));
     ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS hold_expires_at TIMESTAMPTZ;
+    ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS payment_method TEXT CHECK (payment_method IN ('GCASH','CARD','GIFT_COUPON'));
     ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS payment_reference TEXT;
     ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS payment_amount NUMERIC(12,2);
     ALTER TABLE table_bookings ADD COLUMN IF NOT EXISTS payment_submitted_at TIMESTAMPTZ;
@@ -87,6 +88,8 @@ async function book(db, body) {
   const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
   const arrivalTime=body.arrivalTime;
   if(typeof arrivalTime!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(arrivalTime))fail('Choose your arrival time.');
+  const paymentMethod=body.paymentMethod ?? null;
+  if(!['GCASH','CARD','GIFT_COUPON'].includes(paymentMethod))fail('Choose GCash, Card, or Gift Coupon.');
   const bundle = body.bundle === true;
   const tableId = bundle ? 0 : Number(body.tableId), guests = Number(body.guests);
   if (!name || name.length > 100 || /[\u0000-\u001f]/.test(name)) fail('Enter a name up to 100 characters.');
@@ -94,7 +97,7 @@ async function book(db, body) {
   if ((!bundle && (!Number.isSafeInteger(tableId) || tableId <= 0)) || !Number.isInteger(guests) || guests < (bundle?26:1) || guests>112) fail('Choose a table and valid guest count (bundle: 26–112 guests).');
   if(guests>=4)require('./booking-sms').normalizePhone(phone);
   if (typeof body.key !== 'string' || !/^[a-f0-9-]{36}$/i.test(body.key)) fail('A valid booking submission key is required.');
-  const fingerprint = createHash('sha256').update(JSON.stringify([date,service,name,phone,tableId,guests,arrivalTime])).digest('hex');
+  const fingerprint = createHash('sha256').update(JSON.stringify([date,service,name,phone,tableId,guests,arrivalTime,...(paymentMethod?[paymentMethod]:[])])).digest('hex');
   await require('./booking-payment').expire(db);
   const previous = await db.prepare('SELECT reference,fingerprint,payment_state,hold_expires_at,status FROM table_bookings WHERE submission_key=?').get(body.key);
   if (previous) {
@@ -121,14 +124,14 @@ async function book(db, body) {
   }
   const config=await require('./booking-calendar').schedule(db);
   const pricing=require('./booking-payment').price(date,guests,config.depositPercentage);
-  const paymentState=pricing.downPayment>0?'AWAITING':'NONE';
+  const paymentState=pricing.downPayment>0?'AWAITING':'SUBMITTED';
   const expiresAt=pricing.downPayment>0?(await db.prepare("SELECT CURRENT_TIMESTAMP + INTERVAL '30 minutes' AS deadline").get()).deadline:null;
   const reference = 'TB-' + randomUUID().toUpperCase();
   let parentId,remaining=guests;
   for (const [index,table] of allocation.entries()) {
     const seats=Math.min(remaining,table.available_seats);remaining-=seats;
-    const result = await db.prepare(`INSERT INTO table_bookings(reference,table_id,service_date,service,customer_name,phone,guests,submission_key,fingerprint,bundle_id,payment_state,hold_expires_at,price_per_guest,booking_total,down_payment,arrival_time,reserved_seats)
-      VALUES (?,?,?::date,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`).get(index?reference+'-'+index:reference,table.id,date,service,name,phone,guests,index?randomUUID():body.key,fingerprint,parentId||null,paymentState,expiresAt,pricing.pricePerGuest,pricing.total,pricing.downPayment,arrivalTime,seats);
+    const result = await db.prepare(`INSERT INTO table_bookings(reference,table_id,service_date,service,customer_name,phone,guests,submission_key,fingerprint,bundle_id,payment_state,hold_expires_at,price_per_guest,booking_total,down_payment,arrival_time,reserved_seats,payment_method,payment_amount,payment_submitted_at)
+      VALUES (?,?,?::date,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`).get(index?reference+'-'+index:reference,table.id,date,service,name,phone,guests,index?randomUUID():body.key,fingerprint,parentId||null,paymentState,expiresAt,pricing.pricePerGuest,pricing.total,pricing.downPayment,arrivalTime,seats,paymentMethod,pricing.downPayment>0?null:0,pricing.downPayment>0?null:new Date().toISOString());
     if (!result) fail('This table has just been booked. Refresh availability and choose another table.',409);
     parentId ||= result.id;
   }
