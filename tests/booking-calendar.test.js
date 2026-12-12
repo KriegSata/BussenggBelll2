@@ -22,7 +22,7 @@ test('server allows tomorrow morning after today evening and rejects past arriva
 test('public calendar contains aggregate seats, valid dates and no private booking fields',async()=>{const result=await call(calendarPath);assert.equal(result.status,200);const day=result.body.days.find(day=>day.date===date);assert.equal(day.capacity,112);assert.equal(day.level,'LOW');assert.equal(day.reserved,0);assert.equal(day.start,'11:00');assert.ok(!JSON.stringify(result.body).includes('submission_key'));for(const query of ['month=2026-13&service=LUNCH','month=nope&service=LUNCH','month=2026-11&service=UNKNOWN'])assert.equal((await call('/api/public/booking-calendar?'+query)).status,400);});
 test('calendar distinguishes services, counts active holds, and releases expired reservations',async()=>{
   const tables=(await call(`/api/public/table-bookings?date=${date}&service=LUNCH`)).body.tables;
-  async function book(table){return call('/api/public/table-bookings',{date,service:'LUNCH',tableId:table.id,guests:table.capacity,name:'Calendar Test',phone:'09171234567',arrivalTime:'12:00',key:randomUUID()});}
+  async function book(table){return call('/api/public/table-bookings',{date,service:'LUNCH',tableId:table.id,guests:table.capacity,name:'Calendar Test',phone:'09171234567',arrivalTime:'12:00',paymentMethod:'GCASH',key:randomUUID()});}
   for(const table of tables.filter(t=>t.kind==='LONG'))assert.equal((await book(table)).status,201);
   assert.equal((await call(calendarPath)).body.days.find(d=>d.date===date).level,'MEDIUM');
   for(const table of tables.filter(t=>t.kind==='ROOM'))assert.equal((await book(table)).status,201);
@@ -40,7 +40,7 @@ test('override schedule is restricted, validated, durable, and rejects concurren
   assert.equal((await call('/api/booking-schedule',original,'owner-1')).status,409);
   assert.equal((await call(calendarPath)).body.days.find(d=>d.date===date).open,false);
   const table=(await call(`/api/public/table-bookings?date=${date}&service=LUNCH`)).body.tables[0];
-  const draft={date,service:'LUNCH',tableId:table.id,guests:1,name:'Closed Test',phone:'09171234567',arrivalTime:'12:00',key:randomUUID()};
+  const draft={date,service:'LUNCH',tableId:table.id,guests:1,name:'Closed Test',phone:'09171234567',arrivalTime:'12:00',paymentMethod:'GCASH',key:randomUUID()};
   assert.equal((await call('/api/public/table-bookings',draft)).status,400);
   const current=(await call('/api/booking-schedule',null,'owner-1')).body;
   assert.equal((await call('/api/booking-schedule',{...original,revision:current.revision},'owner-1')).status,200);
@@ -54,7 +54,7 @@ test('combined booking settings control new deposits and preserve earlier quoted
   const availability=(await call(`/api/public/table-bookings?date=${date}&service=LUNCH`)).body;
   assert.equal(availability.depositPercentage,25);
   const table=availability.tables.find(table=>table.capacity===8);
-  const body={date,service:'LUNCH',tableId:table.id,guests:4,name:'Percentage Test',phone:'09171234567',arrivalTime:'12:00',key:randomUUID()};
+  const body={date,service:'LUNCH',tableId:table.id,guests:4,name:'Percentage Test',phone:'09171234567',arrivalTime:'12:00',paymentMethod:'GCASH',key:randomUUID()};
   const created=await call('/api/public/table-bookings',body);assert.equal(created.status,201);assert.equal(created.body.paymentState,'AWAITING');
   const credentials={key:body.key,reference:created.body.reference};
   let payment=(await call('/api/public/booking-payment/status',credentials)).body;
@@ -64,7 +64,7 @@ test('combined booking settings control new deposits and preserve earlier quoted
   const second={...body,key:randomUUID()};const secondBooking=await call('/api/public/table-bookings',second);assert.equal(secondBooking.status,201);
   payment=(await call('/api/public/booking-payment/status',{key:second.key,reference:secondBooking.body.reference})).body;assert.equal(payment.downPayment,payment.total*.75);
   await save(0);
-  const third=await call('/api/public/table-bookings',{...body,tableId:availability.tables.find(t=>t.id!==table.id&&t.capacity===8).id,key:randomUUID()});assert.equal(third.status,201);assert.equal(third.body.paymentState,'NONE');assert.equal(third.body.expiresAt,null);
+  const third=await call('/api/public/table-bookings',{...body,tableId:availability.tables.find(t=>t.id!==table.id&&t.capacity===8).id,key:randomUUID()});assert.equal(third.status,201);assert.equal(third.body.paymentState,'SUBMITTED');assert.equal(third.body.expiresAt,null);
   const current=(await call('/api/booking-schedule',null,'owner-1')).body;
   assert.equal((await call('/api/booking-schedule',{...original,revision:current.revision},'owner-1')).status,200);
 });

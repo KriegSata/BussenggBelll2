@@ -148,7 +148,7 @@ const route = serverSource.slice(serverSource.indexOf('    if (req.method === "G
 async function getPayments(query) {
   const queries = [];
   const context = {
-    req: { method: 'GET' }, res: {}, pathname: '/api/payments', url: new URL(`http://localhost/api/payments${query}`), PAYMENT_ALLOWANCE_RATE: 0.05,
+    payableQuantity:require('../src/payable-quantity').payableQuantity, req: { method: 'GET' }, res: {}, pathname: '/api/payments', url: new URL(`http://localhost/api/payments${query}`), PAYMENT_ALLOWANCE_RATE: 0.05,
     requireUser: async () => ({ role: 'ACCOUNTANT' }), json: async (_res, status, body) => ({ status, body }),
     db: { prepare(sql) { return {
       get: async (...params) => { queries.push([sql, params]); return { count: 12 }; },

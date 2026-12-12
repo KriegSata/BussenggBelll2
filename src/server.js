@@ -27,6 +27,7 @@ const { exportStock } = require('./export-stock');
 
 const replenishment = require('./replenishment');
 const paymentDocuments = require('./payment-documents');
+const {payableQuantity,receivedPaymentCap}=require('./payable-quantity');
 const itemCosts = require('./item-costs');
 const roleNames = {
   OWNER: "Owner / SuperAdmin",
@@ -976,13 +977,13 @@ async function route(req, res) {
           u.name AS prepared_by_name, a.name AS approved_by_name,
           ROUND((p.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
           CASE WHEN EXISTS (SELECT 1 FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id)
-            THEN COALESCE((SELECT SUM(effective_pi.kilos * COALESCE(effective_pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = effective_pi.id ORDER BY adjustment.id DESC LIMIT 1), effective_pi.estimated_price)) FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id), p.total_estimate)
+            THEN COALESCE((SELECT SUM(${payableQuantity('effective_pi')} * COALESCE(effective_pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = effective_pi.id ORDER BY adjustment.id DESC LIMIT 1), effective_pi.estimated_price)) FROM purchase_items effective_pi WHERE effective_pi.purchase_request_id = p.id), p.total_estimate)
             ELSE COALESCE((SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_request_id = p.id AND adjustment.purchase_item_id IS NULL ORDER BY adjustment.id DESC LIMIT 1), p.total_estimate)
           END AS effective_total_estimate,
           COALESCE((SELECT payment_read.is_read FROM payment_invoice_reads payment_read WHERE payment_read.user_id = ? AND payment_read.purchase_request_id = p.id), FALSE) AS is_read,
           ROUND((COALESCE((SELECT SUM(amount) FROM payments WHERE purchase_request_id = p.id AND status!='DECLINED'), 0))::numeric, 2) AS payment_total,
           ROUND((COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = p.id AND status = 'RELEASED'), 0))::numeric, 2) AS released_total,
-          COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'name', si.name, 'quantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'draftPrice', pi.draft_price, 'actualPaidPrice', COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price), 'actualPaidReason', COALESCE(pi.draft_reason, (SELECT adjustment.reason_for_change FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1)), 'lineTotal', pi.kilos * pi.estimated_price) ORDER BY si.name)
+          COALESCE((SELECT json_agg(json_build_object('id', pi.id, 'name', si.name, 'quantity', ${payableQuantity('pi')}, 'orderedQuantity', pi.kilos, 'unit', si.unit, 'unitPrice', pi.estimated_price, 'draftPrice', pi.draft_price, 'actualPaidPrice', COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price), 'actualPaidReason', COALESCE(pi.draft_reason, (SELECT adjustment.reason_for_change FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1)), 'lineTotal', ${payableQuantity('pi')} * pi.estimated_price) ORDER BY si.name)
             FROM purchase_items pi JOIN stock_items si ON si.id = pi.stock_item_id WHERE pi.purchase_request_id = p.id), '[]'::json) AS items
         FROM purchase_requests p
         JOIN users u ON u.id = p.prepared_by
@@ -1096,7 +1097,7 @@ async function route(req, res) {
           a.name AS approved_by_name, r.name AS released_by_name,
           pr.total_estimate, ROUND((pr.total_estimate * (1 + ?::double precision))::numeric, 2) AS authorization_limit,
           ROUND(((SELECT COALESCE(SUM(amount), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id))::numeric, 2) AS payment_total,
-          ROUND((pr.total_estimate - (SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id AND status = 'RELEASED'))::numeric, 2) AS remaining_balance
+          ROUND((COALESCE((SELECT SUM(${payableQuantity('history_pi')} * COALESCE(history_pi.draft_price,history_pi.estimated_price)) FROM purchase_items history_pi WHERE history_pi.purchase_request_id=pr.id),pr.total_estimate) - (SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) FROM payments WHERE purchase_request_id = p.purchase_request_id AND status = 'RELEASED'))::numeric, 2) AS remaining_balance
         FROM payments p
         JOIN purchase_requests pr ON pr.id = p.purchase_request_id
         LEFT JOIN suppliers s ON s.id = pr.supplier_id
@@ -1178,7 +1179,7 @@ async function route(req, res) {
         const payments = [];
         for (const invoice of invoices) {
           if (!PAYABLE_PURCHASE_STATUSES.includes(invoice.status)) throw new Error(`Invoice ${invoice.reference} is not ready for payment.`);
-          const purchaseItems = await db.prepare('SELECT id, kilos AS quantity, estimated_price AS original_price, draft_price FROM purchase_items WHERE purchase_request_id = ? ORDER BY id').all(invoice.id);
+          const purchaseItems = await db.prepare(`SELECT pi.id, ${payableQuantity('pi')} AS quantity, pi.estimated_price AS original_price, pi.draft_price FROM purchase_items pi WHERE pi.purchase_request_id = ? ORDER BY pi.id`).all(invoice.id);
           const totalKilos = purchaseItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
           const invoiceLines = priceAdjustments.filter(line => Number(line.invoice_id) === invoice.id);
           if (purchaseItems.length) {
@@ -1247,6 +1248,8 @@ async function route(req, res) {
         if (purpose==='INVOICE' && !await db.prepare("SELECT purchase_request_id FROM purchase_invoices WHERE purchase_request_id=? AND file<>''").get(purchase.id)) return await json(res,400,{error:'Record the digital invoice for this purchase before its invoice payment.'});
       }
       const paidTotal = (await db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE purchase_request_id = ? AND status!='DECLINED'").get(purchase.id)).total;
+      const receivedCap=purpose==='ADVANCE'?null:await receivedPaymentCap(db,purchase.id);
+      if(receivedCap!==null && paidTotal+amount>receivedCap+0.005)return await json(res,409,{error:'Payment exceeds the accepted delivery value. Reconcile rejected or reversed deliveries before paying.'});
       const authorizationLimit = Number((purchase.total_estimate * (1 + PAYMENT_ALLOWANCE_RATE)).toFixed(2));
       if (paidTotal + amount > authorizationLimit + 0.005) return await json(res, 409, { error: `Payment exceeds the authorized purchase amount, including the 5% allowance of ${authorizationLimit.toFixed(2)}.` });
       const reference = nextReference("PAY");
@@ -1268,6 +1271,8 @@ async function route(req, res) {
       const paymentId = Number(paymentAction[1]);
       const payment = await db.prepare("SELECT * FROM payments WHERE id = ?").get(paymentId);
       if (!payment) return await json(res, 404, { error: "Payment not found." });
+      await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
+      try {
       if (paymentAction[2] === "decline") {
         if (!["MANAGER", "OWNER"].includes(user.role) || payment.prepared_by === user.id) return await json(res, 403, { error: "Another Manager or Owner must review this payment." });
         if (payment.status !== "PENDING_APPROVAL") return await json(res, 409, { error: "Only pending payments can be declined." });
@@ -1282,18 +1287,23 @@ async function route(req, res) {
       } else {
         if (user.role !== "ACCOUNTANT") return await json(res, 403, { error: "Only the Accountant can release an approved payment." });
         if (payment.status !== "APPROVED") return await json(res, 409, { error: "Payment must be approved before release." });
+        const receivedCap=payment.payment_purpose==='ADVANCE'?null:await receivedPaymentCap(db,payment.purchase_request_id);
+        if(receivedCap!==null) {
+          const released=await db.prepare("SELECT COALESCE(SUM(COALESCE(paid_amount,amount)),0) AS total FROM payments WHERE purchase_request_id=? AND status='RELEASED'").get(payment.purchase_request_id);
+          if(Number(released.total)+Number(payment.amount)>receivedCap+0.005)return await json(res,409,{error:'Accepted delivery quantities changed. Reconcile this payment before release.'});
+        }
         const releasedAt = now();
         await db.prepare("UPDATE payments SET status = 'RELEASED', paid_amount = amount, released_by = ?, released_at = ? WHERE id = ?").run(user.id, releasedAt, paymentId);
-        const invoice = await db.prepare(`SELECT pr.reference, pr.due_date, COALESCE((SELECT SUM(kilos * COALESCE(draft_price,estimated_price)) FROM purchase_items WHERE purchase_request_id=pr.id),pr.total_estimate) AS total_estimate, COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'),0) AS paid_total FROM purchase_requests pr WHERE pr.id = ?`).get(payment.purchase_request_id);
+        const invoice = await db.prepare(`SELECT pr.reference, pr.due_date, COALESCE((SELECT SUM(${payableQuantity('settlement_pi')} * COALESCE(settlement_pi.draft_price,settlement_pi.estimated_price)) FROM purchase_items settlement_pi WHERE settlement_pi.purchase_request_id=pr.id),pr.total_estimate) AS total_estimate, COALESCE((SELECT SUM(COALESCE(paid_amount, amount)) FROM payments WHERE purchase_request_id = pr.id AND status = 'RELEASED'),0) AS paid_total FROM purchase_requests pr WHERE pr.id = ?`).get(payment.purchase_request_id);
         const remaining = Math.max(0, Math.round((Number(invoice.total_estimate) - Number(invoice.paid_total)) * 100) / 100);
         await db.prepare("UPDATE purchase_requests SET status = ? WHERE id = ?").run(remaining > 0 ? 'PARTIAL' : 'PAID', payment.purchase_request_id);
         if (payment.payment_purpose !== 'ADVANCE' && !await db.prepare("SELECT 1 FROM purchase_invoices WHERE purchase_request_id = ?").get(payment.purchase_request_id)) {
           const lines = await db.prepare(`
-            SELECT pi.stock_item_id, s.unit, SUM(pi.kilos) AS quantity,
-              ROUND((SUM(pi.kilos * pi.estimated_price) / SUM(pi.kilos))::numeric, 4) AS estimated_unit_price,
-              ROUND((SUM(pi.kilos * COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price)) / SUM(pi.kilos))::numeric, 2) AS actual_unit_price
+            SELECT pi.stock_item_id, s.unit, SUM(${payableQuantity('pi')}) AS quantity,
+              ROUND((SUM(${payableQuantity('pi')} * pi.estimated_price) / NULLIF(SUM(${payableQuantity('pi')}),0))::numeric, 4) AS estimated_unit_price,
+              ROUND((SUM(${payableQuantity('pi')} * COALESCE(pi.draft_price, (SELECT adjustment.actual_paid_price FROM payment_price_adjustments adjustment WHERE adjustment.purchase_item_id = pi.id ORDER BY adjustment.id DESC LIMIT 1), pi.estimated_price)) / NULLIF(SUM(${payableQuantity('pi')}),0))::numeric, 2) AS actual_unit_price
             FROM purchase_items pi JOIN stock_items s ON s.id = pi.stock_item_id
-            WHERE pi.purchase_request_id = ? AND pi.kilos > 0
+            WHERE pi.purchase_request_id = ? AND ${payableQuantity('pi')} > 0
             GROUP BY pi.stock_item_id, s.unit
           `).all(payment.purchase_request_id);
           const totalActual = Math.round(lines.reduce((sum, line) => sum + Math.round(Number(line.quantity) * Number(line.actual_unit_price) * 100), 0)) / 100;
@@ -1310,7 +1320,12 @@ async function route(req, res) {
         await audit(user, "PAYMENT_RELEASED", "payment", paymentId, { reference: payment.reference });
         await createCustodyReceipt(user, { sourceType: "PAYMENT", sourceReference: payment.reference, action: "PAYMENT_RELEASED", kilos: 0, condition: payment.method });
       }
+      await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
       return await json(res, 200, { payment: await db.prepare("SELECT * FROM payments WHERE id = ?").get(paymentId) });
+      } catch(error) {
+        await db.exec(res.submission ? "ROLLBACK TO operation; RELEASE operation" : "ROLLBACK");
+        throw error;
+      }
     }
     if (req.method === "POST" && pathname === "/api/bookings") {
       const user = await requireUser(req, res, ["MANAGER", "OWNER"]);
@@ -1575,6 +1590,10 @@ async function route(req, res) {
             }
           }
         }
+        if(linkedPurchaseId)await db.prepare(`UPDATE purchase_requests p SET status='PARTIAL'
+          WHERE p.id=? AND p.status='PAID' AND COALESCE((SELECT SUM(${payableQuantity('received_pi')} * COALESCE(received_pi.draft_price,received_pi.estimated_price))
+            FROM purchase_items received_pi WHERE received_pi.purchase_request_id=p.id),0) >
+            COALESCE((SELECT SUM(COALESCE(paid_amount,amount)) FROM payments WHERE purchase_request_id=p.id AND status='RELEASED'),0)+0.005`).run(linkedPurchaseId);
         const receipt = await createCustodyReceipt(user, {
           sourceType: "DELIVERY",
           deviceId: body.deviceId,

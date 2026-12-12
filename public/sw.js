@@ -1,5 +1,5 @@
-const CACHE = 'tong-buffet-shell-v198';
-const SHELL = ['/app.js?v=stock-reservation-20261212', '/', '/index.html', '/styles.css', '/pending-sync.js', '/app.js', '/approval-inbox.js', '/procurement.js', '/item-cost-chart.js', '/takeout.js', '/kitchen-supplies.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
+const CACHE = 'tong-buffet-shell-v199';
+const SHELL = ['/app.js?v=workflow-integrity-20261212', '/', '/index.html', '/styles.css', '/pending-sync.js', '/app.js', '/approval-inbox.js', '/procurement.js', '/item-cost-chart.js', '/takeout.js', '/kitchen-supplies.js', '/stock-export.js', '/export-options.js', '/export-ui.js', '/manifest.webmanifest'];
 SHELL.push('/delivery-orders.js','/vendor/echarts.min.js','/report-charts.js','/report-tables.js','/table-columns.js','/chart-interactions.js');
 SHELL.push('/booking-plan.js','/table-bookings.js','/book.html');
 SHELL.push('/booking-payments.js','/booking-visit.js','/booking-schedule.js');

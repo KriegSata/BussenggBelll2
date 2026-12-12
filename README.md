@@ -476,3 +476,12 @@ These are running daily totals, not individually paired transfers or proof of fo
 The payment dashboard prioritizes due invoices, supports supplier batches and partial payments, and saves item prices before checkout. Prices outside the 5% range require an Owner review tied to the exact invoice item. Batch checkout submits payments for a separate Manager/Owner approval; Accountant releases approved payments. Pending amounts reserve the invoice balance to prevent duplicate payment.
 
 Receiving a priced delivery with a supplier creates a payable invoice due in 14 days. Deliveries linked to an existing purchase order retain that order and its remaining-quantity checks. Unpriced deliveries can still be recorded without an automatically valued invoice. Existing price history, item-cost reports, replenishment, and activity inbox controls remain available. The original main top bar is retained.
+
+
+## Workflow connection checks
+
+Run `npm run check:workflows` against the configured database before deployment. This read-only check exits with an error for missing request/order links, empty linked orders or deliveries, duplicate request orders, missing confirmation SMS queue records, missing released-payment receipts, and missing replenishment outbox records. It reports external connection configuration without printing credentials. Repair only identified records; `node scripts/repair-request-orders.js <request-id>` repairs an approved manual request missing its order and records an audit entry.
+
+Once receiving begins, payment checkout and payment history use accepted, non-reversed delivery quantities while retaining original order quantities. Standard payments cannot exceed accepted delivery value. Explicit cash advances retain their separate workflow. Later accepted replacements can reopen a paid purchase with a new balance. Before receiving starts, existing purchase/advance behavior is preserved.
+
+Hermes ordering and online booking collection still require external integration. SMS requires provider configuration. Deployment must use `NODE_ENV=production`; the development station-header access mechanism is not a production login system. Configure authenticated access before exposing staff APIs publicly.

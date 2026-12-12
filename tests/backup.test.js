@@ -53,7 +53,7 @@ test('PostgreSQL restart restores a validated snapshot and preserves a safety ba
       assert.equal((await db.prepare('SELECT reason FROM eod_spoilage_entries').get()).reason, 'Later spoilage snapshot');
       const { execFileSync } = require('node:child_process');
       const oldBackup = require('node:path').join(process.env.TONG_DATA_DIR, 'backups', 'before-spoilage.dump');
-      execFileSync('pg_dump', ['--format=custom', '--exclude-table=public.eod_spoilage_entries', '--exclude-table=public.eod_report_revisions', '--exclude-table=public.eod_review_events', '--file', oldBackup, process.env.DATABASE_URL], { windowsHide: true });
+      execFileSync(require('./scripts/postgres-tools').tool('pg_dump',process.env), ['--format=custom', '--exclude-table=public.eod_spoilage_entries', '--exclude-table=public.eod_report_revisions', '--exclude-table=public.eod_review_events', '--file', oldBackup, new URL(process.env.DATABASE_URL).pathname.slice(1)], { windowsHide: true, env: {...process.env, PGHOST:new URL(process.env.DATABASE_URL).hostname, PGPORT:new URL(process.env.DATABASE_URL).port || '5432', PGUSER:decodeURIComponent(new URL(process.env.DATABASE_URL).username), PGPASSWORD:decodeURIComponent(new URL(process.env.DATABASE_URL).password)} });
       backup.stageRestoreBackup('before-spoilage.dump');
       await db.prepare('UPDATE stock_items SET on_hand = 789 WHERE id = 1').run();
       await db.exec('CREATE VIEW restore_blocker AS SELECT id FROM stock_items');

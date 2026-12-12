@@ -1209,7 +1209,7 @@ function renderPaymentReview() {
       const itemRows = lines.map(item => {
         const oldPrice = Number(item.unitPrice ?? p.total_estimate ?? 0);
         const actualPrice = Number(item.draftPrice ?? item.actualPaidPrice ?? item.unitPrice ?? p.total_estimate ?? 0);
-        const quantity = Number(item.quantity || 1);
+        const quantity = Number(item.quantity ?? 1);
         return `<tr><td>${escapeHTML(item.name || p.invoice_description || 'Invoice total')}</td><td>${quantity.toLocaleString()} ${escapeHTML(item.unit || '')}</td><td>${requestMoney(oldPrice)}</td><td>${requestMoney(actualPrice)}</td><td data-review-line-amount data-amount="${quantity * actualPrice}">${requestMoney(quantity * actualPrice)}</td></tr>`;
       }).join('');
       return `<section class="payment-review-invoice" data-review-invoice data-invoice-id="${p.id}" data-released-total="${Number(p.released_total || 0)}" data-current-balance="${invoiceBalance}"><h4>Invoice ${escapeHTML(p.reference)}</h4><div class="payment-review-invoices"><table><thead><tr><th>Item</th><th>Quantity</th><th>Old PO Price</th><th>Actual Invoice Price</th><th>Amount</th></tr></thead><tbody>${itemRows}</tbody></table></div><div class="payment-review-invoice-totals"><span>Invoice total <strong data-review-invoice-gross data-value="${invoiceGross}">${requestMoney(invoiceGross)}</strong></span><span>Remaining to pay <strong data-review-invoice-balance data-value="${invoiceBalance}">${requestMoney(invoiceBalance)}</strong></span></div></section>`;

@@ -36,3 +36,15 @@ test('empty or unapproved requests cannot silently produce an approved request w
   await assert.rejects(ensureRequestPurchase(db,1,'PO-1','2026-12-12'),{status:409});
   assert.equal(sqlite.prepare('SELECT count(*) AS count FROM purchase_requests').get().count,0);
 });
+
+test('an existing order with missing item lines cannot be silently reused',async t=>{
+  const {db,sqlite}=fixture(t);
+  await ensureRequestPurchase(db,1,'PO-1','2026-12-12');
+  sqlite.exec('DELETE FROM purchase_items');
+  await assert.rejects(ensureRequestPurchase(db,1,'PO-2','2026-12-12'),{status:409});
+  const {workflowIntegrity}=require('../src/workflow-integrity');
+  // The production audit also needs booking/payment/outbox tables, so inspect
+  // its real order-line query against this fixture and stub unrelated tables.
+  const checks=await workflowIntegrity({prepare(sql){return {all:async()=>sql.includes('FROM purchase_requests p WHERE')?db.prepare(sql).all():[]};}});
+  assert.equal(checks.approvedOrdersWithoutItems[0].reference,'PO-1');
+});

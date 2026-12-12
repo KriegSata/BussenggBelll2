@@ -754,3 +754,45 @@ test('prepared menu stays out of raw inventory and cooking links the dish to its
   const delivery = await request('/api/deliveries', { method: 'POST', body: JSON.stringify({ items: [{ stockItemId: dish.id, kilos: 1 }] }) });
   assert.equal(delivery.response.status, 400);
 });
+
+
+test('partial delivery bills accepted quantities, retains the order, and reopens payment for replacements',async()=>{
+  const post=(url,body,user)=>request(url,{method:'POST',headers:{'x-user-id':user},body:JSON.stringify(body)});
+  const created=await post('/api/purchases',{supplierId:1,items:[{stockItemId:1,kilos:5,estimatedPrice:100}]},'accountant-1');
+  const po=created.body.purchase.id;
+  assert.equal((await post(`/api/purchases/${po}/approve`,{},'manager-1')).response.status,200);
+  const delivery=await post('/api/deliveries',{purchaseRequestId:po,supplierName:'Test supplier',items:[{stockItemId:1,kilos:5,acceptedKilos:3,rejectedKilos:2}]},'kitchen-1');
+  assert.equal(delivery.response.status,201);
+  let purchase=(await request('/api/purchases?status=PENDING_PAYMENT')).body.purchases.find(p=>p.id===po);
+  assert.equal(purchase.items[0].orderedQuantity,5);assert.equal(purchase.items[0].quantity,3);assert.equal(purchase.effective_total_estimate,300);
+  const prices=[{invoice_id:po,purchase_item_id:purchase.items[0].id,original_price:100,actual_paid_price:100,reason_for_change:null}];
+  const pay=amount=>post('/api/payments/batch',{purchaseRequestIds:[po],method:'BANK',paid_amount:amount,priceAdjustments:prices},'accountant-1');
+  assert.equal((await pay(500)).response.status,409);
+  assert.equal((await post('/api/payments',{purchaseRequestId:po,amount:500,method:'BANK'},'accountant-1')).response.status,409);
+  const payment=await pay(300);assert.equal(payment.response.status,201);
+  const pid=payment.body.payments[0].id;
+  await post(`/api/payments/${pid}/approve`,{},'manager-1');
+  assert.equal((await post(`/api/payments/${pid}/release`,{},'accountant-1')).response.status,200);
+  const invoiceLines=await db.prepare('SELECT quantity FROM purchase_invoice_items WHERE purchase_request_id=?').all(po);
+  assert.equal(invoiceLines[0].quantity,3);
+  const history=(await request('/api/payments')).body.payments.find(p=>p.purchase_request_id===po);
+  assert.equal(history.remaining_balance,0);
+  const replacement=await post('/api/deliveries',{purchaseRequestId:po,supplierName:'Test supplier',items:[{stockItemId:1,kilos:2,acceptedKilos:2,rejectedKilos:0}]},'kitchen-1');
+  assert.equal(replacement.response.status,201);
+  purchase=(await request('/api/purchases?status=PENDING_PAYMENT')).body.purchases.find(p=>p.id===po);
+  assert.equal(purchase.status,'PARTIAL');assert.equal(purchase.items[0].quantity,5);assert.equal(purchase.effective_total_estimate,500);
+});
+
+
+test('release rechecks changed delivery quantities and preserves an unreleased payment',async()=>{
+  const post=(url,body,user)=>request(url,{method:'POST',headers:{'x-user-id':user},body:JSON.stringify(body)});
+  const created=await post('/api/purchases',{supplierId:1,items:[{stockItemId:1,kilos:5,estimatedPrice:100}]},'accountant-1');
+  const po=created.body.purchase.id;
+  await post(`/api/purchases/${po}/approve`,{},'manager-1');
+  const prepared=await post('/api/payments',{purchaseRequestId:po,amount:500,method:'BANK'},'accountant-1');
+  assert.equal(prepared.response.status,201);
+  const pid=prepared.body.payment.id;
+  await post('/api/deliveries',{purchaseRequestId:po,supplierName:'Test supplier',items:[{stockItemId:1,kilos:5,acceptedKilos:3,rejectedKilos:2}]},'kitchen-1');
+  assert.equal((await post(`/api/payments/${pid}/release`,{},'accountant-1')).response.status,409);
+  assert.equal((await db.prepare('SELECT status FROM payments WHERE id=?').get(pid)).status,'APPROVED');
+});
