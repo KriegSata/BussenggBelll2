@@ -485,3 +485,5 @@ Run `npm run check:workflows` against the configured database before deployment.
 Once receiving begins, payment checkout and payment history use accepted, non-reversed delivery quantities while retaining original order quantities. Standard payments cannot exceed accepted delivery value. Explicit cash advances retain their separate workflow. Later accepted replacements can reopen a paid purchase with a new balance. Before receiving starts, existing purchase/advance behavior is preserved.
 
 Hermes ordering and online booking collection still require external integration. SMS requires provider configuration. Deployment must use `NODE_ENV=production`; the development station-header access mechanism is not a production login system. Configure authenticated access before exposing staff APIs publicly.
+
+Non-food supply orders (such as plastic bags and Zonrox) automatically use Puregold for manual requests, direct purchases and automatic replenishment. Food and non-food must be submitted in separate orders so their supplier assignments stay correct. Existing paid or received supplier history is preserved.

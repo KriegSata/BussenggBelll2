@@ -796,3 +796,22 @@ test('release rechecks changed delivery quantities and preserves an unreleased p
   assert.equal((await post(`/api/payments/${pid}/release`,{},'accountant-1')).response.status,409);
   assert.equal((await db.prepare('SELECT status FROM payments WHERE id=?').get(pid)).status,'APPROVED');
 });
+
+
+test('non-food requests, purchases and receiving automatically use Puregold',async()=>{
+  const post=(url,body,user)=>request(url,{method:'POST',headers:{'x-user-id':user},body:JSON.stringify(body)});
+  const stock=await db.prepare("INSERT INTO stock_items(name,category,unit,item_type,usual_price) VALUES ('Zonrox','grocery (food & non-food)','bottle','RAW',50) RETURNING id").get();
+  const requested=await post('/api/requests',{service:'LUNCH',items:[{stockItemId:stock.id,kilos:2,unitPrice:50}]},'owner-1');
+  assert.equal(requested.response.status,201);
+  assert.equal((await post(`/api/requests/${requested.body.request.id}/approve`,{},'owner-1')).response.status,200);
+  const linked=await db.prepare('SELECT p.id,s.name FROM purchase_requests p JOIN suppliers s ON s.id=p.supplier_id WHERE p.request_id=?').get(requested.body.request.id);
+  assert.equal(linked.name,'Puregold');
+  const direct=await post('/api/purchases',{supplierId:1,items:[{stockItemId:stock.id,kilos:1,estimatedPrice:50}]},'accountant-1');
+  assert.equal(direct.response.status,201);
+  const supplier=await db.prepare('SELECT name FROM suppliers WHERE id=?').get(direct.body.purchase.supplier_id);
+  assert.equal(supplier.name,'Puregold');
+  const received=await post('/api/deliveries',{purchaseRequestId:linked.id,supplierName:'Pasil Seafood Market',items:[{stockItemId:stock.id,kilos:2,acceptedKilos:2}]},'kitchen-1');
+  assert.equal(received.response.status,201);assert.equal(received.body.delivery.supplier_name,'Puregold');
+  const manual=await post('/api/deliveries',{supplierName:'Pasil Seafood Market',items:[{stockItemId:stock.id,kilos:1,acceptedKilos:1}]},'kitchen-1');
+  assert.equal(manual.response.status,201);assert.equal(manual.body.delivery.supplier_name,'Puregold');
+});

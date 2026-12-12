@@ -947,11 +947,12 @@ async function route(req, res) {
       const totalEstimate = items.reduce((sum, item) => sum + item.kilos * Number(item.estimatedPrice || 0), 0);
       await db.exec(res.submission ? "SAVEPOINT operation" : "BEGIN");
       try {
+        const supplierId=await require('./supplier-routing').supplierForItems(db,items,body.supplierId ? Number(body.supplierId) : null);
         const purchase = await db.prepare(`
           INSERT INTO purchase_requests
             (reference, request_id, supplier_id, status, total_estimate, prepared_by, created_at)
           VALUES (?, ?, ?, 'PENDING_APPROVAL', ?, ?, ?)
-        `).run(reference, body.requestId ? Number(body.requestId) : null, body.supplierId ? Number(body.supplierId) : null, totalEstimate, user.id, now());
+        `).run(reference, body.requestId ? Number(body.requestId) : null, supplierId, totalEstimate, user.id, now());
         const addItem = await db.prepare(`
           INSERT INTO purchase_items (purchase_request_id, stock_item_id, kilos, estimated_price)
           VALUES (?, ?, ?, ?)
@@ -1524,7 +1525,9 @@ async function route(req, res) {
           items.push({ ...entry, stockItemId: stock.id, name: stock.name });
         }
         let invoice = null;
-        const supplierName = typeof body.supplierName === 'string' ? body.supplierName.trim().replace(/\s+/g, ' ') : '';
+        const routedSupplierId=await require('./supplier-routing').supplierForItems(db,items,null);
+        const routedSupplier=routedSupplierId ? await db.prepare('SELECT name FROM suppliers WHERE id=?').get(routedSupplierId) : null;
+        const supplierName = routedSupplier?.name || (typeof body.supplierName === 'string' ? body.supplierName.trim().replace(/\s+/g, ' ') : '');
         const invoiceLines = [];
         for (const item of items) {
           if (item.acceptedKilos <= 0) continue;
@@ -1544,7 +1547,7 @@ async function route(req, res) {
         const delivery = await db.prepare(`
           INSERT INTO deliveries (reference, supplier_name, status, eta, receipt_photo, notes, received_by, created_at)
           VALUES (?, ?, 'RECEIVED', ?, ?, ?, ?, ?)
-        `).run(reference, body.supplierName || "Unspecified supplier", body.eta || null, body.photoPath || null, body.notes || null, user.id, now());
+        `).run(reference, supplierName || "Unspecified supplier", body.eta || null, body.photoPath || null, body.notes || null, user.id, now());
         if (invoice) await db.prepare('UPDATE deliveries SET purchase_request_id=? WHERE id=?').run(invoice.id,delivery.lastInsertRowid);
         if (linkedPurchaseId) {
           for (const item of items) {

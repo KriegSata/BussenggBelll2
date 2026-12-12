@@ -89,7 +89,7 @@ async function approve(db, request, actor, body, audit) {
   const stock=await db.prepare('SELECT * FROM stock_items WHERE id=?').get(item.stock_item_id);
   if (!stock || stock.item_type!=='RAW') throw Object.assign(new Error('The requested ingredient is unavailable.'),{status:409});
   const purchaseReference=reference('PO');
-  const supplierId=body.supplierId ? Number(body.supplierId) : null;
+  const supplierId=await require('./supplier-routing').supplierForItems(db,[stock],body.supplierId ? Number(body.supplierId) : null);
   const company=supplierId ? await db.prepare('SELECT id,name FROM suppliers WHERE id=? AND active=1').get(supplierId) : null;
   if(supplierId&&!company) throw Object.assign(new Error('Choose an active buying company.'),{status:400});
   const estimate=Number((quantity*Number(item.unit_price||0)).toFixed(2));
