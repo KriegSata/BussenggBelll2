@@ -1405,20 +1405,8 @@ async function route(req, res) {
       try {
         await db.prepare("UPDATE requests SET status = ?, approved_by = ?, approved_at = ? WHERE id = ?").run(nextStatus, action === "approve" ? user.id : null, approvedAt, requestId);
         if (action === "approve") {
-          const items = await db.prepare("SELECT stock_item_id, kilos, COALESCE(unit_price, 0) AS unit_price FROM request_items WHERE request_id = ?").all(requestId);
-          if (items.length) {
-            const totalEstimate = Math.round(items.reduce((sum, item) => sum + Number(item.kilos) * Number(item.unit_price), 0) * 100) / 100;
-            const purchaseReference = nextReference("PO");
-            const defaultSupplier = await db.prepare("SELECT id FROM suppliers ORDER BY id LIMIT 1").get();
-            const supplierId = request.supplier_id || defaultSupplier?.id || null;
-            const purchase = await db.prepare(`
-              INSERT INTO purchase_requests (reference, request_id, supplier_id, status, total_estimate, prepared_by, approved_by, created_at, approved_at)
-              VALUES (?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?)
-            `).run(purchaseReference, requestId, supplierId, totalEstimate, request.requested_by, user.id, approvedAt, approvedAt);
-            const addPurchaseItem = await db.prepare("INSERT INTO purchase_items (purchase_request_id, stock_item_id, kilos, estimated_price) VALUES (?, ?, ?, ?)");
-            for (const item of items) await addPurchaseItem.run(purchase.lastInsertRowid, item.stock_item_id, item.kilos, item.unit_price);
-            await createCustodyReceipt(user, { sourceType: "PURCHASE_REQUEST", sourceReference: purchaseReference, action: "PURCHASE_APPROVED", kilos: 0, condition: "APPROVED" });
-          }
+          const purchase=await require('./request-purchase').ensureRequestPurchase(db,requestId,nextReference('PO'),approvedAt);
+          if(purchase.created)await createCustodyReceipt(user,{sourceType:'PURCHASE_REQUEST',sourceReference:purchase.reference,action:'PURCHASE_APPROVED',kilos:0,condition:'APPROVED'});
         }
         await audit(user, `REQUEST_${action.toUpperCase()}`, "request", requestId, { reference: request.reference });
         await db.exec(res.submission ? "RELEASE operation" : "COMMIT");
