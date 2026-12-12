@@ -58,7 +58,7 @@ test('invalid, stale, and overflowing displays never write service entries', asy
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM service_logs').get().count, 0);
 });
 
-test('a second batch of the same prepared dish refills; a new service or Manila date displays', async t => {
+test('a second batch of the same prepared dish refills; a new service or Cebu date displays', async t => {
   const {db,sqlite}=database(t);
   sqlite.exec(`INSERT INTO stock_items VALUES (2, 'Prepared dish');
     UPDATE batches SET dish_id=2 WHERE id=1;

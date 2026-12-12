@@ -6,11 +6,11 @@ function displayExists(item, service, date) {
       AND NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id
         WHERE c.source_type = 'SERVICE_LOG' AND c.source_reference = 'SERVICE-' || placed.id))`;
 }
-function manilaDate(value) {
+function cebuDate(value) {
   return new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
 }
 async function placementKind(db, itemId, service, createdAt) {
-  const row = await db.prepare(`SELECT ${displayExists('?', '?', '?')} AS displayed`).get(itemId, service, manilaDate(createdAt));
+  const row = await db.prepare(`SELECT ${displayExists('?', '?', '?')} AS displayed`).get(itemId, service, cebuDate(createdAt));
   return row.displayed ? 'REFILL' : 'DISPLAY';
 }
 
@@ -30,7 +30,7 @@ async function listCookedBatches(db) {
     ) a ON a.batch_id = b.id
     WHERE NOT EXISTS (SELECT 1 FROM custody_receipts c JOIN reversals r ON r.receipt_id = c.id
       WHERE c.source_type = 'BATCH' AND c.source_reference = b.reference)
-    ORDER BY b.id DESC`).all(manilaDate(new Date()));
+    ORDER BY b.id DESC`).all(cebuDate(new Date()));
 }
 
 async function displayCookedBatch(db, batchId, value, actorId, createdAt) {

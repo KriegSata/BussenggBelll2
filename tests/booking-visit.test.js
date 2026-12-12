@@ -15,7 +15,7 @@ test('automatic service follows admin-edited hours and closures',()=>{
   assert.equal(context.bookingServiceForTime('12:30',changed,'2026-11-19'),'LUNCH');
   assert.equal(context.bookingServiceForTime('18:00',changed,'2026-11-19'),'');
 });
-test('arrival validation compares the full Manila date and time, not just the clock time',()=>{
+test('arrival validation compares the full Cebu date and time, not just the clock time',()=>{
   const now=new Date('2026-11-19T19:30:00+08:00');
   assert.equal(context.bookingArrivalIsPast('2026-11-20','11:00',now),false);
   assert.equal(context.bookingArrivalIsPast('2026-11-20','17:00',now),false);

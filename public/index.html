@@ -326,7 +326,7 @@
       </section>
       <section class="view" data-panel="dishes">
         <article class="card">
-          <div class="section-heading"><div class="eod-title"><h3>Displayed dishes, standby &amp; freezer</h3><span class="eod-info"><button type="button" aria-label="About dish status" aria-describedby="dish-status-help"><span aria-hidden="true">i</span></button><span id="dish-status-help" class="eod-tooltip" role="tooltip">Today’s kitchen batches (Manila time). This view starts fresh each day.</span></span></div><button type="button" id="refresh-dishes" class="secondary">Refresh dishes</button></div>
+          <div class="section-heading"><div class="eod-title"><h3>Displayed dishes, standby &amp; freezer</h3><span class="eod-info"><button type="button" aria-label="About dish status" aria-describedby="dish-status-help"><span aria-hidden="true">i</span></button><span id="dish-status-help" class="eod-tooltip" role="tooltip">Today’s kitchen batches (Cebu time). This view starts fresh each day.</span></span></div><button type="button" id="refresh-dishes" class="secondary">Refresh dishes</button></div>
           <p id="dish-status-message" class="muted" role="status"></p>
           <div id="dish-status-table" class="table-card"></div>
         </article>
@@ -439,9 +439,9 @@
   <dialog id="item-cost-dialog" aria-labelledby="item-cost-title">
     <header class="item-cost-header">
       <div class="item-cost-heading"><nav class="item-cost-breadcrumb" aria-label="Breadcrumb">Reports <span aria-hidden="true">/</span> Cost tracking</nav><h2 id="item-cost-title">Item cost &amp; variance</h2></div>
-      <div class="item-cost-header-actions"><button type="button" id="item-cost-range" popovertarget="item-cost-date-menu" aria-label="Date range and location"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2v4m6-4v4"/></svg><span id="item-cost-range-label">Date range · Manila</span></button><button type="button" id="item-cost-close" aria-label="Close price history"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div>
+      <div class="item-cost-header-actions"><button type="button" id="item-cost-range" popovertarget="item-cost-date-menu" aria-label="Date range and location"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2v4m6-4v4"/></svg><span id="item-cost-range-label">Date range · Cebu</span></button><button type="button" id="item-cost-close" aria-label="Close price history"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button></div>
     </header>
-    <div id="item-cost-date-menu" popover><strong>Reporting period · Manila</strong><p id="item-cost-date-range"></p><div role="group" aria-label="Choose reporting period"><button type="button" data-item-cost-period="weekly" aria-pressed="false">Week</button><button type="button" data-item-cost-period="monthly" aria-pressed="true">Month</button><button type="button" data-item-cost-period="yearly" aria-pressed="false">Year</button></div></div>
+    <div id="item-cost-date-menu" popover><strong>Reporting period · Cebu</strong><p id="item-cost-date-range"></p><div role="group" aria-label="Choose reporting period"><button type="button" data-item-cost-period="weekly" aria-pressed="false">Week</button><button type="button" data-item-cost-period="monthly" aria-pressed="true">Month</button><button type="button" data-item-cost-period="yearly" aria-pressed="false">Year</button></div></div>
     <p id="item-cost-status" role="status" aria-live="polite" hidden></p><button type="button" id="item-cost-retry" class="secondary" hidden>Retry</button>
     <div id="item-cost-body">
       <div id="item-cost-totals" class="item-cost-totals" aria-live="polite"></div>
@@ -489,7 +489,7 @@
   <script src="/table-bookings.js?v=193"></script>
   <script src="/booking-payments.js?v=193"></script>
   <script src="/booking-schedule.js"></script>
-  <script src="/app.js?v=dish-display-refill-20261212"></script>
+  <script src="/app.js?v=eod-review-20261212"></script>
 </body>
 </html>
 <!--

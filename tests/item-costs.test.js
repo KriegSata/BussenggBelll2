@@ -30,7 +30,7 @@ test('actual invoice lines persist prices, quantities and estimated prices witho
   const metadata=await call('/api/purchases/'+firstPurchase+'/invoice?metadata=1');
   assert.equal(metadata.body.items[0].actualUnitPrice,120);assert.equal(metadata.body.invoice.invoice_date,'2026-11-05');
 });
-test('weekly chart includes the Manila start date, weights unit prices by quantity and excludes separate fees',async()=>{
+test('weekly chart includes the Cebu start date, weights unit prices by quantity and excludes separate fees',async()=>{
   const data=await costs.detail(db,itemId,'weekly',new Date('2026-11-11T10:00:00Z'));
   assert.equal(data.start,'2026-11-05');assert.equal(data.end,'2026-11-11');assert.equal(data.series.length,7);
   const point=data.series[0];assert.equal(point.quantity,8);assert.equal(point.estimated,92.5);assert.equal(point.actual,90);assert.equal(point.variance,-2.5);
@@ -71,7 +71,7 @@ test('currency totals sum rounded invoice lines while unit prices retain quantit
   assert.equal(detail.series.find(point=>point.date==='2026-09-01').actual,1);
 });
 
-test('price history preserves each invoice price and its optional Manila time',async()=>{
+test('price history preserves each invoice price and its optional Cebu time',async()=>{
   const body={...invoiceBody(2,120,'2026-11-05',10),invoiceTime:'19:24:35'};
   assert.equal((await call('/api/purchases/'+firstPurchase+'/invoice',body)).status,200);
   const data=await costs.detail(db,itemId,'weekly',new Date('2026-11-11T10:00:00Z'));
@@ -103,7 +103,7 @@ test('item cards follow the graph period and compare the latest purchase with it
   assert.equal(missing.metrics.totalCost,0);assert.equal(missing.metrics.totalKilograms,0);
 });
 
-test('item wastage uses Manila date boundaries and excludes other items, reuse and reversed events',async()=>{
+test('item wastage uses Cebu date boundaries and excludes other items, reuse and reversed events',async()=>{
   async function log(kilos,time,stock=itemId,decision='DISCARD'){
     return (await db.prepare("INSERT INTO service_logs(kind,stock_item_id,kilos,decision,actor_id,created_at) VALUES ('LEFTOVER',?,?,?,'waiter-1',?)").run(stock,kilos,decision,time)).lastInsertRowid;
   }

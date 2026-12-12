@@ -11,7 +11,7 @@ function createExportOptions({ $, escapeHTML, today }) {
     $('#export-sections').innerHTML = options.sections.map(section => `<label><input type="checkbox" name="section" value="${escapeHTML(section.id)}"${section.selected === false ? '' : ' checked'}><span>${escapeHTML(section.label)}</span></label>`).join('');
     $('#export-from').value = options.from || today();
     $('#export-to').value = options.to || today();
-    $('#export-date-note').textContent = options.dateNote || 'Dates include the full day in Manila time.';
+    $('#export-date-note').textContent = options.dateNote || 'Dates include the full day in Cebu time.';
     $('#export-error').hidden = true;
     dialog.showModal();
   }

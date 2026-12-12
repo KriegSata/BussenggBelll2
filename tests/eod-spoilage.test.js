@@ -36,7 +36,7 @@ const submission = (ids, service = 'LUNCH', extra = {}) => ({ date: today, servi
 const summary = (service = 'LUNCH', user = 'waiter-1') => request(`/api/eod?date=${today}&service=${service}`, user);
 const review = (id, action = 'correction') => request(`/api/eod/submissions/${id}/${action}`, 'manager-1', { note: 'Check selected waste logs' });
 
-test('eligible spoilage is scoped to station, Manila date, service, discard kind and reversal state', async () => {
+test('eligible spoilage is scoped to station, Cebu date, service, discard kind and reversal state', async () => {
   const valid = await waste();
   const otherStation = await waste('kitchen-1');
   const dinner = await waste('waiter-1', 'DINNER');

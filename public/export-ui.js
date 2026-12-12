@@ -49,7 +49,7 @@ function createExportUI({ api, state, $, escapeHTML: esc, today }) {
     const known = activityChoices.filter(choice => choice.id !== 'OTHER').map(choice => choice.id);
     return selection.sections.map(key => table(activityChoices.find(choice => choice.id === key).label,
       receipts.filter(row => key === 'OTHER' ? !known.includes(row.source_type) : row.source_type === key),
-      [['Date / time (Manila)', 'created_at'], ['Reference', 'receipt_number'], ['Person', 'actor_name'], ['Role', 'actor_role'], ['Action', 'action'], ['Items', row => { try { return JSON.parse(row.items_json).map(item => `${item.name || item.stockItemId || 'Item'}: ${item.kilos ?? item.rawKilos ?? item.quantity ?? ''}`).join('; '); } catch { return row.items_json; } }], ['Quantity', 'kilos'], ['Status', row => row.reversed ? 'Reversed' : 'Recorded']]));
+      [['Date / time (Cebu)', 'created_at'], ['Reference', 'receipt_number'], ['Person', 'actor_name'], ['Role', 'actor_role'], ['Action', 'action'], ['Items', row => { try { return JSON.parse(row.items_json).map(item => `${item.name || item.stockItemId || 'Item'}: ${item.kilos ?? item.rawKilos ?? item.quantity ?? ''}`).join('; '); } catch { return row.items_json; } }], ['Quantity', 'kilos'], ['Status', row => row.reversed ? 'Reversed' : 'Recorded']]));
   }
   async function eod(selection) {
     const result = [], service = $('#eod-service')?.value || 'ALL';
@@ -59,9 +59,9 @@ function createExportUI({ api, state, $, escapeHTML: esc, today }) {
       const title = `${date} · ${service} · ${state.user.name}`;
       if (selection.sections.includes('summary')) result.push(table(`${title} — summary`, Object.entries({ ...report.totals, ...(report.kitchen || {}) }).filter(([, value]) => value !== null).map(([name, value]) => ({ name: name.replaceAll('_', ' '), value })), [['Metric', 'name'], ['Value', 'value']]));
       if (selection.sections.includes('activity')) result.push(table(`${title} — recorded activity`, report.entries, report.role === 'ACCOUNTANT'
-        ? [['Time (Manila)', 'created_at'], ['Payment', 'reference'], ['Purchase', 'purchase_reference'], ['Amount (PHP)', 'amount'], ['Method', 'method'], ['Status', 'status']]
-        : [['Time (Manila)', 'created_at'], ['Reference', 'reference'], ['Action', 'action'], ['Service', 'service'], ['Quantity (kg)', 'kilos'], ['Details', 'condition'], ['Status', row => row.reversed ? 'Reversed' : 'Recorded']]));
-      if (selection.sections.includes('deliveries')) result.push(table(`${title} — deliveries`, report.deliveries || [], [['Time (Manila)', 'created_at'], ['Supplier', 'supplier_name'], ['Reference', 'source_reference'], ['Accepted (kg)', 'kilos'], ['Condition', 'condition']]));
+        ? [['Time (Cebu)', 'created_at'], ['Payment', 'reference'], ['Purchase', 'purchase_reference'], ['Amount (PHP)', 'amount'], ['Method', 'method'], ['Status', 'status']]
+        : [['Time (Cebu)', 'created_at'], ['Reference', 'reference'], ['Action', 'action'], ['Service', 'service'], ['Quantity (kg)', 'kilos'], ['Details', 'condition'], ['Status', row => row.reversed ? 'Reversed' : 'Recorded']]));
+      if (selection.sections.includes('deliveries')) result.push(table(`${title} — deliveries`, report.deliveries || [], [['Time (Cebu)', 'created_at'], ['Supplier', 'supplier_name'], ['Reference', 'source_reference'], ['Accepted (kg)', 'kilos'], ['Condition', 'condition']]));
       if (selection.sections.includes('spoilage')) result.push(table(`${title} — submitted spoilage`, report.submission?.spoilage || [], [['Dish', 'name'], ['Quantity (kg)', 'kilos'], ['Reason', 'reason'], ['Service', 'service']]));
       if (selection.sections.includes('submission')) {
         let payload = report.submission?.payload || {};
@@ -82,7 +82,7 @@ function createExportUI({ api, state, $, escapeHTML: esc, today }) {
       else if (key === 'kitchenMovements') {
         const { movements } = await api(`/api/kitchen-movements?from=${encodeURIComponent(selection.from)}&to=${encodeURIComponent(selection.to)}`);
         output.push(table('Kitchen Movements', movements, [
-          ['Date / time (Manila)', 'createdAt'], ['Item', 'itemName'],
+          ['Date / time (Cebu)', 'createdAt'], ['Item', 'itemName'],
           ['Action', row => row.action === 'ISSUE' ? 'Pull Out' : 'Pull Back'],
           ['Quantity', 'quantity'], ['Unit', 'unit'], ['Staff', 'staffName'], ['Note', 'note']
         ]));
@@ -122,13 +122,13 @@ function createExportUI({ api, state, $, escapeHTML: esc, today }) {
     const actorId = state.user.id;
     options.open({ title: `${format === 'print' ? 'Print / Save PDF' : 'Export'} · ${title}`, sections, from, to,
       actionLabel: format === 'print' ? 'Print / Save PDF' : format === 'xlsx' ? 'Export Excel' : 'Download CSV',
-      dateNote: stockScope ? 'Balances and prices are current. Dates filter stock movements only, including the full day in Manila.' : scope === 'eod' ? 'Includes recorded activity and saved submissions for your station and selected service. Dates use Manila time.' : 'Dates include the full day in Manila. Stock balances and prices are current.',
+      dateNote: stockScope ? 'Balances and prices are current. Dates filter stock movements only, including the full day in Cebu.' : scope === 'eod' ? 'Includes recorded activity and saved submissions for your station and selected service. Dates use Cebu time.' : 'Dates include the full day in Cebu. Stock balances and prices are current.',
       prepare: async selection => {
         if (state.user.id !== actorId) throw new Error('The station changed. Reopen export.');
         const data = await (stockScope ? stock(selection) : scope === 'reports' ? reports(selection) : scope === 'activity' ? activity(selection) : eod(selection));
         if (state.user.id !== actorId) throw new Error('The station changed. Reopen export.');
         const heading = `Tong Seafood Buffet — ${title}`;
-        const subtitle = `${selection.from} – ${selection.to} · Manila\nGenerated ${dateText(new Date())}${stockScope || selection.sections.includes('inventory') ? '\nBalances and prices are current; movement dates use the selected range.' : ''}`;
+        const subtitle = `${selection.from} – ${selection.to} · Cebu\nGenerated ${dateText(new Date())}${stockScope || selection.sections.includes('inventory') ? '\nBalances and prices are current; movement dates use the selected range.' : ''}`;
         return () => format === 'print' ? print(data, heading, subtitle) : download(format === 'xlsx' ? createExportWorkbook(data, heading, subtitle) : csv(data, heading, subtitle), `${scope}-${selection.from}-to-${selection.to}.${format}`);
       }
     });

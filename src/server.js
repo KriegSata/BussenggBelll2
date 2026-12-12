@@ -1298,10 +1298,10 @@ async function route(req, res) {
           `).all(payment.purchase_request_id);
           const totalActual = Math.round(lines.reduce((sum, line) => sum + Math.round(Number(line.quantity) * Number(line.actual_unit_price) * 100), 0)) / 100;
           if (lines.length && totalActual > 0) {
-            const manilaDate = (await db.prepare("SELECT (?::timestamptz AT TIME ZONE 'Asia/Manila')::date::text AS d, to_char(?::timestamptz AT TIME ZONE 'Asia/Manila', 'HH24:MI:SS') AS t").get(releasedAt, releasedAt));
+            const cebuDate = (await db.prepare("SELECT (?::timestamptz AT TIME ZONE 'Asia/Manila')::date::text AS d, to_char(?::timestamptz AT TIME ZONE 'Asia/Manila', 'HH24:MI:SS') AS t").get(releasedAt, releasedAt));
             await db.prepare(`INSERT INTO purchase_invoices (purchase_request_id, reference, amount, due_date, file, filename, recorded_by, updated_at, invoice_date, adjustment, invoice_time)
               VALUES (?, ?, ?, COALESCE(?::date, ?::date), '', 'reconciled-payment', ?, ?, ?::date, 0, ?::time)`).run(
-              payment.purchase_request_id, invoice.reference, totalActual, invoice.due_date || null, manilaDate.d, user.id, releasedAt, manilaDate.d, manilaDate.t
+              payment.purchase_request_id, invoice.reference, totalActual, invoice.due_date || null, cebuDate.d, user.id, releasedAt, cebuDate.d, cebuDate.t
             );
             const addInvoiceLine = await db.prepare("INSERT INTO purchase_invoice_items (purchase_request_id, stock_item_id, unit, quantity, estimated_unit_price, actual_unit_price) VALUES (?, ?, ?, ?, ?, ?)");
             for (const line of lines) await addInvoiceLine.run(payment.purchase_request_id, line.stock_item_id, line.unit, line.quantity, line.estimated_unit_price, line.actual_unit_price);

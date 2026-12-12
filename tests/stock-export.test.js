@@ -4,7 +4,7 @@ const { crc32 } = require('node:zlib');
 const { createStockWorkbook, createExportWorkbook } = require('../public/stock-export');
 
 async function entries(items, prepared) {
-  const workbook = prepared || createStockWorkbook(items, '2026-11-09 · Manila');
+  const workbook = prepared || createStockWorkbook(items, '2026-11-09 · Cebu');
   assert.equal(workbook.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   const bytes = Buffer.from(await workbook.arrayBuffer()), files = new Map();
   let offset = 0;

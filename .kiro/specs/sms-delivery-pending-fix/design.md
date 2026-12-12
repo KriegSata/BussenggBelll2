@@ -2,7 +2,7 @@
 
 ## Overview
 
-Booking confirmation SMS messages sent through SMS API PH stay `pending` with an empty gateway response, and a message sent at 12:03 PM Asia/Manila appears as 8:03 PM. The Provider's `createdAt` and `updatedAt` contain Manila local time labeled as UTC. Separately, the application sets `booking_sms.status='SENT'` as soon as the Provider acknowledges submission, and the Accountant_View labels that "Accepted by provider". Nothing the application knows supports a stronger claim.
+Booking confirmation SMS messages sent through SMS API PH stay `pending` with an empty gateway response, and a message sent at 12:03 PM Cebu (UTC+8) appears as 8:03 PM. The Provider's `createdAt` and `updatedAt` contain Cebu local time labeled as UTC. Separately, the application sets `booking_sms.status='SENT'` as soon as the Provider acknowledges submission, and the Accountant_View labels that "Accepted by provider". Nothing the application knows supports a stronger claim.
 
 This design makes four changes:
 
@@ -53,7 +53,7 @@ flowchart LR
   L --> M[applyStatus]
   M --> E
   E --> N[GET /api/booking-payments]
-  N --> O[Accountant_View: label, Manila time, n/total]
+  N --> O[Accountant_View: label, Cebu time, n/total]
 ```
 
 Files touched:
@@ -64,7 +64,7 @@ Files touched:
 | `src/table-bookings.js` | Startup migration, where the `booking_sms` table is created today. `scripts/migrate.js` runs it unchanged through `src/database/migrate`. |
 | `src/booking-payment.js` | The accountant list query returns `sent_at` and per-segment status. |
 | `src/server.js` | One interval that calls `pollStatuses`, next to the existing booking-expiry interval. |
-| `public/booking-payments.js` | New labels, Manila time, accepted/total display. |
+| `public/booking-payments.js` | New labels, Cebu time, accepted/total display. |
 | `docs/SMS-PROVIDER-ISSUE.md` | Report update. `docs/BOOKING-PAYMENTS.md` gets a one-line fix where it says "Accepted by provider". |
 | `tests/booking-sms.test.js`, `tests/table-bookings.test.js` | New and updated tests. The existing wait for status `SENT` becomes `ACCEPTED_UNCONFIRMED`. |
 
@@ -199,12 +199,12 @@ const SMS_LABELS = {
   DELIVERED: 'Delivered', DELIVERY_FAILED: 'Delivery failed',
   FAILED: 'Rejected, retry available', UNKNOWN: 'Delivery uncertain, check provider',
 };
-const manilaTime = iso => iso ? new Intl.DateTimeFormat('en-US', {
-  timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : '';
+const cebuTime = iso => iso ? new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Cebu (UTC+8)', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)) : '';
 ```
 
-- `en-US` with `timeZone:'Asia/Manila'` gives "12:03 PM". Recent ICU versions put a narrow no-break space (U+202F) before "PM", so tests normalize whitespace.
-- The label cell shows the label, then `manilaTime(sms_sent_at)` when present, then "n / total messages accepted" when `segments_total > 1`, then the escaped `sms_error`.
+- `en-US` with `timeZone:'Cebu (UTC+8)'` gives "12:03 PM". Recent ICU versions put a narrow no-break space (U+202F) before "PM", so tests normalize whitespace.
+- The label cell shows the label, then `cebuTime(sms_sent_at)` when present, then "n / total messages accepted" when `segments_total > 1`, then the escaped `sms_error`.
 - The cell for `ACCEPTED_UNCONFIRMED` contains neither "Sent" nor "Delivered". `DELIVERY_FAILED` shows the Retry SMS control with the duplicate-risk acknowledgment, like `UNKNOWN`. `ACCEPTED_UNCONFIRMED` and `DELIVERED` show no retry control.
 
 ### Migration (`src/table-bookings.js`, run by `scripts/migrate.js`)
@@ -245,7 +245,7 @@ Design points:
 
 The report keeps its current content and adds these sections. It contains no API key, recipient number or user ID. The existing message ID is a Provider record ID and stays.
 
-1. Timestamp defect. A message sent at 12:03 PM Asia/Manila has `createdAt` and `updatedAt` of `2026-11-16T12:03:41.069Z`. The dashboard shows 8:03 PM.
+1. Timestamp defect. A message sent at 12:03 PM Cebu (UTC+8) has `createdAt` and `updatedAt` of `2026-11-16T12:03:41.069Z`. The dashboard shows 8:03 PM.
 2. Status stays `pending` with an empty gateway response.
 3. Request: document the message ID field in the send response.
 4. Request: document a status endpoint, path, authentication and status values.
@@ -303,9 +303,9 @@ For any Provider response body, including any `createdAt` and `updatedAt` values
 
 **Validates: Requirements 1.1, 1.2**
 
-### Property 2: Manila display of Sent_At
+### Property 2: Cebu display of Sent_At
 
-For any instant, the Accountant_View time string equals that instant formatted in Asia/Manila (UTC+8, no daylight saving). In particular 04:03 UTC displays as 12:03 PM.
+For any instant, the Accountant_View time string equals that instant formatted in Cebu (UTC+8) (UTC+8, no daylight saving). In particular 04:03 UTC displays as 12:03 PM.
 
 **Validates: Requirements 1.3, 1.4**
 
@@ -387,7 +387,7 @@ The project uses `node:test` (see `tests/booking-sms.test.js`). Property tests n
 
 Property tests (pure logic, no network, no database unless noted):
 
-- Properties 2, 3, 4, 5, 7, 9: pure functions (`manilaTime`, `deriveDeliveryState`, label render, `extractProviderId`, `segmentMessage`, `selectDue`).
+- Properties 2, 3, 4, 5, 7, 9: pure functions (`cebuTime`, `deriveDeliveryState`, label render, `extractProviderId`, `segmentMessage`, `selectDue`).
 - Properties 1, 6, 8, 10, 12, 13, 14: `send` takes an injected `request`, and `dispatch`, `retry` and `pollStatuses` take the existing test database (`createTestDatabase`) with `send` mocked, as the existing tests do. Poll tests inject `request`, `clock` and a status configuration. Real SMS calls are never made.
 - Property 11: the test database. Insert generated legacy rows, run the migration function twice, compare snapshots.
 

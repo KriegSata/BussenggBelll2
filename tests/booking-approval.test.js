@@ -25,6 +25,7 @@ test('new bookings require a method and Accounting approval with or without a de
       percentage=deposit;
       const result=await bookings.book(db,{...body,guests,paymentMethod:method});
       assert.equal(result.paymentState,expected);
+      assert.match(result.reference,/^TB-[A-F0-9]{8}$/);
       assert.equal(inserted[17],method);
       assert.equal(inserted[18],expected==='SUBMITTED'?0:null);
       assert.equal(result.expiresAt===null,expected==='SUBMITTED');

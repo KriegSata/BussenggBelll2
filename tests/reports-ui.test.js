@@ -198,7 +198,7 @@ test('report charts receive the selected period and current waste data on every 
   assert.match(metrics, /Previous: 1 kg/);
   assert.match(ui.node('#reports-eod-alert-text').textContent, /Waste up 100.0%/);
   assert.equal(ui.node('#review-report-eods').hidden, true);
-  assert.match(ui.node('#reports-status').textContent, /^Last updated .*\(Manila\)$/);
+  assert.match(ui.node('#reports-status').textContent, /^Last updated .*\(Cebu\)$/);
  });
  test('custom dates apply to all period-based requests; invalid ranges cannot export stale data', async () => {
   const ui = harness(); ui.node('#reports-period').value = 'custom';

@@ -74,6 +74,6 @@ async function detail(db,itemId,period,instant=new Date()) {
   return {item,period,start:range.start,end:range.end,series:points,priceHistory,hasData:rows.length>0,
     metrics,
     totals:{...totals,variance:Math.round((totals.actual-totals.estimated)*100)/100},
-    note:`Actual invoice price per ${item.unit}. Times are in Manila; invoices without a recorded time are placed at the start of their date. Each point is an invoice, and lines connect recorded prices. Total cost and purchased weight use the selected invoice dates; wastage uses discard dates recorded for this item. Separate fees and discounts are excluded.`};
+    note:`Actual invoice price per ${item.unit}. Times are in Cebu; invoices without a recorded time are placed at the start of their date. Each point is an invoice, and lines connect recorded prices. Total cost and purchased weight use the selected invoice dates; wastage uses discard dates recorded for this item. Separate fees and discounts are excluded.`};
 }
 module.exports={install,summary,detail,chartRange};

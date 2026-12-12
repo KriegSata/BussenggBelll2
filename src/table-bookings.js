@@ -126,7 +126,7 @@ async function book(db, body) {
   const pricing=require('./booking-payment').price(date,guests,config.depositPercentage);
   const paymentState=pricing.downPayment>0?'AWAITING':'SUBMITTED';
   const expiresAt=pricing.downPayment>0?(await db.prepare("SELECT CURRENT_TIMESTAMP + INTERVAL '30 minutes' AS deadline").get()).deadline:null;
-  const reference = 'TB-' + randomUUID().toUpperCase();
+  const reference = await require('./booking-reference').bookingReference(db);
   let parentId,remaining=guests;
   for (const [index,table] of allocation.entries()) {
     const seats=Math.min(remaining,table.available_seats);remaining-=seats;

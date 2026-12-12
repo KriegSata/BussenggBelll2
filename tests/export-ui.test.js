@@ -66,7 +66,7 @@ test('Print / Save PDF includes kitchen movements and handles an empty selection
   const finish = await h.config().prepare({sections:['kitchenMovements'],from:'2026-11-01',to:'2026-11-03'});
   await finish();
   assert.match(h.printed(), /Kitchen Movements/);
-  assert.match(h.printed(), /Date \/ time \(Manila\)/);
+  assert.match(h.printed(), /Date \/ time \(Cebu\)/);
   assert.match(h.printed(), /No records for this selection/);
   const accountant = harness('ACCOUNTANT');accountant.ui.open('reports','xlsx');
   assert.ok(!accountant.config().sections.some(row => row.id === 'kitchenMovements'));

@@ -278,7 +278,7 @@ function overviewStockItems() {
 }
 function renderStockOverview() {
   const items = overviewStockItems();
-  $('#stock-overview-date').textContent = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) + ' · Manila';
+  $('#stock-overview-date').textContent = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) + ' · Cebu';
   $('#stock-overview-table').innerHTML = ['raw food', 'grocery (food & non-food)'].map(bucket => {
     const expanded = expandedOverviewBuckets.has(bucket);
     const id = bucket === 'raw food' ? 'show-raw-stocks' : 'show-grocery-stocks';
@@ -1414,7 +1414,7 @@ function renderActivity(page = state.activityPage || 1) {
     const eligible = receipt.reversible && !reversed.has(receipt.id) && (receipt.actor_id === state.user.id || ['OWNER', 'MANAGER'].includes(state.user.role));
     const timestamp=new Date(receipt.created_at).toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'});
     const subject=escapeHTML(receipt.action.replaceAll('_',' '));
-    return `<article class="approval-row activity-row ${seen.has(String(receipt.id))?'approval-seen':'approval-unseen'} ${reversed.has(receipt.id)?'reversed':''}"><input type="checkbox" data-select-activity="${receipt.id}" aria-label="Select ${escapeHTML(receipt.receipt_number)}"><div class="approval-row-content"><button type="button" class="approval-open activity-open" data-open-activity="${receipt.id}" aria-haspopup="dialog"><span class="approval-subject activity-subject"><strong>${subject}${reversed.has(receipt.id)?' · Undone':''}</strong><span class="approval-reference">${escapeHTML(receipt.source_reference)}</span><span class="approval-preview activity-preview">${escapeHTML(receipt.actor_name||receipt.actor_id)}${receipt.service?' · '+escapeHTML(receipt.service):''}</span></span><span class="approval-amount activity-quantity">${Number(receipt.kilos)||takeoutItem ? receiptQuantity : '—'}</span><time datetime="${escapeHTML(receipt.created_at)}">${escapeHTML(timestamp)}</time></button><div class="activity-detail" hidden><h3>${subject} · ${receiptQuantity}${reversed.has(receipt.id)?' · Undone':''}</h3><dl class="activity-metadata"><dt>Person</dt><dd>${escapeHTML(receipt.actor_name||receipt.actor_id)}</dd><dt>UserID</dt><dd>${escapeHTML(receipt.actor_id)}</dd><dt>Reference</dt><dd>${escapeHTML(receipt.source_reference)}</dd><dt>Station</dt><dd>${escapeHTML(receipt.station)}</dd>${receipt.service?'<dt>Service</dt><dd>'+escapeHTML(receipt.service)+'</dd>':''}<dt>Date / time (Manila)</dt><dd>${escapeHTML(new Date(receipt.created_at).toLocaleString('en-PH',{timeZone:'Asia/Manila'}))}</dd><dt>Receipt</dt><dd>${escapeHTML(receipt.receipt_number)}</dd>${receipt.correction_of?'<dt>Linked receipt</dt><dd>#'+escapeHTML(receipt.correction_of)+'</dd>':''}</dl>${receipt.condition?'<p>'+escapeHTML(receipt.condition)+'</p>':''}<div class="actions">${eligible?`<button type="button" class="secondary" data-undo="${receipt.id}">Undo entry</button>`:''}${!receipt.correction_of?`<button type="button" class="text-button" data-correct="${receipt.id}">Add correction note</button>`:''}</div></div></div></article>`;
+    return `<article class="approval-row activity-row ${seen.has(String(receipt.id))?'approval-seen':'approval-unseen'} ${reversed.has(receipt.id)?'reversed':''}"><input type="checkbox" data-select-activity="${receipt.id}" aria-label="Select ${escapeHTML(receipt.receipt_number)}"><div class="approval-row-content"><button type="button" class="approval-open activity-open" data-open-activity="${receipt.id}" aria-haspopup="dialog"><span class="approval-subject activity-subject"><strong>${subject}${reversed.has(receipt.id)?' · Undone':''}</strong><span class="approval-reference">${escapeHTML(receipt.source_reference)}</span><span class="approval-preview activity-preview">${escapeHTML(receipt.actor_name||receipt.actor_id)}${receipt.service?' · '+escapeHTML(receipt.service):''}</span></span><span class="approval-amount activity-quantity">${Number(receipt.kilos)||takeoutItem ? receiptQuantity : '—'}</span><time datetime="${escapeHTML(receipt.created_at)}">${escapeHTML(timestamp)}</time></button><div class="activity-detail" hidden><h3>${subject} · ${receiptQuantity}${reversed.has(receipt.id)?' · Undone':''}</h3><dl class="activity-metadata"><dt>Person</dt><dd>${escapeHTML(receipt.actor_name||receipt.actor_id)}</dd><dt>UserID</dt><dd>${escapeHTML(receipt.actor_id)}</dd><dt>Reference</dt><dd>${escapeHTML(receipt.source_reference)}</dd><dt>Station</dt><dd>${escapeHTML(receipt.station)}</dd>${receipt.service?'<dt>Service</dt><dd>'+escapeHTML(receipt.service)+'</dd>':''}<dt>Date / time (Cebu)</dt><dd>${escapeHTML(new Date(receipt.created_at).toLocaleString('en-PH',{timeZone:'Asia/Manila'}))}</dd><dt>Receipt</dt><dd>${escapeHTML(receipt.receipt_number)}</dd>${receipt.correction_of?'<dt>Linked receipt</dt><dd>#'+escapeHTML(receipt.correction_of)+'</dd>':''}</dl>${receipt.condition?'<p>'+escapeHTML(receipt.condition)+'</p>':''}<div class="actions">${eligible?`<button type="button" class="secondary" data-undo="${receipt.id}">Undo entry</button>`:''}${!receipt.correction_of?`<button type="button" class="text-button" data-correct="${receipt.id}">Add correction note</button>`:''}</div></div></div></article>`;
   }).join('') : `<p class="card muted">${state.activityReceipts.length ? 'No receipts match these filters.' : 'No activity yet. Saved handoffs will appear here.'}</p>`;
   if(filtered.length) {
     const pages=[...new Set([1,page-1,page,page+1,totalPages])].filter(number=>number>=1&&number<=totalPages).sort((a,b)=>a-b);
@@ -1599,6 +1599,29 @@ function renderEodSpoilage(report) {
     return `<label class="eod-spoilage-option"><input type="checkbox" data-spoilage-log="${row.service_log_id}" ${selected.has(row.service_log_id) && (locked || !unavailable) ? 'checked' : ''} ${locked || unavailable ? 'disabled' : ''}><span><strong>${escapeHTML(row.name)} · ${escapeHTML(kg(row.kilos))}</strong><br>${escapeHTML(row.reason)}<br><small>${escapeHTML(row.source_reference)} · ${escapeHTML(row.service || 'Unspecified service')}${row.reversed ? ' · Reversed' : ''}${unavailable && !locked ? ' · Unavailable; excluded from this correction' : ''}</small></span></label>`;
   }).join('') || '<p class="muted">No eligible spoilage logs for this date and service.</p>';
 }
+function eodDetailsHTML(payload = {}, role = '') {
+  const label = key => ({cashCount:'Cash total',bankTotal:'Bank total',gcashTotal:'GCash total',otherTotal:'Other payments',variance:'Variance',reconciliationNotes:'Reconciliation notes',pendingItems:'Pending for next shift',paymentMethods:'Payment methods',activePaymentMethod:'Selected payment method'}[key] || key.replace(/([a-z])([A-Z])/g,'$1 $2').replaceAll('_',' '));
+  const money = value => value === '' || value == null || !Number.isFinite(Number(value)) ? '—' : '₱' + Number(value).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const method = value => ({BANK:'Bank transfer',GCASH:'GCash',CASH:'Cash',CARD:'Card',GIFT_COUPON:'Gift Coupon',OTHER:'Other',NONE:'No payments'}[value] || value || '—');
+  const time = value => {const date=new Date(value);return value && Number.isFinite(date.getTime()) ? date.toLocaleString('en-PH',{timeZone:'Asia/Manila',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '—';};
+  const valueHTML = value => {
+    if(value == null || value === '')return '<span class="muted">Not provided</span>';
+    if(Array.isArray(value))return value.length ? '<ul class="eod-value-list">'+value.map(item=>'<li>'+valueHTML(item)+'</li>').join('')+'</ul>' : '<span class="muted">No entries</span>';
+    if(typeof value === 'object')return '<dl class="report-eod-fields">'+Object.entries(value).map(([key,item])=>'<div><dt>'+escapeHTML(label(key))+'</dt><dd>'+valueHTML(item)+'</dd></div>').join('')+'</dl>';
+    return escapeHTML(value);
+  };
+  let html='';
+  const totals=['cashCount','bankTotal','gcashTotal','otherTotal','variance'].filter(key=>payload[key] !== '' && payload[key] != null);
+  if(totals.length)html='<div class="eod-review-totals">'+totals.map(key=>'<div class="eod-review-total"><span>'+escapeHTML(label(key))+'</span><strong>'+escapeHTML(money(payload[key]))+'</strong>'+(key==='variance'?'<small>'+escapeHTML(Number(payload[key])===0?'Balanced':Number(payload[key])<0?'Short':'Over')+'</small>':'')+'</div>').join('')+'</div>';
+  const activity=payload.activity;
+  if(Array.isArray(activity) && activity.length && (role==='ACCOUNTANT' || activity.some(row=>row && 'amount' in row))) {
+    html+='<section class="eod-review-section"><h4>Payment activity <span class="muted">('+activity.length+')</span></h4><div class="eod-review-table"><table><thead><tr><th scope="col">Payment / purchase</th><th scope="col">Supplier</th><th scope="col">Method</th><th scope="col">Amount</th><th scope="col">Status</th><th scope="col">Timeline · Cebu</th></tr></thead><tbody>'+activity.map(row=>'<tr><td><strong>'+escapeHTML(row.reference||'—')+'</strong><small>'+escapeHTML(row.purchase_reference||'')+'</small></td><td>'+escapeHTML(row.supplier_name||'—')+'</td><td>'+escapeHTML(method(row.method))+'</td><td class="eod-review-money">'+escapeHTML(money(row.amount))+'</td><td><span class="eod-review-pill">'+escapeHTML(String(row.status||'Not recorded').replaceAll('_',' ').toLowerCase())+'</span></td><td><small>Entered '+escapeHTML(time(row.created_at))+'</small><small>Approved '+escapeHTML(time(row.approved_at))+'</small><small>Released '+escapeHTML(time(row.released_at))+'</small></td></tr>').join('')+'</tbody></table></div></section>';
+  } else if(activity)html+='<section class="eod-review-section"><h4>Activity</h4>'+valueHTML(activity)+'</section>';
+  const skipped=new Set([...totals,'activity','deliveries','activePaymentMethod']);
+  const fields=Object.entries(payload).filter(([key,value])=>!skipped.has(key) && value != null && value !== '');
+  if(fields.length)html+='<dl class="report-eod-fields eod-review-notes">'+fields.map(([key,value])=>'<div><dt>'+escapeHTML(label(key))+'</dt><dd>'+(key==='paymentMethods'?escapeHTML(String(value).split(',').map(method).join(', ')):valueHTML(value))+'</dd></div>').join('')+'</dl>';
+  return html || '<p class="muted">No reconciliation details recorded.</p>';
+}
 function eodHistoryHTML(history) {
   if (!history?.revisions?.length) return '';
   return `<section class="card"><h3>Saved EOD history</h3>${history.revisions.map(revision => {
@@ -1608,9 +1631,9 @@ function eodHistoryHTML(history) {
       ${reportTable(stock.items, [['Item', 'name'], ['Unit', 'unit'], ['On hand', 'on_hand'], ['Reserved', 'reserved'], ['Available', 'available'], ['Freezer allocation', 'recorded_freezer_allocation']])}
       <h4>Cooked batch freezer allocations (kg)</h4>${reportTable(stock.batches, [['Batch', 'reference'], ['Dish', 'name'], ['Allocation (kg)', 'recorded_freezer_allocation']])}`
       : '<p>Historical stock balances unavailable. No current stock has been substituted.</p>';
-    return `<details open><summary>Revision ${escapeHTML(revision.revision_number)}${revision.legacy_baseline ? ' - Legacy baseline (earlier history unavailable)' : ''} - ${escapeHTML(revision.captured_at)}</summary>
+    return `<details><summary>Revision ${escapeHTML(revision.revision_number)}${revision.legacy_baseline ? ' - Legacy baseline (earlier history unavailable)' : ''} - ${escapeHTML(revision.captured_at)}</summary>
       <p>Submitted by ${escapeHTML(revision.actor_id)} - ${escapeHTML(snapshot.status)}${revision.legacy_baseline ? ' - Baseline captured on upgrade; original submission: ' + escapeHTML(snapshot.created_at) : ''}</p>
-      ${Object.entries(snapshot.payload || {}).filter(([key]) => !['activity', 'deliveries'].includes(key)).map(([key, value]) => `<p><strong>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}:</strong> ${escapeHTML(typeof value === 'object' ? JSON.stringify(value) : value ?? '')}</p>`).join('')}
+      ${eodDetailsHTML(snapshot.payload || {}, snapshot.role)}
       ${snapshot.reviewer_note ? `<p>Saved review note: ${escapeHTML(snapshot.reviewer_note)}</p>` : ''}
       <h4>Submitted spoilage snapshot</h4>${spoilageTable(revision.spoilage_snapshot)}${balances}
       <h4>Review history</h4>${reportTable(history.reviews.filter(event => event.revision_id === revision.id), [['Action', 'action'], ['Reviewer', 'reviewer_id'], ['Note', 'note'], ['Time', 'created_at']])}</details>`;
@@ -1735,7 +1758,7 @@ function renderEodInbox(reports) {
   const roleLabel = { WAITER: 'Waiter', KITCHEN: 'Kitchen', ACCOUNTANT: 'Accountant' };
   list.innerHTML = ordered.length ? ordered.map(report => {
     const payload = report.payload || {};
-    const details = `<dl class="report-eod-fields">${Object.entries(payload).filter(([key]) => !['activity', 'deliveries'].includes(key)).map(([key, value]) => `<div><dt>${escapeHTML(key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`))}</dt><dd>${escapeHTML(value && typeof value === 'object' ? JSON.stringify(value, null, 2) : value ?? '—')}</dd></div>`).join('')}</dl>`
+    const details = eodDetailsHTML(payload, report.role)
       + (report.role === 'ACCOUNTANT' ? '' : `<h4>Linked spoilage</h4><div class="table-card">${spoilageTable(report.spoilage || [])}</div>`);
     const date = new Date(`${String(report.report_date).slice(0, 10)}T00:00:00+08:00`);
     const dateLabel = Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', day: 'numeric', month: 'short' }) : report.report_date;
@@ -1840,39 +1863,39 @@ function renderKitchenMovementsDialog() {
   const from = $('#kitchen-movements-from').value, to = $('#kitchen-movements-to').value;
   const itemId = $('#kitchen-movements-item').value, action = $('#kitchen-movements-action').value;
   const filtered = kitchenMovementsCache.filter(row => (!itemId || String(row.itemId) === itemId) && (!action || row.action === action) &&
-    (!from || manilaDishDate(row.createdAt) >= from) && (!to || manilaDishDate(row.createdAt) <= to));
+    (!from || cebuDishDate(row.createdAt) >= from) && (!to || cebuDishDate(row.createdAt) <= to));
   $('#kitchen-movements-dialog-table').innerHTML = kitchenMovementsTable(filtered);
   $('#kitchen-movements-dialog-status').textContent = `${filtered.length} transfers shown.`;
 }
 function batchCode(batchId) {
   return `B-${Number(batchId).toString(36).toUpperCase().padStart(4, '0')}`;
 }
-function manilaDishDate(value = new Date()) {
+function cebuDishDate(value = new Date()) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return '';
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 let dishStatusDate = '';
 function refreshDishStatusDate() {
-  if (state.task === 'dishes' && dishStatusDate !== manilaDishDate()) loadDishStatus();
+  if (state.task === 'dishes' && dishStatusDate !== cebuDishDate()) loadDishStatus();
 }
 async function loadDishStatus() {
   if (!oversightRoles.includes(state.user.role)) return;
   const userId = state.user.id;
-  dishStatusDate = manilaDishDate();
+  dishStatusDate = cebuDishDate();
   $('#dish-status-message').textContent = 'Loading today’s dish allocations…';
   $('#dish-status-table').innerHTML = '';
   try {
     const { batches: allBatches } = await api('/api/cooked-batches');
     if (state.user.id !== userId) return;
-    const today = manilaDishDate();
+    const today = cebuDishDate();
     dishStatusDate = today;
-    const batches = allBatches.filter(batch => manilaDishDate(batch.created_at) === today);
+    const batches = allBatches.filter(batch => cebuDishDate(batch.created_at) === today);
     $('#dish-status-table').innerHTML = reportTable(batches, [
       ['Dish', 'name'], ['Batch', 'id', batchCode], ['Cooked at', 'created_at', value => new Date(value).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })],
       ['Service', 'service'], ['Display', 'display', kg], ['Standby', 'standby', kg], ['Freezer', 'freezer', kg]
     ], 'No cooked batches today. Today’s cooking logs will appear here.');
-    $('#dish-status-message').textContent = `${batches.length} batch${batches.length === 1 ? '' : 'es'} shown for today (${today}, Manila). Quantities are in kilograms.`;
+    $('#dish-status-message').textContent = `${batches.length} batch${batches.length === 1 ? '' : 'es'} shown for today (${today}, Cebu). Quantities are in kilograms.`;
   } catch (error) {
     if (state.user.id !== userId) return;
     $('#dish-status-message').textContent = error.status === 404
@@ -1912,7 +1935,7 @@ function updateReportTimestamp() {
     timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
   }).format(new Date(reportUpdatedAt)) : '';
-  const lastUpdate = timestamp ? `Last updated ${timestamp} (Manila)` : '';
+  const lastUpdate = timestamp ? `Last updated ${timestamp} (Cebu)` : '';
   const progress = reportRefreshing ? 'Refreshing reports…' : reportLoadError;
   $('#reports-status').textContent = [lastUpdate, progress].filter(Boolean).join(' · ') || 'Reports have not loaded yet.';
 }
@@ -2804,7 +2827,7 @@ $('#install-button').addEventListener('click', async () => { if (installPrompt) 
 const reportTables = createReportTables({ $, escapeHTML });
 const reportCharts = createReportCharts({ $, $$, escapeHTML, kg });
 const itemCostChart = createItemCostChart({ api, state, $, $$, escapeHTML });
-const exportUI = createExportUI({ api, state, $, escapeHTML, today: manilaDishDate });
+const exportUI = createExportUI({ api, state, $, escapeHTML, today: cebuDishDate });
 const takeout = createTakeoutUI({ api, state, $, $$, escapeHTML, requestMoney, confirmAction, refreshStock, id });
 const deliveryOrders = createDeliveryOrders({api,state,$,$$,escapeHTML,renderDeliveryRows,deliveryRows,saveDraft,updateSummary,confirmAction,feedback,store,key});
 const tableBookings = createTableBookings({root:$('#table-bookings-root'),request:api,staff:true,active:()=>state.task==='bookings'&&['WAITER','MANAGER','OWNER'].includes(state.user?.role)});

@@ -111,7 +111,7 @@ function createItemCostChart({api,state,$,$$,escapeHTML:esc}) {
       if(token!==requestId||actor!==state.user.id||!dialog.open)return;
       if(!cached)cache.set(key,{at:Date.now(),data});
       $('#item-cost-title').textContent=data.item.name;
-      const range=calendarDate(data.start)+' – '+calendarDate(data.end)+' · Manila';
+      const range=calendarDate(data.start)+' – '+calendarDate(data.end)+' · Cebu';
       $('#item-cost-range-label').textContent=range;$('#item-cost-date-range').textContent=range;
       status.textContent=range;status.hidden=true;
       renderMetrics(data);draw(data);renderHistory(data);$('#item-cost-note').textContent=data.note;
@@ -126,7 +126,7 @@ function createItemCostChart({api,state,$,$$,escapeHTML:esc}) {
   $('#cost-table').addEventListener('click',event=>{
     const button=event.target.closest('[data-item-cost]');if(!button||state.busy)return;
     itemId=Number(button.dataset.itemCost);period='monthly';trigger=button;
-    $('#item-cost-title').textContent=button.textContent.trim();$('#item-cost-range-label').textContent='Date range · Manila';
+    $('#item-cost-title').textContent=button.textContent.trim();$('#item-cost-range-label').textContent='Date range · Cebu';
     $('#item-cost-note').textContent='';dialog.showModal();load();
   });
   $$('[data-item-cost-period]').forEach(button=>button.addEventListener('click',()=>{if(itemId&&period!==button.dataset.itemCostPeriod){period=button.dataset.itemCostPeriod;load();}}));

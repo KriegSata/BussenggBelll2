@@ -571,7 +571,7 @@ test('all reports work for accountants and reject invalid periods', async () => 
   assert.equal((await request('/api/reports/inventory-turnover?period=daily')).body.days, 1);
 });
 
-test('waste totals and trend exclude reversals and honor Manila calendar days', async () => {
+test('waste totals and trend exclude reversals and honor Cebu calendar days', async () => {
   const created = await request('/api/service-logs', { method: 'POST', body: JSON.stringify({ kind: 'LEFTOVER', stockItemId: 5, kilos: 3, decision: 'DISCARD', reason: 'report test' }) });
   const before = (await request('/api/reports/waste?period=daily')).body;
   await request(`/api/custody/${created.body.receipt.id}/undo`, { method: 'POST' });
@@ -625,7 +625,7 @@ test("backup routes are restricted and reject path traversal", async () => {
   assert.equal(missing.response.status, 404);
 });
 
-test('payments filter inclusive Manila dates before returning five records per page', async () => {
+test('payments filter inclusive Cebu dates before returning five records per page', async () => {
   const purchase = await request('/api/purchases', { method: 'POST', body: JSON.stringify({ items: [{ stockItemId: 1, kilos: 1, estimatedPrice: 100 }] }) });
   assert.equal(purchase.response.status, 201);
   const dates = ['2000-12-31T15:59:59Z', '2000-12-31T16:00:00Z', '2001-01-01T01:00:00Z', '2001-01-01T02:00:00Z', '2001-01-01T03:00:00Z', '2001-01-01T04:00:00Z', '2001-01-01T15:59:59Z', '2001-01-01T16:00:00Z'];

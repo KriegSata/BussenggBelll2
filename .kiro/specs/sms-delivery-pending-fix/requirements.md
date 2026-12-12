@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Booking confirmation SMS messages sent through SMS API PH remain "pending" with an empty gateway response, and a message sent at 12:03 PM appears as 8:03 PM. The provider returns `createdAt` and `updatedAt` values that contain Manila local time labeled as UTC. The current Booking_SMS_Service marks a booking SMS as `SENT` as soon as the provider acknowledges submission, which the accountant view presents as confirmed delivery. The service also discards any provider message ID because the provider's quickstart does not document one.
+Booking confirmation SMS messages sent through SMS API PH remain "pending" with an empty gateway response, and a message sent at 12:03 PM appears as 8:03 PM. The provider returns `createdAt` and `updatedAt` values that contain Cebu local time labeled as UTC. The current Booking_SMS_Service marks a booking SMS as `SENT` as soon as the provider acknowledges submission, which the accountant view presents as confirmed delivery. The service also discards any provider message ID because the provider's quickstart does not document one.
 
 This feature makes the application report delivery state truthfully and independently of provider timestamps. The Booking_SMS_Service will capture provider message IDs from the send response, including one ID per segment of a multi-segment message. It will poll the provider for status when a status endpoint exists, and otherwise report "accepted, delivery unconfirmed". It will add new delivery states through a database migration, keep the existing send endpoint, and update `docs/SMS-PROVIDER-ISSUE.md` as a report to the provider.
 
@@ -36,7 +36,7 @@ This feature makes the application report delivery state truthfully and independ
 
 1. WHEN the Provider accepts a Segment, THE Booking_SMS_Service SHALL record Sent_At from the application server clock.
 2. THE Booking_SMS_Service SHALL exclude Provider_Timestamp values from every stored or displayed SMS time.
-3. THE Accountant_View SHALL display Sent_At in the Asia/Manila time zone.
+3. THE Accountant_View SHALL display Sent_At in the Cebu (UTC+8) time zone.
 4. WHEN a message is accepted at 04:03 UTC, THE Accountant_View SHALL display 12:03 PM.
 
 ### Requirement 2: Truthful delivery state
@@ -131,7 +131,7 @@ This feature makes the application report delivery state truthfully and independ
 
 #### Acceptance Criteria
 
-1. THE Provider_Report SHALL describe the timestamp defect: the Provider_Timestamp for a message sent at 12:03 PM Asia/Manila is labeled UTC and displays as 8:03 PM.
+1. THE Provider_Report SHALL describe the timestamp defect: the Provider_Timestamp for a message sent at 12:03 PM Cebu (UTC+8) is labeled UTC and displays as 8:03 PM.
 2. THE Provider_Report SHALL state that messages remain `pending` with an empty gateway response.
 3. THE Provider_Report SHALL ask the Provider to document the message ID field in the Send_Endpoint response.
 4. THE Provider_Report SHALL ask the Provider to document a status endpoint, its path, and its status values.

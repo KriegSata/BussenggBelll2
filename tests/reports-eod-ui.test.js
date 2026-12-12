@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
-const code = source.slice(source.indexOf('function renderEodInbox('), source.indexOf('async function loadOverview('));
+const code = source.slice(source.indexOf('function eodDetailsHTML('),source.indexOf('function eodHistoryHTML(')) + source.slice(source.indexOf('function renderEodInbox('), source.indexOf('async function loadOverview('));
 const reports = [
   { id: 1, role: 'WAITER', status: 'REVIEWED', submitted_by_name: 'Reviewed Person', report_date: '2026-11-09', service: 'LUNCH', reference: 'EOD-1', payload: {} },
   { id: 2, role: 'KITCHEN', status: 'SUBMITTED', submitted_by_name: '<Pending Person>', report_date: '2026-11-09', service: 'DINNER', reference: 'EOD-2', payload: { notes: '<script>alert(1)</script>' }, history: { revisions: [{ id: 27 }] } }
@@ -64,4 +64,26 @@ test('a failed review keeps the note for retry and restores controls', async () 
   assert.equal(ui.node('[data-eod-note="2"]').value, 'Keep this note');
   assert.equal(ui.context.state.busy, false); assert.equal(ui.node('#station-select').disabled, false);
   assert.match(ui.node('#eod-review-message').textContent, /offline/);
+});
+
+test('accountant EOD presents totals and payment activity without raw JSON or redundant fields',()=>{
+  const ui=harness();
+  ui.context.renderEodInbox([{...reports[0],role:'ACCOUNTANT',payload:{
+    bankTotal:5100,cashCount:'',gcashTotal:'',variance:0,paymentMethods:'BANK',activePaymentMethod:'BANK',
+    reconciliationNotes:'Settled <invoice>',pendingItems:'Next supplier invoice',
+    activity:[{reference:'PAY-123',purchase_reference:'PR-456',supplier_name:'<Supplier>',amount:5100,method:'BANK',status:'RELEASED',created_at:'2026-12-05T06:34:33Z',approved_at:'2026-12-05T06:34:47Z',released_at:'2026-12-05T06:35:09Z'}]
+  }}]);
+  const html=ui.node('#eod-inbox-list').innerHTML;
+  assert.match(html,/₱5,100\.00/);assert.match(html,/Balanced/);
+  assert.match(html,/<table>/);assert.match(html,/PAY-123/);assert.match(html,/PR-456/);
+  assert.match(html,/Bank transfer/);assert.match(html,/released/);assert.match(html,/Entered/);assert.match(html,/Approved/);assert.match(html,/Released/);
+  assert.match(html,/&lt;Supplier&gt;/);assert.match(html,/Settled &lt;invoice&gt;/);
+  assert.doesNotMatch(html,/"amount"|supplier_name|activePaymentMethod|Cash total|GCash total/);
+});
+
+test('structured legacy fields remain readable and escaped',()=>{
+  const ui=harness();
+  const html=ui.context.eodDetailsHTML({notes:{message:'<unsafe>',items:['A','B']},variance:'0'});
+  assert.match(html,/&lt;unsafe&gt;/);assert.match(html,/<ul/);
+  assert.match(html,/₱0\.00/);assert.doesNotMatch(html,/\[object Object\]|"message"/);
 });

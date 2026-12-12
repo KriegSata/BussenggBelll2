@@ -120,16 +120,16 @@ The implementation language is JavaScript on Node with PostgreSQL, using `node:t
 
   - [ ] 6.2 Update `public/booking-payments.js`
     - Replace labels with `SMS_LABELS` from the design: "Accepted, delivery unconfirmed" (also for legacy `SENT`), "Delivered", "Delivery failed"
-    - Add `manilaTime` using `Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })` and show it beside the label
+    - Add `cebuTime` using `Intl.DateTimeFormat('en-US', { timeZone: 'Cebu (UTC+8)', dateStyle: 'medium', timeStyle: 'short' })` and show it beside the label
     - Show "n / total messages accepted" only when `segments_total > 1`
     - Ensure the `ACCEPTED_UNCONFIRMED` cell contains neither "Sent" nor "Delivered" and has no retry control
     - Show the Retry SMS control with the duplicate-risk acknowledgment for `DELIVERY_FAILED`, as for `UNKNOWN`
-    - Export `manilaTime` and the render helper so tests can load them
+    - Export `cebuTime` and the render helper so tests can load them
     - _Requirements: 1.3, 1.4, 2.3, 2.4, 2.5, 2.6, 4.6, 7.1, 7.2_
 
-  - [ ]* 6.3 Write property test for Manila time
+  - [ ]* 6.3 Write property test for Cebu time
     - Create `tests/booking-payments-time.property.test.js`
-    - **Property 2: Manila display of Sent_At**
+    - **Property 2: Cebu display of Sent_At**
     - Normalize whitespace (U+202F before "PM") before comparing; include the 04:03 UTC to 12:03 PM example
     - **Validates: Requirements 1.3, 1.4**
 
@@ -149,12 +149,12 @@ The implementation language is JavaScript on Node with PostgreSQL, using `node:t
 
 - [ ] 8. Update documentation
   - [ ] 8.1 Update `docs/SMS-PROVIDER-ISSUE.md`
-    - Keep existing content and add sections: timestamp defect (12:03 PM Asia/Manila shown as 8:03 PM), messages stay `pending` with an empty gateway response, requests to document the message ID field, a status endpoint with path, authentication and values, whether email and push fallback can be disabled, whether a pending message can be retried without a duplicate, the application workaround, and the Status_Endpoint discovery outcome from the design
+    - Keep existing content and add sections: timestamp defect (12:03 PM Cebu (UTC+8) shown as 8:03 PM), messages stay `pending` with an empty gateway response, requests to document the message ID field, a status endpoint with path, authentication and values, whether email and push fallback can be disabled, whether a pending message can be retried without a duplicate, the application workaround, and the Status_Endpoint discovery outcome from the design
     - Include no API key, recipient phone number or user ID
     - _Requirements: 8.4, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.8_
 
   - [ ] 8.2 Update `docs/BOOKING-PAYMENTS.md`
-    - Replace "Accepted by provider" with "Accepted, delivery unconfirmed" and describe the new states, Manila time display and dormant poller
+    - Replace "Accepted by provider" with "Accepted, delivery unconfirmed" and describe the new states, Cebu time display and dormant poller
     - _Requirements: 2.3, 5.6_
 
   - [ ]* 8.3 Write a test for the provider report

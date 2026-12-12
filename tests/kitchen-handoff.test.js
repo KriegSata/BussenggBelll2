@@ -46,7 +46,7 @@ test('totals isolate items, services, non-refill events, and non-participant rol
   assert.equal(result.body.handoff.releasedKilos, 0); assert.equal(result.body.handoff.receivedKilos, 2);
   assert.equal((await refill(id, 1, 'accountant-1')).status, 403);
 });
-test('Manila midnight boundary excludes the previous day, independent of UTC date', async () => {
+test('Cebu midnight boundary excludes the previous day, independent of UTC date', async () => {
   const id = await item();
   await db.prepare(`INSERT INTO service_logs (kind,stock_item_id,kilos,service,actor_id,created_at)
     VALUES ('REFILL',?,100,'LUNCH','kitchen-1', date_trunc('day', statement_timestamp() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila' - interval '1 second'),

@@ -158,7 +158,7 @@ async function getPayments(query) {
   return { result: await vm.runInNewContext(`(async () => {${route}})()`, context), queries };
 }
 
-test('server applies Manila date bounds before five-row pagination and clamps out-of-range pages', async () => {
+test('server applies Cebu date bounds before five-row pagination and clamps out-of-range pages', async () => {
   const { result, queries } = await getPayments('?from=2026-10-01&to=2026-10-21&page=2');
   assert.equal(result.status, 200);
   assert.equal(result.body.page, 2);

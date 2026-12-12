@@ -26,7 +26,7 @@ async function exportStock(db, user, range, selected) {
       const low = item => item.onHand - item.reserved <= item.reorderPoint;
       items.sort((a, b) => Number(low(b)) - Number(low(a)));
       sections.push({ title: `${title} — current balances`, headers: ['Item', 'Unit', 'On hand', 'Reserved', 'Available', 'Unit price (PHP)', 'Status'], rows: items.map(item => [item.name, item.unit, item.onHand, item.reserved, item.onHand - item.reserved, item.usualPrice, low(item) ? 'Reorder soon' : 'Available']) });
-      sections.push({ title: `${title} — stock movements`, headers: ['Date / time (Manila)', 'Item', 'Unit', 'Action', 'Quantity change', 'Reference'], rows: movements.filter(item => tracksStock(item.name) && bucket(item.category) === key).map(item => [item.created_at, item.name, item.unit, item.action, item.quantity, item.reference]) });
+      sections.push({ title: `${title} — stock movements`, headers: ['Date / time (Cebu)', 'Item', 'Unit', 'Action', 'Quantity change', 'Reference'], rows: movements.filter(item => tracksStock(item.name) && bucket(item.category) === key).map(item => [item.created_at, item.name, item.unit, item.action, item.quantity, item.reference]) });
     }
   }
   if (selected.includes('takeout')) {
@@ -35,7 +35,7 @@ async function exportStock(db, user, range, selected) {
     sections.push({ title: 'Available for takeout — current balances', headers: ['Food', 'Kind', 'Unit', 'Available', 'Unit price (PHP)', 'Status'], rows: items.map(item => [item.name, item.kind, item.unit, item.onHand, item.usualPrice, item.onHand <= item.reorderPoint ? 'Reorder soon' : 'Available']) });
     const movements = await db.prepare(`SELECT t.*, i.name FROM takeout_movements t JOIN takeout_items i ON i.id=t.takeout_item_id
       WHERE ${reportDate('t.created_at', range)} ${restricted ? 'AND i.visible=1 AND i.removed=0' : ''} ORDER BY t.created_at, t.id`).all();
-    sections.push({ title: 'Takeout — stock movements', headers: ['Date / time (Manila)', 'Food', 'Unit', 'Action', 'Quantity change', 'Cooked kilos', 'Note'], rows: movements.map(item => [item.created_at, item.name, item.unit, item.action, item.quantity, item.cooked_kilos, item.note]) });
+    sections.push({ title: 'Takeout — stock movements', headers: ['Date / time (Cebu)', 'Food', 'Unit', 'Action', 'Quantity change', 'Cooked kilos', 'Note'], rows: movements.map(item => [item.created_at, item.name, item.unit, item.action, item.quantity, item.cooked_kilos, item.note]) });
   }
   return { sections };
 }

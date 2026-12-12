@@ -264,7 +264,7 @@ test('saved history shows legacy labels, per-item units and review notes with es
   });
   vm.runInContext(app.slice(app.indexOf('function reportTable('), app.indexOf('let reportLoad =')), context);
   vm.runInContext(app.slice(app.indexOf('function spoilageTable('), app.indexOf('function renderEodSpoilage(')), context);
-  vm.runInContext(app.slice(app.indexOf('function eodHistoryHTML('), app.indexOf('function renderEod(report)')), context);
+  vm.runInContext(app.slice(app.indexOf('function eodDetailsHTML('), app.indexOf('function renderEod(report)')), context);
   const revision = { id: 1, revision_number: 1, legacy_baseline: true, captured_at: '2026-11-02T08:00:00Z', actor_id: 'waiter-1', report_snapshot: { status: 'REVIEWED', created_at: '2020-01-01', payload: { spoiledFood: '<script>bad</script>' }, reviewer_note: 'Old note' }, spoilage_snapshot: [], stock_snapshot: null };
   const history = { revisions: [revision], reviews: [{ revision_id: 1, action: 'review', reviewer_id: 'manager-1', note: '<img>Accepted', created_at: '2026-11-02' }] };
   const legacy = context.eodHistoryHTML(history);
@@ -278,7 +278,7 @@ test('saved history shows legacy labels, per-item units and review notes with es
   assert.match(snapshot, /litre/);
   assert.match(snapshot, /not a verified physical closing count/);
   assert.match(snapshot, /recorded allocations/);
-  assert.match(snapshot, /details open/);
+  assert.match(snapshot, /<details>/);
   assert.match(app, /insertAdjacentHTML\('beforeend', eodHistoryHTML\(report.submission.history\)\)/);
   assert.doesNotMatch(app, /kg\(report.kitchen.(balance_left|freezer_balance)\)/);
 });

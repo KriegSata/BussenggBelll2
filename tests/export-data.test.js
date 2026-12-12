@@ -13,7 +13,7 @@ after(async () => { if (server) await new Promise(resolve => server.close(resolv
 const request = (url, role = 'owner-1') => fetch(base + url, { headers: { 'x-user-id': role } });
 const dates = 'period=custom&start=2025-02-10&end=2025-02-10';
 
-test('stock export returns all selected balances and only movements in inclusive Manila dates', async () => {
+test('stock export returns all selected balances and only movements in inclusive Cebu dates', async () => {
   const item = await db.prepare("INSERT INTO stock_items (name,category,on_hand,usual_price) VALUES ('Export test ingredient','raw food',12,25)").run();
   for (const [date, ref] of [['2025-02-09T15:59:59Z', 'BEFORE'], ['2025-02-09T16:00:00Z', 'START'], ['2025-02-10T15:59:59Z', 'END'], ['2025-02-10T16:00:00Z', 'AFTER']]) {
     await db.prepare("INSERT INTO inventory_ledger (stock_item_id,action,kilos,reference,actor_id,created_at) VALUES (?,'MANUAL_ADJUSTMENT',1,?,'owner-1',?)").run(item.lastInsertRowid, ref, date);

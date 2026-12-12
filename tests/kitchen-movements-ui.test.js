@@ -9,7 +9,7 @@ function harness(api){
   return nodes.get(selector);
  };
  const context=vm.createContext({api,$,state:{user:{id:'owner-1',role:'OWNER'}},oversightRoles:['OWNER','MANAGER'],escapeHTML:String,console,
-  manilaDishDate:value=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value))});
+  cebuDishDate:value=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value))});
  vm.runInContext(source.slice(source.indexOf('let kitchenMovementsCache ='),source.indexOf('function batchCode(')),context);
  return {context,$};
 }

@@ -81,7 +81,7 @@ test('empty batches and station switches do not display stale dish quantities', 
 });
 
 
-test('dish status uses Manila midnight and excludes previous and future dates', async () => {
+test('dish status uses Cebu midnight and excludes previous and future dates', async () => {
   const ui = harness();
   ui.context.api = async () => ({ batches: [
     { id: 1, name: 'Yesterday', created_at: '2026-10-20T15:59:59Z' },
@@ -95,7 +95,7 @@ test('dish status uses Manila midnight and excludes previous and future dates', 
   assert.ok(!html.includes('Yesterday') && !html.includes('Tomorrow'));
 });
 
-test('open dish status clears yesterday when the Manila date rolls over', async () => {
+test('open dish status clears yesterday when the Cebu date rolls over', async () => {
   const ui = harness();
   await ui.context.loadDishStatus();
   ui.context.state.task = 'dishes';

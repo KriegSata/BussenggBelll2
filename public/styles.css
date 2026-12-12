@@ -2109,3 +2109,29 @@ body:has(:is([data-panel="pendingInvoices"],[data-panel="editPrices"],[data-pane
 
 .booking-payment-method { display:block; margin:16px 0; font-size:.875rem; font-weight:600 }
 .booking-payment-method select { display:block; margin-top:6px; min-height:44px }
+
+/* Readable saved EOD reconciliation and payment activity. */
+.report-eod-content { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; }
+.report-eod-content>h4 { color:var(--text-muted); font-size:.75rem; font-weight:500; overflow-wrap:anywhere; margin-bottom:20px; }
+.eod-review-totals { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:0 0 24px; }
+.eod-review-total { display:flex; flex-direction:column; gap:6px; padding:16px; border:1px solid var(--border); border-radius:10px; background:#f7f9fc; }
+.eod-review-total>span { color:var(--text-muted); font-size:.75rem; }
+.eod-review-total>strong { font-size:1.35rem; line-height:1.25; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.eod-review-total>small { color:var(--text-muted); }
+.eod-review-section { margin:0 0 24px; }
+.eod-review-section>h4 { margin:0 0 12px; font-size:.9rem; }
+.eod-review-table { max-width:100%; overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+.eod-review-table table { width:100%; border-collapse:collapse; font-size:.8rem; margin:0; }
+.eod-review-table th { background:#f7f9fc; color:var(--text-muted); text-align:left; font-weight:600; }
+.eod-review-table th,.eod-review-table td { padding:12px 14px; border-bottom:1px solid var(--border); vertical-align:top; }
+.eod-review-table tr:last-child td { border-bottom:0; }
+.eod-review-table td small { display:block; margin-top:4px; color:var(--text-muted); white-space:nowrap; }
+.eod-review-table th:nth-child(4),.eod-review-money { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.eod-review-pill { display:inline-block; padding:4px 9px; border-radius:999px; background:var(--bg); color:var(--text); text-transform:capitalize; white-space:nowrap; }
+.eod-review-notes { border-top:1px solid var(--border); padding-top:20px; margin:0; gap:20px 28px; }
+.eod-review-notes dt { font-size:.75rem; text-transform:none; }
+.eod-review-notes dd { margin-top:8px; line-height:1.6; }
+.eod-value-list { padding-left:20px; margin:0; }
+.report-eod-content>.card { box-shadow:none; margin-top:24px; }
+@media(max-width:600px) { .report-eod-content { padding:14px; } .eod-review-totals { grid-template-columns:repeat(2,minmax(0,1fr)); } .eod-review-notes { grid-template-columns:1fr; } .eod-review-total { padding:12px; } .eod-review-total>strong { font-size:1.1rem; } }
+@media print { .eod-review-table { overflow:visible; } .eod-review-table td small { white-space:normal; } .eod-review-total,.eod-review-notes>div { break-inside:avoid; } }

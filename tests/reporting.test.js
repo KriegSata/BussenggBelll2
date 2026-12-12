@@ -4,7 +4,7 @@ const { reportRange } = require('../src/reporting');
 const { createTestDatabase } = require('./helpers/postgres');
 const range = (query, instant = '2026-11-09T16:00:00Z') => reportRange(new URL(`http://local/?${query}`), new Date(instant));
 
-test('periods include today in Manila and compare the immediately preceding equal number of days', () => {
+test('periods include today in Cebu and compare the immediately preceding equal number of days', () => {
   assert.deepEqual(range('period=weekly'), { period: 'weekly', days: 7, start: '2026-11-04', end: '2026-11-10', previous: { start: '2026-10-28', end: '2026-11-03' } });
   assert.equal(range('period=monthly').days, 30);
   assert.equal(range('period=quarterly').days, 90);
@@ -26,8 +26,8 @@ const custom = '?period=custom&start=2025-02-10&end=2025-02-11';
 async function log(kind, kilos, date, decision = null) {
   return (await db.prepare('INSERT INTO service_logs (kind,stock_item_id,kilos,service,decision,actor_id,created_at) VALUES (?,1,?,\'LUNCH\',?,\'waiter-1\',?)').run(kind, kilos, decision, date)).lastInsertRowid;
 }
-test('summary counts only cooked service and served takeout kilos, handles Manila boundaries and excludes reversals', async () => {
-  await log('DISPLAY', 2, '2025-02-09T16:00:00Z'); // Manila Feb 10, inclusive start
+test('summary counts only cooked service and served takeout kilos, handles Cebu boundaries and excludes reversals', async () => {
+  await log('DISPLAY', 2, '2025-02-09T16:00:00Z'); // Cebu Feb 10, inclusive start
   await log('REFILL', 3, '2025-02-11T15:59:59Z'); // inclusive end
   await log('DISPLAY', 8, '2025-02-09T15:59:59Z'); // previous period
   await log('DISPLAY', 50, '2025-02-11T16:00:00Z'); // outside both periods

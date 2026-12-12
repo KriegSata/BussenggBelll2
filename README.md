@@ -66,7 +66,7 @@ On the VPS, set `NODE_ENV=production`. This unconditionally disables shared-snap
 
 ### Automatic two-week replenishment
 
-Cooking and takeout preparation deduct raw ingredients, then check available stock against the item's reorder point. If it is at or below that point, a tentative replenishment request is calculated from **raw usage in the last 30 Manila calendar days**, including zero-activity days:
+Cooking and takeout preparation deduct raw ingredients, then check available stock against the item's reorder point. If it is at or below that point, a tentative replenishment request is calculated from **raw usage in the last 30 Cebu calendar days**, including zero-activity days:
 
 `quantity = round up(max(0, (raw usage / 30 × 14) − available stock − approved quantities still on order))`
 
@@ -86,9 +86,9 @@ Accountants may record a **cash advance** against an approved purchase before it
 
 Only released money reduces the displayed amount outstanding. Before an invoice is recorded, that amount uses the purchase estimate; afterward it uses the invoice total. Declined payments do not consume the authorization limit. Uploaded invoice files live in ignored `data/invoices/`; snapshot data retains invoice records and file references but excludes the attachments. Other machines can see the invoice details while the file itself may be unavailable.
 
-Record invoice also captures the invoice date, optional Manila time, quantity and actual unit price for each purchased item. Set quantity to zero to omit an item. Separate fees or discounts adjust the invoice total but do not change ingredient prices. Item lines plus that adjustment must match the total; quantities cannot exceed the order. Updating an invoice replaces its saved item lines and records the change in audit history.
+Record invoice also captures the invoice date, optional Cebu time, quantity and actual unit price for each purchased item. Set quantity to zero to omit an item. Separate fees or discounts adjust the invoice total but do not change ingredient prices. Item lines plus that adjustment must match the total; quantities cannot exceed the order. Updating an invoice replaces its saved item lines and records the change in audit history.
 
-Reports → Cost tracking & variance compares estimated and actual invoice costs for the same invoiced quantities. Click an inventory item for a unit-price graph: Week covers seven days, Month covers thirty days, and Year covers twelve calendar months through today in Manila. The Apache ECharts time-series graph uses its SVG renderer to show an orange actual-price line and each invoice’s saved estimate as a dashed line, with a snapping crosshair and date/time and price tooltip. Month is the default. Arrow keys also inspect points, and the always-visible Price history table lists invoice dates, actual prices and attachment download links. The date/location button opens the period selector. A navy hero card above the graph shows the latest Purchase cost per unit with an up/down comparison to the preceding purchase; stacked cards alongside show Total cost with purchased kilograms and Total wastage recorded against the selected item. Cost, quantities, and wastage follow the graph period. Cost and purchased weight use invoice dates, while wastage uses Manila discard dates and excludes undone entries. Items measured in non-weight units show their quantity and “Weight not recorded” rather than an invented kilogram value. Dates without an entered time are placed at the start of the date and explicitly labeled “time not recorded.” Apache ECharts is bundled locally during the build and cached for offline use. Missing dates and older invoices without itemized prices remain empty until actual prices are entered through Update invoice. Payments are never allocated as a substitute for actual item prices. Separately entered fees and discounts are excluded from item comparisons.
+Reports → Cost tracking & variance compares estimated and actual invoice costs for the same invoiced quantities. Click an inventory item for a unit-price graph: Week covers seven days, Month covers thirty days, and Year covers twelve calendar months through today in Cebu. The Apache ECharts time-series graph uses its SVG renderer to show an orange actual-price line and each invoice’s saved estimate as a dashed line, with a snapping crosshair and date/time and price tooltip. Month is the default. Arrow keys also inspect points, and the always-visible Price history table lists invoice dates, actual prices and attachment download links. The date/location button opens the period selector. A navy hero card above the graph shows the latest Purchase cost per unit with an up/down comparison to the preceding purchase; stacked cards alongside show Total cost with purchased kilograms and Total wastage recorded against the selected item. Cost, quantities, and wastage follow the graph period. Cost and purchased weight use invoice dates, while wastage uses Cebu discard dates and excludes undone entries. Items measured in non-weight units show their quantity and “Weight not recorded” rather than an invented kilogram value. Dates without an entered time are placed at the start of the date and explicitly labeled “time not recorded.” Apache ECharts is bundled locally during the build and cached for offline use. Missing dates and older invoices without itemized prices remain empty until actual prices are entered through Update invoice. Payments are never allocated as a substitute for actual item prices. Separately entered fees and discounts are excluded from item comparisons.
 
 Prepared dishes and raw stock are separate lists. **Stock on hand**, receiving,
 and stock requests contain raw materials and supplies. The supplied 20-item Food
@@ -210,7 +210,7 @@ source and backup directory.
 Overview includes a separate takeout availability table with quantity, kind, unit,
 price and availability status. It starts with five foods; Show all expands it.
 Column headings sort the table. Excel and Print / Save PDF open a checklist of
-related stock categories and an inclusive Manila date range. Exports include all
+related stock categories and an inclusive Cebu date range. Exports include all
 items in selected categories, regardless of the five-row display limit. Balances
 and prices are current; dates filter the accompanying stock movements.
 
@@ -236,7 +236,7 @@ remains pending. Takeout availability refreshes every 30 seconds while open.
 
 ## Reports and exports
 
-Payments supports inclusive From/To date filters in Asia/Manila, an exact amount
+Payments supports inclusive From/To date filters in Cebu (UTC+8), an exact amount
 filter, and a Cash/Bank/GCash method filter. It displays five records per page
 with Previous/Next buttons. Accountant opens the entry form using Record payment;
 the form starts closed. The Approved purchase field
@@ -247,7 +247,7 @@ runs before pagination, so older matching payments remain accessible.
 Owner, Manager, and Accountant stations have a **Reports** tab using the existing
 workspace layout with the blue, white and orange report palette. The **Week / Month /
 Quarter / Custom** toggle applies immediately. Week, Month and Quarter cover the
-last 7, 30 and 90 calendar days including today in Asia/Manila. Custom dates are
+last 7, 30 and 90 calendar days including today in Cebu (UTC+8). Custom dates are
 inclusive. Each KPI compares with the immediately preceding equal number of days.
 The dashboard refreshes every minute while visible and shows its update age;
 automatic updates preserve review notes. Waste increases and pending EODs appear
@@ -281,7 +281,7 @@ waste, stock, purchases, payments, turnover, supplier performance, costs,
 fulfillment, service estimates, forecasts and (for supervisors) staff EOD reports.
 Multiple selections produce one CSV or Excel workbook. Print / Save PDF prepares
 a separate document without rearranging the dashboard. Empty sections retain
-their headings. Exports use inclusive Manila dates; current stock balances and
+their headings. Exports use inclusive Cebu dates; current stock balances and
 prices are labeled separately from dated stock movements. Forecast and supplier
 exports use the selected range even though their dashboard cards use fixed windows.
 
@@ -336,7 +336,7 @@ This process must stay running for scheduled backups to occur.
 
 ## EOD spoilage links
 
-Waiter and Kitchen stations can generate EOD for a Manila calendar date and service,
+Waiter and Kitchen stations can generate EOD for a Cebu calendar date and service,
 then select their previously recorded spoilage entries. Manual Leftover controls
 have been removed from Log service. The backend still supports existing discard
 logs and EOD links, but this branch does not generate new leftover logs automatically.
@@ -430,7 +430,7 @@ and known reviewer fields without inventing earlier versions. Subsequent
 submissions and correction requests/reviews save history atomically. The station
 EOD and Manager/Owner inbox display the saved versions and review notes.
 
-Reports dated today in Manila capture per-item stock quantities and units at
+Reports dated today in Cebu capture per-item stock quantities and units at
 submission time. These are system snapshots, not verified physical closing
 counts. Freezer figures remain recorded allocations until Phase 5. Backdated,
 future-dated, and legacy reports have no stock snapshot; current stock is never
@@ -459,15 +459,15 @@ Startup installs the PostgreSQL pricing schema automatically, preserves existing
 
 ## Kitchen delivery receiving
 
-Kitchen, Manager and Owner receive deliveries; Accountant retains payment and invoice tasks but cannot record new deliveries. Kitchen EOD previews and submissions include active original delivery receipts for the selected Manila date, excluding corrections and reversed deliveries. Accountant EOD no longer includes the delivery section. Existing queued Accountant delivery submissions need reconciliation before this permission change is deployed.
+Kitchen, Manager and Owner receive deliveries; Accountant retains payment and invoice tasks but cannot record new deliveries. Kitchen EOD previews and submissions include active original delivery receipts for the selected Cebu date, excluding corrections and reversed deliveries. Accountant EOD no longer includes the delivery section. Existing queued Accountant delivery submissions need reconciliation before this permission change is deployed.
 
 Manual leftover controls are removed from the shared service form for all stations. Historical waste records and backend integrations remain supported. Automatic leftover generation is not implemented in this branch; removing the controls does not calculate waste or deduct stock. Existing cooking stock deductions remain unchanged.
 
 ## Kitchen and waiter handoffs
 
-Cooked-batch placement records Display once per dish, service and Manila calendar date. Later placements of that dish, including from another batch, record Refill automatically. The allocation form shows the applicable action. Both actions consume batch standby and contribute to the cumulative Display quantity (total sent to service). Undone placements are excluded; a new service or day starts with Display again. Existing historical entries are preserved.
+Cooked-batch placement records Display once per dish, service and Cebu calendar date. Later placements of that dish, including from another batch, record Refill automatically. The allocation form shows the applicable action. Both actions consume batch standby and contribute to the cumulative Display quantity (total sent to service). Undone placements are excluded; a new service or day starts with Display again. Existing historical entries are preserved.
 
-Kitchen records **Kitchen Out** and waiters record **Received from Kitchen** through the existing refill action. Each entry stores cumulative released and received quantities for the same item, service and Manila date; discrepancy is released minus received, rounded to three decimal places. The saved confirmation and receipt show those totals. Nonzero differences are audited, and undo stores recalculated totals without changing the original receipt. Retrying a keyed submission does not duplicate the entry.
+Kitchen records **Kitchen Out** and waiters record **Received from Kitchen** through the existing refill action. Each entry stores cumulative released and received quantities for the same item, service and Cebu date; discrepancy is released minus received, rounded to three decimal places. The saved confirmation and receipt show those totals. Nonzero differences are audited, and undo stores recalculated totals without changing the original receipt. Retrying a keyed submission does not duplicate the entry.
 
 These are running daily totals, not individually paired transfers or proof of food loss: one station may not have entered its quantity yet. Owner and Manager keep the neutral **Refill** label and their entries are not included as either side. No discrepancy notification or dedicated reconciliation report is added. Startup creates the reconciliation table; older entries are included when that item/date/service is next recalculated, but no historical reconciliation snapshots are backfilled.
 

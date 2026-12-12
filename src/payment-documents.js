@@ -16,7 +16,7 @@ async function saveInvoice(db,purchaseId,actor,body,audit) {
   const doc=document(body);
   const invoiceDate=date(body.invoiceDate);
   const invoiceTime=body.invoiceTime==null||body.invoiceTime===''?null:String(body.invoiceTime);
-  if(invoiceTime!==null&&!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(invoiceTime))throw fail('Enter a valid invoice time in Manila.');
+  if(invoiceTime!==null&&!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(invoiceTime))throw fail('Enter a valid invoice time in Cebu.');
   const ordered=await invoiceItems(db,purchaseId);
   if(!Array.isArray(body.items)||!body.items.length)throw fail('Enter the actual invoice quantity and unit price for at least one item.');
   const seen=new Set(),lines=[];
