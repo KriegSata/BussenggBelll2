@@ -34,7 +34,7 @@
       <button data-task="overview">Overview</button>
       <button data-task="dishes" hidden>Dish status</button>
       <button data-task="approvals" hidden>Approvals</button>
-    <button data-task="reserve" hidden>Reserve stock</button>
+    <button data-task="reserve" hidden>Stock reservation</button>
       <button data-task="reports" hidden>Reports</button>
       <button data-task="backup" hidden>Backups</button>
       <button data-task="people" hidden>Add people</button>
@@ -69,10 +69,11 @@
         <div id="approvals-list" class="stack"></div>
       </section>
       <section class="view" data-panel="reserve">
+        <article class="card"><div class="section-heading"><h3>Approved requests awaiting reservation</h3><button type="button" id="refresh-reservations" class="secondary">Refresh reservations</button></div><div id="reservation-requests" class="table-card"></div></article>
         <div class="card stack">
           <div class="section-heading">
             <div>
-              <h3>Reserve stock</h3>
+              <h3>Reserve items manually</h3>
               <p class="muted">Choose items and quantities to reserve from available on-hand stock.</p>
             </div>
             <button type="button" id="add-reserve-row" class="secondary">+ Add item row</button>
@@ -489,7 +490,7 @@
   <script src="/table-bookings.js?v=193"></script>
   <script src="/booking-payments.js?v=193"></script>
   <script src="/booking-schedule.js"></script>
-  <script src="/app.js?v=eod-review-20261212"></script>
+  <script src="/app.js?v=stock-reservation-20261212"></script>
 </body>
 </html>
 <!--

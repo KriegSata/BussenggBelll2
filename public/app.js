@@ -1,7 +1,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const state = { user: null, bootstrap: null, task: null, undo: null, busy: false, correction: null, activityReceipts: [] };
-const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', bookingPayments: 'Booking payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reserve: 'Reserve stock', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
+const titles = { request: 'Request stock', delivery: 'Receive delivery', batch: 'Log cooking', service: 'Log service', activity: 'Recent activity', overview: 'Overview', inventory: 'Manage inventory', dishes: 'Dish status', override: 'Override', payments: 'Payments', bookingPayments: 'Booking payments', pendingInvoices: 'All Pending Invoices', editPrices: 'Edit Price', paymentHistory: 'Payment history', approvals: 'Approvals', reserve: 'Stock reservation', reports: 'Reports', backup: 'Backups', people: 'Add people', takeout: 'For takeout', kitchenStock: 'Kitchen stock', supplyHistory: 'Kitchen supply history', eod: 'EOD' };
 const tasks = { KITCHEN: ['batch', 'service', 'takeout', 'kitchenStock', 'delivery'], WAITER: ['service'], ACCOUNTANT: ['payments', 'bookingPayments'], MANAGER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], OWNER: ['request', 'delivery', 'batch', 'service', 'payments', 'takeout', 'kitchenStock', 'supplyHistory'], ONLINE_MARKETING: ['overview'] };
 const oversightRoles = ['MANAGER', 'OWNER'];
 titles.bookings = 'Table bookings';
@@ -518,7 +518,7 @@ async function setTask(task, focus = true) {
   if (['pendingInvoices','editPrices','paymentHistory'].includes(task) && !['ACCOUNTANT','MANAGER','OWNER'].includes(state.user.role)) return;
   if (task === 'takeout' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
   if (task === 'kitchenStock' && !['OWNER', 'MANAGER', 'KITCHEN'].includes(state.user.role)) return;
-  if (['request', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
+  if (['request', 'reserve', 'dishes', 'inventory', 'reports', 'people'].includes(task) && !oversightRoles.includes(state.user.role)) return;
   if (state.task === 'eod' || task === 'eod') resetEodPreview();
   const previousTask = state.task;
   state.task = task;
@@ -561,7 +561,7 @@ async function setTask(task, focus = true) {
   if (forms[task] && focus) $('select, input:not([type=radio]), button', document.getElementById(forms[task]))?.focus();
   try {
     if (task === 'activity') await loadActivity();
-    if (task === 'request') await loadRequests();
+    if (task === 'request' || task === 'reserve') await loadRequests();
     if (task === 'service') await loadCookedBatches();
     if (task === 'delivery') await deliveryOrders.load();
     if (task === 'bookings') await tableBookings.load();
@@ -691,7 +691,7 @@ async function submitEntry(event, task) {
     lockForm(task, false);
     focusTarget?.focus();
     if (focusTarget && window.matchMedia('(max-width: 800px)').matches) focusTarget.scrollIntoView({ block: 'center' });
-    try { await refreshStock(); if (task === 'request') await loadRequests(); if (task === 'delivery') await deliveryOrders.saved(Number(pending.body.purchaseRequestId || 0)); } catch { feedback(`${savedMessage}. Availability could not refresh.`, false, undo); }
+    try { await refreshStock(); if (task === 'request' || task === 'reserve') await loadRequests(); if (task === 'delivery') await deliveryOrders.saved(Number(pending.body.purchaseRequestId || 0)); } catch { feedback(`${savedMessage}. Availability could not refresh.`, false, undo); }
   } catch (error) {
     if (!error.uncertain) store.set(key('pending', task), null);
     formError(form, error.message);
@@ -735,21 +735,25 @@ async function undoEntry(action, button) {
 }
 async function loadRequests() {
   if (!oversightRoles.includes(state.user.role)) return;
-  const { requests } = await api('/api/requests');
-  $('#requests').innerHTML = requests.length ? `<table><thead><tr><th>Request</th><th>Requested by</th><th>Service / quantity</th><th>Overall cost</th><th>Status</th><th>Action</th></tr></thead><tbody>${requests.map((request) => {
+  const userId=state.user.id, reservationPage=state.task==='reserve';
+  const result = await api('/api/requests');
+  if(state.user.id!==userId || !oversightRoles.includes(state.user.role))return;
+  const requests=reservationPage?result.requests.filter(request=>request.status==='APPROVED'):result.requests;
+  const list=$(reservationPage?'#reservation-requests':'#requests');
+  list.innerHTML = requests.length ? `<table><thead><tr><th>Request</th><th>Requested by</th><th>Service / quantity</th><th>Overall cost</th><th>Status</th><th>Action</th></tr></thead><tbody>${requests.map((request) => {
     const actions = [];
     if (request.status === 'DRAFT') actions.push(`<button class="secondary" data-request="${request.id}" data-action="decline">Decline</button>`);
     if (request.status === 'DRAFT' && ['MANAGER', 'OWNER'].includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="approve">Approve</button>`);
-    if (request.status === 'APPROVED' && oversightRoles.includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="reserve">Reserve stock</button>`);
-    if (oversightRoles.includes(state.user.role)) {
+    if (reservationPage && request.status === 'APPROVED' && oversightRoles.includes(state.user.role)) actions.push(`<button class="secondary" data-request="${request.id}" data-action="reserve">Reserve stock</button>`);
+    if (!reservationPage && oversightRoles.includes(state.user.role)) {
       const ready = request.status === 'PENDING_FULFILLMENT';
       const explanation = request.status === 'DRAFT' ? 'Awaiting approval' : request.status === 'APPROVED' ? 'Awaiting stock reservation' : '';
       actions.push(`<button class="secondary" data-request="${request.id}" data-action="received" ${ready ? '' : 'disabled'} title="${escapeHTML(explanation)}">Mark received</button>`);
     }
     if (request.status === 'DRAFT' && oversightRoles.includes(state.user.role)) actions.push(`<button class="text-button" data-request="${request.id}" data-action="cancel">Cancel request</button>`);
-    return `<tr><td>${escapeHTML(request.reference)}</td><td>${escapeHTML(request.requested_by_name)}</td><td>${escapeHTML(request.service)} · ${Number(request.kilos)} in item units</td><td>${request.total_cost == null ? '—' : requestMoney(request.total_cost)}</td><td>${escapeHTML(request.status.replaceAll('_', ' '))}</td><td>${actions.join(' ')}</td></tr>`;
-  }).join('')}</tbody></table>` : '<p class="muted">No requests yet.</p>';
-  $$('[data-request]').forEach((button) => button.addEventListener('click', async () => {
+    return `<tr><td>${escapeHTML(request.reference)}</td><td>${escapeHTML(request.requested_by_name)}</td><td>${escapeHTML(request.service)} · ${Number(request.kilos)} in item units</td><td>${request.total_cost == null ? '—' : requestMoney(request.total_cost)}</td><td>${escapeHTML(request.status.replaceAll('_', ' '))}</td><td>${actions.join(' ')}${!reservationPage && request.status==='APPROVED'?'<span class="muted">Reserve from Stock reservation</span>':''}</td></tr>`;
+  }).join('')}</tbody></table>` : `<p class="muted">${reservationPage?'No approved requests awaiting reservation.':'No requests yet.'}</p>`;
+  $$('[data-request]', list).forEach((button) => button.addEventListener('click', async () => {
     if (state.busy) return;
     if (button.disabled) return;
     state.busy = true;
@@ -806,7 +810,7 @@ async function loadApprovals() {
     })),
     ...(approvals || []).map(entry => ({ ...entry, id: entry.id, reference: entry.invoice_reference, prepared_by: entry.requested_by, reviewRole: 'OWNER', kind: 'price-change', label: 'Price Change Request', action: 'approve', button: 'Approve price change', detail: `${entry.supplier_name || 'Supplier'} · Old price ${money(entry.original_price)} · Requested ${money(entry.requested_price)} · Qty ${entry.quantity ?? '—'} · ${entry.reason}` }))
   ];
-  status.textContent = entries.length ? `${entries.length} item${entries.length === 1 ? '' : 's'} to review.` : 'All clear. No pending approvals or stock reservations.';
+  status.textContent = entries.length ? `${entries.length} item${entries.length === 1 ? '' : 's'} to review.` : 'All clear. No pending approvals.';
   renderApprovalInbox({ list, entries, userId, state, $, $$, escapeHTML, requestMoney, confirmAction, postAction, id, feedback, reload: loadApprovals, store });
   const selectionCount = $('[data-selection-count]', list);
   if (entries.length) selectionCount.after(status);
@@ -2163,8 +2167,9 @@ function useStation(user, initial = false) {
   navigationButtons.forEach((button, index) => { button.dataset.navPosition ??= String(index); });
   const navigationOrder = button => {
     if (['OWNER', 'MANAGER'].includes(user.role)) {
-      if (button.dataset.task === 'overview') return -2;
-      if (button.dataset.task === 'approvals') return -1;
+      if (button.dataset.task === 'overview') return -3;
+      if (button.dataset.task === 'approvals') return -2;
+      if (button.dataset.task === 'reserve') return -1;
       if (button.dataset.task === 'override') return navigationButtons.length;
     }
     return Number(button.dataset.navPosition);
@@ -2435,6 +2440,7 @@ $('#review-approvals').addEventListener('click', () => setTask('approvals'));
     } catch (error) { feedback(error.message, true); }
   });
 }
+$('#refresh-reservations').addEventListener('click', () => { if (!state.busy) loadRequests().catch(error => feedback(error.message,true)); });
 $('#refresh-approvals').addEventListener('click', () => {
   if (!state.busy) loadApprovals().catch((error) => feedback(error.message, true));
 });
